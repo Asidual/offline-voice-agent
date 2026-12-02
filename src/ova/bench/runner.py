@@ -40,6 +40,7 @@ import os
 import threading
 import time
 from collections.abc import AsyncGenerator, Callable
+from contextlib import AsyncExitStack
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -173,11 +174,13 @@ class _Bench:
                 if self.mode == "audio" and TURN_GAP_S:
                     await asyncio.sleep(TURN_GAP_S)
         finally:
-            await session.close()
-            leftover = collector.drain()  # e.g. a turn cancelled by an interrupted run
-            if leftover:
-                self._record(leftover, tags, None, sink.audio_s, require_turn=False)
-            deps.memory.close()
+            try:
+                await session.close()
+                leftover = collector.drain()  # e.g. a turn cancelled by an interrupted run
+                if leftover:
+                    self._record(leftover, tags, None, sink.audio_s, require_turn=False)
+            finally:
+                deps.memory.close()
 
     async def _feed(self, session: Session, clip: UserTurnClip) -> float:
         """Push the clip + trailing silence in real time; returns the worst push lateness (ms)."""
@@ -334,10 +337,38 @@ async def run_bench(
     _merge(info, unavailable, "host", host_info())
     _merge(info, unavailable, "model_files", model_files(cfg))
 
-    llama = runtime = sampler = None
     bench: _Bench | None = None
-    try:
+
+    def write_run_json() -> None:
+        info["finished"] = datetime.now().astimezone().isoformat(timespec="seconds")
+        info["turns"] = bench.counts if bench is not None else None
+        if bench is None:
+            unavailable["turns"] = "the run failed before the first scenario"
+        if info["peak_rss_mb"] is None:
+            unavailable.setdefault(
+                "peak_rss_mb", "the run failed before resource sampling started"
+            )
+        info["unavailable"] = unavailable
+        (run_dir / "run.json").write_text(
+            json.dumps(info, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+
+    async def stop_sampler(sampler: ResourceSampler) -> None:
+        try:
+            info["peak_rss_mb"] = await sampler.stop()
+        except Exception as exc:
+            unavailable["peak_rss_mb"] = f"the resource sampler failed to stop: {exc!r}"
+            raise
+        for name, mb in info["peak_rss_mb"].items():
+            if mb is None:
+                unavailable[f"peak_rss_mb.{name}"] = "process never sampled (exited or denied)"
+
+    # Cleanup unwinds in reverse order of registration - stop the sampler, close the runtime,
+    # stop llama-server, write run.json - and every step runs even if an earlier one raised.
+    async with AsyncExitStack() as cleanup:
+        cleanup.callback(write_run_json)
         command = None
+        llama = None
         if deps_factory is None:
             from ova.engines.llm import LlamaServer
             from ova.runtime import Runtime
@@ -345,10 +376,12 @@ async def run_bench(
             llama = LlamaServer(cfg.llm)
             command = llama.command()
             log.info("starting llama-server: %s", " ".join(command))
+            cleanup.callback(llama.stop)
             info["cold_start_s"] = round(await asyncio.to_thread(llama.start), 3)
             info["llama_server_log"] = rel(llama.log_path) if llama.log_path else None
             t0 = time.perf_counter()
             runtime = Runtime(cfg)
+            cleanup.push_async_callback(runtime.aclose)
             info["engines_load_s"] = round(time.perf_counter() - t0, 3)
             deps_factory = runtime.session_deps
         else:
@@ -361,6 +394,7 @@ async def run_bench(
             pids["llama-server"] = llama.pid
         sampler = ResourceSampler(pids, RESOURCE_INTERVAL_MS)
         await sampler.start()
+        cleanup.push_async_callback(stop_sampler, sampler)
 
         bench = _Bench(cfg, mode, deps_factory, TraceWriter(traces_path), clips)
         await bench.scenario(scenarios[-1], warmup=True, repeat=None)
@@ -368,24 +402,4 @@ async def run_bench(
             for s in scenarios:
                 await bench.scenario(s, warmup=False, repeat=r)
         info["completed"] = True
-    finally:
-        if sampler is not None:
-            info["peak_rss_mb"] = await sampler.stop()
-            for name, mb in info["peak_rss_mb"].items():
-                if mb is None:
-                    unavailable[f"peak_rss_mb.{name}"] = "process never sampled (exited or denied)"
-        else:
-            unavailable["peak_rss_mb"] = "the run failed before resource sampling started"
-        if runtime is not None:
-            await runtime.aclose()
-        if llama is not None:
-            llama.stop()
-        info["finished"] = datetime.now().astimezone().isoformat(timespec="seconds")
-        info["turns"] = bench.counts if bench is not None else None
-        if bench is None:
-            unavailable["turns"] = "the run failed before the first scenario"
-        info["unavailable"] = unavailable
-        (run_dir / "run.json").write_text(
-            json.dumps(info, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-        )
     return traces_path

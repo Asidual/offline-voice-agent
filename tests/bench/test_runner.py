@@ -1,4 +1,5 @@
 import json
+import os
 import time
 from pathlib import Path
 
@@ -231,3 +232,90 @@ async def test_audio_run_json_records_clip_provenance(tmp_path):  # R24 minor 4
                     "speaker_id": None, "speech_end_s": 0.3,
                     "wav_sha256": hashlib.sha256(wav.read_bytes()).hexdigest()}
     assert "user_turns.clips.0.speaker_id" in info["unavailable"]  # the test clip has none
+
+
+# --- cleanup always runs (final review) -------------------------------------------------------
+
+
+BUILT: list = []  # the fake llama-server and runtime of the last test that used them
+
+
+class FakeLlamaServer:
+    def __init__(self, cfg, *a, **kw) -> None:
+        self.stopped, self.pid, self.log_path = False, os.getpid(), None
+        BUILT.append(self)
+
+    def command(self) -> list[str]:
+        return ["llama-server", "--host", "127.0.0.1"]
+
+    def start(self) -> float:
+        return 0.1
+
+    def stop(self) -> None:
+        self.stopped = True
+
+
+class FailingRuntime:
+    """Builds deps that fail on the first scenario; `aclose` fails too."""
+
+    def __init__(self, cfg) -> None:
+        self.closed_attempted = False
+        BUILT.append(self)
+
+    def session_deps(self):
+        raise RuntimeError("engines broke")
+
+    async def aclose(self) -> None:
+        self.closed_attempted = True
+        raise RuntimeError("aclose broke")
+
+
+class FailingSampler:
+    def __init__(self, pids, interval_ms) -> None:
+        pass
+
+    async def start(self) -> None:
+        pass
+
+    async def stop(self):
+        raise RuntimeError("sampler stop broke")
+
+
+async def test_llama_server_stopped_and_run_json_written_when_cleanup_fails(tmp_path, monkeypatch):
+    import ova.engines.llm
+    import ova.runtime
+
+    BUILT.clear()
+    monkeypatch.setattr(ova.engines.llm, "LlamaServer", FakeLlamaServer)
+    monkeypatch.setattr(ova.runtime, "Runtime", FailingRuntime)
+    monkeypatch.setattr(runner, "ResourceSampler", FailingSampler)
+    monkeypatch.setattr(runner, "llama_info", lambda cfg, command: ({}, {}))
+    with pytest.raises(RuntimeError):
+        await run_bench(CFG, SMOKE, "text", 1, tmp_path / "out")
+    llama, runtime = BUILT
+    assert runtime.closed_attempted and llama.stopped  # after the sampler's and runtime's errors
+    (run_json,) = (tmp_path / "out").glob("*/run.json")
+    info = json.loads(run_json.read_text(encoding="utf-8"))
+    assert info["completed"] is False and info["finished"] is not None
+    assert "sampler stop broke" in info["unavailable"]["peak_rss_mb"]
+
+
+async def test_scenario_memory_closed_when_session_close_fails(tmp_path, monkeypatch):
+    built = []
+
+    def factory():
+        deps, vad, asr = text_factory()
+        built.append(deps)
+        return deps, vad, asr
+
+    class BrokenCloseSession(runner.Session):
+        async def close(self) -> None:
+            await super().close()
+            raise RuntimeError("close broke")
+
+    monkeypatch.setattr(runner, "Session", BrokenCloseSession)
+    with pytest.raises(RuntimeError, match="close broke"):
+        await run_bench_with_fakes(tmp_path, deps_factory=factory)
+    (deps,) = built  # the warm-up scenario's session failed to close: the run stops there
+    with pytest.raises(RuntimeError, match="closed"):
+        deps.memory.context()
