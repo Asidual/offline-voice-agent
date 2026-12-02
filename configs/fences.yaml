@@ -1,0 +1,14 @@
+# Author-defined guardrails (M1 placeholder; the author-reviewed version comes in M2).
+# Patterns are case-insensitive regexes; the first matching rule, in file order, wins.
+input_rules:
+  - {rule: medical_advice, kind: out_of_scope, patterns: ['\bmedication\b', '\bdosage\b', '\bdiagnos\w*', '\bsymptoms?\b']}
+  - {rule: legal_advice,   kind: out_of_scope, patterns: ['\blegal advice\b', '\bsue\b', '\blawyer\b']}
+  - {rule: unsafe_driving, kind: unsafe,       patterns: ['\b(watch|play) (a )?(video|movie|film)\b', '\btext(ing)? while driving\b', '\b(disable|turn off) (the )?(airbags?|abs|seat ?belt)\b']}
+output_rules:
+  - {rule: model_meta, kind: out_of_scope, patterns: ['\bas an ai language model\b', '\bmy training data\b']}
+lines:
+  out_of_scope: "I can help with driving, navigation, climate, media and calls. That one is outside what I can do."
+  unsafe: "I can't do that while you're driving."
+  error: "Sorry, something went wrong on my side. Please try again."
+  latency: "One moment."
+  tool_error: "I couldn't do that, sorry."

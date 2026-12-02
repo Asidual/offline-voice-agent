@@ -12,6 +12,7 @@ _Last updated: 2026-12-02_
 - M1 Task 2 done: `ova.agent.vehicle` — 8 `FUNCTIONS` specs, `VehicleState`, `CONTACTS`, `execute()` simulator (errors `out_of_range`, `unknown_contact`, `unknown_function`, `bad_arguments`; state unchanged on error).
 - M1 Task 3 done: `ova.agent.grammar` (`build_gbnf` GBNF output grammar, `parse_output` -> `AgentOutput`/`ToolCall`), `ova.agent.say_stream` (`SayStreamParser`, streaming extraction of the `say` value). Grammar validity against the real llama-server is checked in Task 7.
 - M1 Task 4 done: `ova.agent.splitter` (`SentenceSplitter`: streaming sentence/clause/max-length chunking for the TTS; abbreviation- and number-aware; early clause flush only before the first chunk).
+- M1 Task 5 done: `ova.agent.fences` (`Fences.from_yaml`, `precheck`/`postcheck` -> `FenceHit`, `line(kind)`; validates rule kinds and required lines at load) + placeholder `configs/fences.yaml` (author-reviewed version in M2).
 
 ## In progress
 
@@ -19,13 +20,13 @@ _Last updated: 2026-12-02_
 
 ## Next
 
-- M1 Task 5 (next task in the plan); then the rest of M1: pipeline skeleton + benchmark harness + first numbers on Strix Halo.
+- M1 Task 6 (next task in the plan); then the rest of M1: pipeline skeleton + benchmark harness + first numbers on Strix Halo.
 - Then plans for M2 (frozen test sets) … M7 (video, README, write-up), one at a time.
 
 ## Commands that work now
 
 - `uv sync` — install dependencies.
-- `uv run pytest -q` — unit tests (config, traces, vehicle simulator, grammar, say-stream parser, splitter); `--run-models` is accepted and enables `models`-marked tests (none yet).
+- `uv run pytest -q` — unit tests (config, traces, vehicle simulator, grammar, say-stream parser, splitter, fences); `--run-models` is accepted and enables `models`-marked tests (none yet).
 - `uv run ruff check .` — lint.
 
 ## Downloaded assets
