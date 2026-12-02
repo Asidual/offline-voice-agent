@@ -1,7 +1,8 @@
 """LLM engine: async streaming client and process manager for llama.cpp's `llama-server`.
 
 Everything stays on 127.0.0.1: the server is always started with ``--host 127.0.0.1`` and the
-client is only ever pointed at it.
+client is only ever pointed at it. Every HTTP client here is built with ``trust_env=False``, so a
+proxy from the environment or the Windows registry never sees that traffic.
 """
 
 from __future__ import annotations
@@ -53,8 +54,10 @@ class LlamaClient:
     ) -> None:
         self._cfg = cfg
         timeout = httpx.Timeout(60.0, connect=5.0)
-        self._http = httpx.AsyncClient(base_url=base_url, transport=transport, timeout=timeout)
-        self._sync = httpx.Client(base_url=base_url, timeout=timeout)
+        self._http = httpx.AsyncClient(
+            base_url=base_url, transport=transport, timeout=timeout, trust_env=False
+        )
+        self._sync = httpx.Client(base_url=base_url, timeout=timeout, trust_env=False)
 
     async def stream(
         self, messages: list[dict], grammar: str
@@ -208,7 +211,7 @@ class LlamaServer:
     @staticmethod
     def _health_ok(url: str) -> bool:
         try:
-            return httpx.get(url, timeout=1.0).status_code == 200
+            return httpx.get(url, timeout=1.0, trust_env=False).status_code == 200
         except httpx.HTTPError:
             return False
 

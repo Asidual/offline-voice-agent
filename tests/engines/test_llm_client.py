@@ -110,6 +110,31 @@ def test_count_tokens_posts_to_tokenize():
     c._sync.close()
 
 
+async def test_clients_ignore_system_proxies(monkeypatch):
+    # The runtime is offline: a proxy from the environment or the Windows registry must never
+    # see the 127.0.0.1 traffic (prompts, transcripts, memory).
+    monkeypatch.setenv("HTTP_PROXY", "http://10.0.0.1:3128")
+    monkeypatch.setenv("ALL_PROXY", "http://10.0.0.1:3128")
+    c = LlamaClient("http://127.0.0.1:8080", LLMCFG)
+    try:
+        assert c._http.trust_env is False and c._sync.trust_env is False
+        assert not c._http._mounts and not c._sync._mounts  # no proxy transports were set up
+    finally:
+        await c.aclose()
+
+
+def test_health_check_ignores_system_proxies(monkeypatch):
+    calls: list[dict] = []
+
+    def fake_get(url, **kw):
+        calls.append(kw)
+        return httpx.Response(200)
+
+    monkeypatch.setattr(httpx, "get", fake_get)
+    assert LlamaServer._health_ok("http://127.0.0.1:8080/health")
+    assert calls[0]["trust_env"] is False
+
+
 def test_server_command_is_localhost_only_and_uses_config():
     cmd = LlamaServer(LLMCFG).command()
     assert cmd[0] == str(LLMCFG.server_binary)

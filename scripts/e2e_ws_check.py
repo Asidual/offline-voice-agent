@@ -234,7 +234,7 @@ def wait_healthy(proc: subprocess.Popen, base: str, timeout_s: float = 300) -> f
         if proc.poll() is not None:
             raise RuntimeError(f"ova serve exited early with code {proc.returncode}")
         try:
-            if httpx.get(f"{base}/api/info", timeout=1.0).status_code == 200:
+            if httpx.get(f"{base}/api/info", timeout=1.0, trust_env=False).status_code == 200:
                 return now() - t0
         except httpx.HTTPError:
             pass
@@ -300,12 +300,12 @@ def check_static(base: str, res: Results) -> None:
     allowed = re.compile(r"^https?://(127\.0\.0\.1|localhost)([:/]|$)")
     external, texts = [], {}
     for path in STATIC_PATHS:
-        r = httpx.get(base + path, timeout=5.0)
+        r = httpx.get(base + path, timeout=5.0, trust_env=False)
         texts[path] = r.text
         if r.status_code != 200:
             external.append(f"{path}: HTTP {r.status_code}")
         external += [f"{path}: {u}" for u in URL_RE.findall(r.text) if not allowed.match(u)]
-    csp = httpx.get(base + "/", timeout=5.0).headers.get("content-security-policy", "")
+    csp = httpx.get(base + "/", timeout=5.0, trust_env=False).headers.get("content-security-policy", "")
     res.add("page: AI-generated voice badge", "AI-generated voice" in texts["/"], "GET / contains it"
             if "AI-generated voice" in texts["/"] else "missing")
     res.add("page: no external URLs", not external,
@@ -335,7 +335,7 @@ def summarize_turn(b: BrowserEmulator, onset: float, t_end: float, label: str) -
 
 
 async def conversation(base_ws: str, voice, res: Results, numbers: dict) -> None:
-    async with connect(f"{base_ws}/ws", max_size=None) as ws:
+    async with connect(f"{base_ws}/ws", max_size=None, proxy=None) as ws:
         b = BrowserEmulator(ws)
         await b.send(json.dumps({"type": "hello", "sample_rate": MIC_RATE}))
         tasks = [asyncio.create_task(f()) for f in (b.reader, b.mic_loop, b.player_loop)]
