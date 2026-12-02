@@ -386,6 +386,7 @@ async def conversation(base_ws: str, voice, res: Results, numbers: dict) -> None
                 "first_reply_audio_after_onset_ms": round((t_audio - onset1) * 1000),
                 "client_playing_when_barge_in_started": playing_at_barge,
                 "onset_to_stop_audio_ms": round(barge_ms),
+                "barge_clip_leading_silence_ms": leading_silence_ms(voice(UTT_C_BARGE)),
                 "onset_ns": round(onset2 * 1e9),
                 "stop_audio_received_ns": round(t_stop * 1e9),
                 "stray_audio_frames_after_stop": len(stray),
@@ -410,15 +411,27 @@ def newest_trace(after: float) -> Path | None:
     return max(files, key=lambda p: p.stat().st_mtime, default=None)
 
 
+def leading_silence_ms(x: np.ndarray, level: float = 0.02) -> int:
+    """Silence the voice puts before the first audible sample (information only)."""
+    loud = np.flatnonzero(np.abs(x) > level)
+    return round((loud[0] if len(loud) else len(x)) * 1000 / MIC_RATE)
+
+
 def barge_timeline(rows: list[dict], numbers: dict) -> dict | None:
     """Split (c)'s onset -> stop_audio time using the server trace of the barge-in segment.
     perf_counter is system-wide on Windows, so client and server timestamps compare."""
     c = numbers.get("c")
-    row = next((r for r in rows if "barge_in" in r["events"]), None)
-    if c is None or row is None:
+    if c is None:
         return None
-    onset_ns, ev = c["onset_ns"], row["events"]
+    onset_ns = c["onset_ns"]
+    # (c)'s barge-in is the first one after the second utterance's onset; an earlier one can come
+    # from the user's own continuation after a pause in the long request.
+    row = next((r for r in rows if r["events"].get("barge_in", 0) > onset_ns), None)
+    if row is None:
+        return None
+    ev = row["events"]
     out = {
+        "clip_leading_silence": c["barge_clip_leading_silence_ms"],
         "onset_to_first_counted_speech": round((ev["barge_speech_onset"] - onset_ns) / 1e6),
         "first_counted_speech_to_barge_in": round((ev["barge_in"] - ev["barge_speech_onset"]) / 1e6),
         "barge_in_to_stop_audio_received": round((c["stop_audio_received_ns"] - ev["barge_in"]) / 1e6),
@@ -443,6 +456,7 @@ def main() -> int:
         for text in (UTT_A, UTT_B, UTT_C_LONG, UTT_C_BARGE)
     }
     voice = clips.__getitem__
+    numbers["leading_silence_ms"] = {t: leading_silence_ms(x) for t, x in clips.items()}
 
     started_wall = time.time()
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
