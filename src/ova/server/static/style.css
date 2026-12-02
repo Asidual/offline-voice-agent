@@ -1,0 +1,81 @@
+:root {
+  --bg: #f7f7f5;
+  --fg: #1d1d1b;
+  --muted: #8a8a85;
+  --line: #d9d9d4;
+  --accent: #1f5fa8;
+  --ok: #1d7a3a;
+  --err: #b3261e;
+  --badge-bg: #fff4d6;
+  --badge-fg: #6b4e00;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1b1c1e;
+    --fg: #e8e8e4;
+    --muted: #8f8f8a;
+    --line: #3a3b3e;
+    --accent: #7fb0f0;
+    --ok: #6cc788;
+    --err: #f0857d;
+    --badge-bg: #4a3a0a;
+    --badge-fg: #ffe08a;
+  }
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0 auto;
+  max-width: 900px;
+  padding: 16px;
+  background: var(--bg);
+  color: var(--fg);
+  font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+header {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+}
+
+h1 { font-size: 20px; margin: 0; }
+h2 { font-size: 16px; margin: 20px 0 8px; }
+
+.badge {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--badge-bg);
+  color: var(--badge-fg);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
+.controls button { padding: 6px 16px; font: inherit; cursor: pointer; }
+#status { color: var(--muted); }
+.backend { margin-left: auto; color: var(--muted); }
+
+#transcript { list-style: none; margin: 0; padding: 0; }
+#transcript li { padding: 4px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+#transcript .who { display: inline-block; min-width: 56px; font-weight: 600; }
+#transcript .user .who { color: var(--accent); }
+#transcript .partial { color: var(--muted); font-style: italic; }
+#transcript .tool { font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+#transcript .tool.ok .mark { color: var(--ok); }
+#transcript .tool.err .mark { color: var(--err); }
+#transcript .system { color: var(--muted); font-size: 13px; }
+
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { padding: 4px 6px; border-bottom: 1px solid var(--line); text-align: right; }
+th:first-child, td:first-child { text-align: left; }
+#v2v-head { cursor: help; text-decoration: underline dotted; }
+.note { color: var(--muted); font-size: 13px; }

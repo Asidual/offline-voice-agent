@@ -18,6 +18,7 @@ _Last updated: 2026-12-02_
 - M1 Task 8 done: `ova.audio` (`resample`, `FrameChunker`, `silence`, `SAMPLE_RATE`, `FRAME_SAMPLES`), `ova.engines.vad.SileroVAD` (320-sample frames in; `speech_start` / `end_of_turn` events; `is_speech` is a near per-window flag from a second one-window-hysteresis detector), `ova.engines.asr.MoonshineASR`, `ova.engines.tts.PiperTTS` (all sherpa-onnx, CPU). Silero VAD v5, Moonshine base-en int8, Piper LJSpeech (agent) and Piper LibriTTS-R (user voices, CC BY 4.0) downloaded and recorded in `docs/ASSETS.md`; `tts_user` config key added; `fetch_models.py` gained `strip_top`. sherpa-onnx pinned to 1.13.8 (2.x has no Piper phonemizer, see `docs/SETUP.md`).
 - M1 Task 9 done: `ova.agent.prompt.build_messages` (system prompt: persona, functions with types/ranges/enums, facts, output rules, few-shot examples; then history and the user message) and `ova.pipeline.turn.run_agent_turn` (fences pre-check; streamed LLM -> tool call executed as soon as `call` is complete -> `say` -> sentence splitter -> post-check -> TTS consumer task overlapping generation -> audio sink; second LLM pass with a `tool` message for result-returning functions; latency filler; error line on any LLM failure; tool-error line (R2); barge-in cancellation stores the turn as interrupted). Test fakes in `tests/fakes.py`. With the real Qwen3-1.7B, "Set the temperature to 22 degrees." and "How much fuel do I have left?" (two passes, answer mentions 62) pass.
 - M1 Task 10 done: `ova.pipeline.session.Session` - audio in (resampled per push to 16 kHz, 20 ms frames, VAD), pending segment per `speech_start` with partial transcripts every `partial_interval_ms`, final decode on `end_of_turn` then `run_agent_turn` as a task; empty/noise transcripts end without an LLM call (`empty_transcript`); barge-in while a turn runs or the client plays (>= `barge_in_min_speech_ms` of `is_speech` frames) cancels the turn and sends `stop_audio`, shorter speech during the agent is dropped (`ignored_during_agent`); spoken AI disclosure at `start()`; `inject_text` for text mode; trace written and `metrics` event sent after each turn. ASR decodes serialised by `ova.pipeline.decoder.SerialDecoder` (R12). `FakeVAD`/`FakeASR` in `tests/fakes.py`.
+- M1 Task 11 done: localhost web demo. `ova.server.app.create_app` serves the static browser client (`src/ova/server/static/`: plain HTML/JS/CSS, mic and player AudioWorklets, nothing loaded from elsewhere, `default-src 'self'` CSP) and one `Session` per WebSocket at `/ws` (protocol in the module docstring; one client at a time, a second connection is closed with code 1013). `ova.runtime.Runtime` loads the engines once and builds fresh per-session deps (VAD, memory, vehicle) - Task 12 reuses it. `ova serve` starts llama-server, serves on 127.0.0.1:8765 and stops llama-server on Ctrl+C / Ctrl+Break; demo traces go to `data/traces/`. `Session.close()` cancels a running turn on disconnect; each turn speaks through its own sink, revoked before `stop_audio`, so a cancelled turn sends no audio after it; playback-only barge-in is marked `barge_in_playback` and every barge-in marks a `barge_in` event (R16). Verified end to end with real models by `scripts/e2e_ws_check.py` (R18; outcomes and numbers in the task report). A human check with a real microphone in Chrome/Edge is still to do at the end of M1.
 
 ## In progress
 
@@ -25,17 +26,20 @@ _Last updated: 2026-12-02_
 
 ## Next
 
-- M1 Task 11: web server and browser client (`ova serve`); then Task 12 (benchmark harness) and Task 13 (first numbers on Strix Halo).
+- M1 Task 12: benchmark harness (scenarios, user-turn synthesis, runner, resources, report); then Task 13 (first numbers on Strix Halo).
+- End of M1: the author tries the demo with a real microphone (Chrome/Edge on http://127.0.0.1:8765).
 - Then plans for M2 (frozen test sets) … M7 (video, README, write-up), one at a time.
 
 ## Commands that work now
 
 - `uv sync` — install dependencies.
-- `uv run pytest -q` — unit tests (config, traces, vehicle simulator, grammar, say-stream parser, splitter, fences, memory, LLM client/server, fetch script, audio utilities, prompt, agent turn, session).
+- `uv run pytest -q` — unit tests (config, traces, vehicle simulator, grammar, say-stream parser, splitter, fences, memory, LLM client/server, fetch script, audio utilities, prompt, agent turn, session, web server).
 - `uv run python scripts/fetch_models.py [--only NAME] [--record]` — download and verify assets from `models/manifest.yaml`.
 - `uv run pytest tests/engines/test_llm_integration.py --run-models -q` — real llama-server + Qwen3 (needs the fetched assets).
 - `uv run pytest tests/engines/test_audio_engines_integration.py --run-models -q` — real Silero VAD, Moonshine ASR and Piper TTS (needs the fetched audio assets).
 - `uv run pytest tests/pipeline/test_turn_integration.py --run-models -q -s` — full agent turn with the real llama-server + Qwen3 (TTS faked).
+- `uv run ova serve --config configs/default.yaml` — web demo at http://127.0.0.1:8765 (starts llama-server; Ctrl+C stops both).
+- `uv run python scripts/e2e_ws_check.py` — end-to-end check of the demo with the real models (starts `ova serve`, talks to `/ws` with synthesised user speech, checks loopback-only sockets and a clean shutdown).
 - `uv run ruff check .` — lint.
 
 ## Downloaded assets

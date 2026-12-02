@@ -1,0 +1,193 @@
+"""Localhost web demo: the static browser client at `/` and one voice session per WebSocket at `/ws`.
+
+WebSocket protocol
+------------------
+client -> server
+  - first message: JSON ``{"type":"hello","sample_rate":<int>}`` (the microphone's rate);
+    anything else first closes the socket with code 1008.
+  - binary frames: Float32 little-endian mono PCM at that rate (the browser sends 20 ms blocks).
+  - JSON ``{"type":"playback","playing":<bool>}`` whenever the client's player starts or stops
+    playing agent audio. After it flushes its queue on ``stop_audio`` the client must send
+    ``{"type":"playback","playing":false}``; otherwise the session keeps treating the agent as
+    active and drops short user segments.
+server -> client
+  - JSON ``{"type":"audio_format","sample_rate":<int>}`` right after hello: the rate of the
+    agent's audio (the TTS voice's rate).
+  - binary frames: Float32 little-endian mono PCM at that rate (one frame per spoken sentence).
+  - JSON events from the session and the agent turn: ``disclosure``, ``partial``,
+    ``transcript``, ``tool_call``, ``say``, ``stop_audio`` (flush playback now), ``metrics``.
+
+One client at a time: the LLM (one llama-server) is a single shared resource, so in M1 a second
+connection while one is open is accepted and immediately closed with code 1013 and a reason.
+The engines are shared; each connection gets its own Session, VAD, memory session and vehicle.
+On disconnect the session is closed (a running turn is cancelled, so no TTS keeps going).
+
+Everything is served from this process on 127.0.0.1; the client loads nothing from elsewhere
+(enforced in the browser by a ``default-src 'self'`` Content-Security-Policy).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from collections.abc import Callable
+from contextlib import AbstractAsyncContextManager
+from pathlib import Path
+
+import numpy as np
+from fastapi import FastAPI, Request, WebSocket
+from fastapi.staticfiles import StaticFiles
+from starlette.websockets import WebSocketDisconnect
+
+from ova.agent.memory import Memory
+from ova.audio import resample
+from ova.config import AppConfig
+from ova.pipeline.session import Session
+from ova.runtime import DepsFactory
+from ova.trace import TraceWriter
+
+log = logging.getLogger(__name__)
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+BUSY_CLOSE_CODE = 1013  # "try again later"
+BUSY_REASON = "busy: this M1 demo serves one client at a time"
+POLICY_CLOSE_CODE = 1008
+MAX_SAMPLE_RATE = 384_000
+
+
+class WebSocketSink:
+    """AudioSink over the WebSocket. Sends are serialised; after the socket is gone they are
+    dropped (the receive loop notices the disconnect and closes the session)."""
+
+    def __init__(self, ws: WebSocket, sample_rate: int) -> None:
+        self._ws = ws
+        self.sample_rate = sample_rate
+        self._lock = asyncio.Lock()
+        self.closed = False
+
+    async def send_audio(self, samples: np.ndarray, sample_rate: int) -> None:
+        x = resample(np.asarray(samples, np.float32), sample_rate, self.sample_rate)
+        await self._send({"type": "websocket.send", "bytes": x.astype("<f4").tobytes()})
+
+    async def send_event(self, event: dict) -> None:
+        await self._send({"type": "websocket.send", "text": json.dumps(event)})
+
+    async def _send(self, message: dict) -> None:
+        if self.closed:
+            return
+        async with self._lock:
+            try:
+                await self._ws.send(message)
+            except (WebSocketDisconnect, RuntimeError, OSError):
+                self.closed = True
+
+
+def _parse_hello(message: dict) -> int | None:
+    """The sample rate from a hello message, or None if `message` is not a valid hello."""
+    try:
+        hello = json.loads(message.get("text") or "")
+    except ValueError:
+        return None
+    if not isinstance(hello, dict) or hello.get("type") != "hello":
+        return None
+    rate = hello.get("sample_rate")
+    return rate if type(rate) is int and 0 < rate <= MAX_SAMPLE_RATE else None
+
+
+def create_app(
+    cfg: AppConfig,
+    deps_factory: DepsFactory,
+    trace_writer: TraceWriter | None = None,
+    lifespan: Callable[[FastAPI], AbstractAsyncContextManager[None]] | None = None,
+) -> FastAPI:
+    # No Swagger/ReDoc pages: they load their assets from a CDN.
+    app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    busy = False
+
+    @app.middleware("http")
+    async def content_security_policy(request: Request, call_next):
+        response = await call_next(request)
+        host = request.headers.get("host", f"{cfg.server.host}:{cfg.server.port}")
+        response.headers["Content-Security-Policy"] = (
+            f"default-src 'self'; connect-src 'self' ws://{host}"
+        )
+        return response
+
+    @app.get("/api/info")
+    async def info() -> dict:
+        return {
+            "backend_label": cfg.backend_label,
+            "end_of_turn_silence_ms": cfg.vad.end_of_turn_silence_ms,
+        }
+
+    @app.websocket("/ws")
+    async def ws_endpoint(ws: WebSocket) -> None:
+        nonlocal busy
+        await ws.accept()
+        if busy:
+            await ws.close(BUSY_CLOSE_CODE, BUSY_REASON)
+            return
+        busy = True
+        try:
+            await _serve_client(ws, cfg, deps_factory, trace_writer)
+        finally:
+            busy = False
+
+    app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")
+    return app
+
+
+async def _serve_client(
+    ws: WebSocket, cfg: AppConfig, deps_factory: DepsFactory, trace_writer: TraceWriter | None
+) -> None:
+    first = await ws.receive()
+    if first["type"] == "websocket.disconnect":
+        return
+    in_rate = _parse_hello(first)
+    if in_rate is None:
+        await ws.close(POLICY_CLOSE_CODE, 'expected {"type":"hello","sample_rate":<int>} first')
+        return
+    deps, vad, asr = deps_factory()
+    sink = WebSocketSink(ws, deps.tts.sample_rate)
+    session = Session(deps, vad, asr, cfg, sink, trace_writer, mode="live")
+    try:
+        await sink.send_event({"type": "audio_format", "sample_rate": sink.sample_rate})
+        await session.start()
+        while True:
+            message = await ws.receive()
+            if message["type"] == "websocket.disconnect":
+                break
+            if message.get("bytes") is not None:
+                data = message["bytes"]
+                if len(data) % 4:
+                    log.warning("dropped a binary frame of %d bytes (not Float32)", len(data))
+                    continue
+                await session.push_audio(np.frombuffer(data, "<f4"), in_rate)
+            else:
+                _on_text(session, message.get("text") or "")
+    except WebSocketDisconnect:
+        pass
+    finally:
+        sink.closed = True
+        # Its own task, so that it completes even if this handler is being cancelled.
+        await asyncio.shield(asyncio.ensure_future(_close_session(session, deps.memory)))
+
+
+async def _close_session(session: Session, memory: Memory) -> None:
+    try:
+        await session.close()
+    finally:
+        memory.close()
+
+
+def _on_text(session: Session, text: str) -> None:
+    try:
+        msg = json.loads(text)
+    except ValueError:
+        log.warning("ignored a non-JSON text frame")
+        return
+    if isinstance(msg, dict) and msg.get("type") == "playback" and isinstance(msg.get("playing"), bool):
+        session.set_client_playing(msg["playing"])
+    else:
+        log.warning("ignored client message %.80s", text)

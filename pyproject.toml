@@ -19,7 +19,11 @@ dependencies = [
     "pyyaml",
     "psutil",
     "soundfile",
+    "websockets>=17.4",
 ]
+
+[project.scripts]
+ova = "ova.cli:main"
 
 [dependency-groups]
 dev = ["pytest", "pytest-asyncio", "ruff"]
@@ -36,6 +40,10 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 markers = ["models: needs real models/binaries; runs only with --run-models"]
+filterwarnings = [
+    # starlette's TestClient prefers the `httpx2` package; plain httpx works and is what we ship.
+    "ignore:Using `httpx` with `starlette.testclient` is deprecated:UserWarning",
+]
 
 [tool.ruff]
 line-length = 100

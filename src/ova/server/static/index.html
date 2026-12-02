@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Offline voice agent</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Offline voice agent</h1>
+    <span class="badge" id="badge">AI-generated voice</span>
+  </header>
+
+  <section class="controls">
+    <button id="start">Start</button>
+    <button id="stop" disabled>Stop</button>
+    <span id="status">Idle. Press Start and allow the microphone.</span>
+    <span class="backend">Backend: <strong id="backend">-</strong></span>
+  </section>
+
+  <section>
+    <h2>Conversation</h2>
+    <ol id="transcript"></ol>
+  </section>
+
+  <section>
+    <h2>Latency per turn (ms)</h2>
+    <table id="latency">
+      <thead>
+        <tr>
+          <th>Turn</th>
+          <th>ASR</th>
+          <th>LLM first token</th>
+          <th>TTS first audio</th>
+          <th>TTFA</th>
+          <th id="v2v-head">&asymp; voice-to-voice</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+    <p class="note">ASR = end of turn to final transcript; TTFA = end of turn to first audio sent.
+      &asymp; voice-to-voice adds the end-of-turn silence the VAD waits for (hover for the formula);
+      the true value needs the benchmark harness, which knows when the speech really ended.</p>
+  </section>
+
+  <script src="app.js"></script>
+</body>
+</html>

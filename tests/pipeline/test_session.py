@@ -1,9 +1,10 @@
 import asyncio
 import json
+import time
 from pathlib import Path
 
 import numpy as np
-from fakes import FakeASR, FakeVAD, J, RecordingSink, make_deps
+from fakes import FakeASR, FakeTTS, FakeVAD, J, RecordingSink, make_deps
 
 from ova.config import AppConfig, load_config
 from ova.engines.vad import VADEvent
@@ -220,3 +221,70 @@ async def test_turn_ids_are_unique_across_turns(tmp_path):
     await s.push_audio(frames(60), 16000); await s.wait_idle()
     ids = [t["turn_id"] for t in read_jsonl(tmp_path / "t.jsonl")]
     assert len(ids) == 2 and len(set(ids)) == 2
+
+
+# --- Task 11 (R16): close, playback-only barge-in, no audio after stop_audio --------------
+
+
+async def test_close_cancels_running_turn_and_writes_its_trace(tmp_path):
+    s, deps, sink, _, _ = make_session(
+        tmp_path, [SET22], ["set the temperature to 22"], script([0], [50]), first_token_delay_s=0.3,
+    )
+    await s.push_audio(frames(60), 16000)
+    await asyncio.sleep(0.05)  # the turn is waiting for the LLM's first token
+    await s.close()
+    await asyncio.wait_for(s.wait_idle(), 0.01)  # nothing left running
+    await asyncio.sleep(0.35)  # past the moment the LLM would have answered
+    assert deps.tts.texts == [] and sink.audio_calls == [] and deps.vehicle.temperature_c == 20
+    t = read_jsonl(tmp_path / "t.jsonl")[0]
+    assert t["values"]["session_closed"] is True and "first_audio_out" not in t["events"]
+    assert not any(e["type"] == "metrics" for e in sink.events)
+    await s.close()  # idempotent
+
+
+async def test_barge_in_during_client_playback_marks_trace(tmp_path):
+    s, _, sink, _, _ = make_session(
+        tmp_path, [SET22], ["set the temperature to 22"], script([0], [40]), speech_frames=range(20),
+    )
+    s.set_client_playing(True)  # the previous turn has finished; only the client still plays
+    await s.push_audio(frames(50), 16000); await s.wait_idle()
+    assert {"type": "stop_audio"} in sink.events
+    t = read_jsonl(tmp_path / "t.jsonl")[0]
+    assert t["values"]["barge_in_playback"] is True and "barge_in" in t["events"]
+
+
+class OrderedSink(RecordingSink):
+    """Logs sends in order; sending stop_audio yields for a while, like a slow socket."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.log: list[str] = []
+
+    async def send_audio(self, samples, sample_rate):
+        self.log.append("audio")
+        await super().send_audio(samples, sample_rate)
+
+    async def send_event(self, event):
+        self.log.append(event["type"] if event["type"] != "transcript" else f"transcript:{event['text']}")
+        await super().send_event(event)
+        if event["type"] == "stop_audio":
+            await asyncio.sleep(0.05)
+
+
+class SlowTTS(FakeTTS):
+    def synthesize(self, text):
+        time.sleep(0.03)
+        return super().synthesize(text)
+
+
+async def test_no_audio_from_cancelled_turn_after_stop_audio(tmp_path):
+    long = J(say=" ".join(f"This is sentence number {i} of the long answer." for i in range(10)))
+    deps = make_deps([long, J(say="Okay.")], tts=SlowTTS())
+    sink, vad = OrderedSink(), FakeVAD(script([0, 60], [50, 110]), set(range(60, 80)))
+    s = Session(deps, vad, FakeASR(["tell me a story", "stop"]), config(), sink, None, mode="audio")
+    await s.push_audio(frames(60), 16000)
+    await sink.wait_for_audio(1)  # the long answer is being spoken, sentences queued
+    await s.push_audio(frames(60), 16000); await s.wait_idle()
+    i, j = sink.log.index("stop_audio"), sink.log.index("transcript:stop")
+    assert "audio" not in sink.log[i:j]  # the cancelled turn's speaker sent nothing more
+    assert sink.log[-1] == "metrics" and "audio" in sink.log[j:]  # the next turn still speaks

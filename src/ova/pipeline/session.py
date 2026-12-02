@@ -6,6 +6,9 @@ with its own trace; while it grows, a partial transcript is decoded every `parti
 active (a turn task running, or the client playing audio), speech lasting `barge_in_min_speech_ms`
 cancels the turn, stops playback and then continues as the next user turn; a segment that ends
 while the agent is active without reaching that threshold is dropped.
+
+Each turn speaks through its own `_TurnSink`, revoked before `stop_audio` is sent (barge-in) or
+when the session closes, so a cancelled turn cannot send audio after `stop_audio`.
 """
 
 from __future__ import annotations
@@ -40,6 +43,22 @@ class VoiceActivity(Protocol):
     def is_speech(self) -> bool: ...
 
     def process(self, frame: np.ndarray) -> list[VADEvent]: ...
+
+
+class _TurnSink:
+    """Forwards one turn's output to the session sink until revoked."""
+
+    def __init__(self, sink: AudioSink) -> None:
+        self._sink = sink
+        self.revoked = False
+
+    async def send_audio(self, samples: np.ndarray, sample_rate: int) -> None:
+        if not self.revoked:
+            await self._sink.send_audio(samples, sample_rate)
+
+    async def send_event(self, event: dict) -> None:
+        if not self.revoked:
+            await self._sink.send_event(event)
 
 
 @dataclass
@@ -78,7 +97,9 @@ class Session:
         self._decoder = SerialDecoder(asr)
         self._turn_task: asyncio.Task | None = None
         self._turn_trace: TurnTrace | None = None
+        self._turn_sink: _TurnSink | None = None
         self._playing = False
+        self._closed = False
 
     # --- public API ---------------------------------------------------------------------
 
@@ -112,6 +133,25 @@ class Session:
             current = asyncio.current_task()
             if not task.cancelled() or (current is not None and current.cancelling()):
                 raise  # we were cancelled ourselves, not the turn by a barge-in
+
+    async def close(self) -> None:
+        """Stop for good (e.g. the client disconnected): cancel and await a running turn and any
+        partial decode. A cancelled turn's trace is written with `session_closed = true`."""
+        if self._closed:
+            return
+        self._closed = True
+        if self._turn_sink is not None:
+            self._turn_sink.revoked = True
+        task, trace = self._turn_task, self._turn_trace
+        partial = self._decoder.partial_task
+        running = {t for t in (task, partial) if t is not None and not t.done()}
+        for t in running:
+            t.cancel()
+        if running:
+            await asyncio.wait(running)
+        if task in running and task.cancelled() and trace is not None:
+            trace.set("session_closed", True)
+            self._write(trace)
 
     async def wait_idle(self) -> None:
         """Wait until no turn and no partial decode is running."""
@@ -173,10 +213,15 @@ class Session:
 
     async def _barge_in(self, seg: _Segment) -> None:
         seg.barged_in = True
+        seg.trace.mark("barge_in")
+        if self._turn_sink is not None:  # before any await: nothing of the old turn follows
+            self._turn_sink.revoked = True
         await self._sink.send_event({"type": "stop_audio"})
         task, trace = self._turn_task, self._turn_trace
         if task is None or task.done() or trace is None:
-            return  # the turn has finished; only the client's playback is interrupted
+            # The turn has finished; only the client's playback is interrupted (R16).
+            seg.trace.set("barge_in_playback", True)
+            return
         trace.set("barged_in", True)
         task.cancel()
         await asyncio.wait({task})
@@ -198,16 +243,19 @@ class Session:
         self, trace: TurnTrace, samples: np.ndarray | None = None, text: str | None = None
     ) -> asyncio.Task:
         self._turn_trace = trace
-        self._turn_task = asyncio.create_task(self._turn(trace, samples, text))
+        self._turn_sink = sink = _TurnSink(self._sink)
+        self._turn_task = asyncio.create_task(self._turn(trace, sink, samples, text))
         return self._turn_task
 
-    async def _turn(self, trace: TurnTrace, samples: np.ndarray | None, text: str | None) -> None:
+    async def _turn(
+        self, trace: TurnTrace, sink: _TurnSink, samples: np.ndarray | None, text: str | None
+    ) -> None:
         """Final decode (audio input) + agent turn. Writes the trace unless cancelled."""
         try:
             if samples is not None:
-                text = await self._final_transcript(trace, samples)
+                text = await self._final_transcript(trace, sink, samples)
             if text is not None:
-                await run_agent_turn(self._deps, text, self._sink, trace)
+                await run_agent_turn(self._deps, text, sink, trace)
         except Exception as exc:  # e.g. the ASR failed; run_agent_turn itself only raises on cancel
             log.exception("turn failed")
             trace.set("error", repr(exc))
@@ -216,12 +264,14 @@ class Session:
             self._turn_trace = None
         await self._finish(trace, metrics=text is not None)
 
-    async def _final_transcript(self, trace: TurnTrace, samples: np.ndarray) -> str | None:
+    async def _final_transcript(
+        self, trace: TurnTrace, sink: _TurnSink, samples: np.ndarray
+    ) -> str | None:
         """The segment's transcript, or None when it has no letters or digits (noise)."""
         text = await self._decoder.decode(samples)
         trace.mark("asr_final")
         trace.set("transcript", text)
-        await self._sink.send_event({"type": "transcript", "text": text})
+        await sink.send_event({"type": "transcript", "text": text})
         if not any(c.isalnum() for c in text):
             trace.set("empty_transcript", True)
             return None
