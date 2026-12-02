@@ -63,6 +63,7 @@ uv run python scripts/e2e_ws_check.py                          # end-to-end chec
 uv run ova synth-user-turns --scenarios <file> --out data/user_turns/<name>   # user speech for audio mode
 uv run ova bench --config <cfg> --scenarios <file> --mode text|audio --repeats N --out results/raw/<run>
 uv run ova report "results/raw/<run>/*/traces.jsonl" --out <report.md>     # quotes: ova expands the glob
+uv run ova validate-scenarios scenarios/<file>.yaml                          # check scenario expectations
 uv run python scripts/split_first_line.py "<glob of traces.jsonl>"         # stage latencies, model-text vs scripted-line turns
 ```
 

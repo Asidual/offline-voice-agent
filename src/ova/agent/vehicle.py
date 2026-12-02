@@ -163,12 +163,18 @@ _HANDLERS: dict[str, Callable[[VehicleState, dict], ToolResult]] = {
 _SPECS = {f.name: f for f in FUNCTIONS}
 
 
-def execute(state: VehicleState, name: str, arguments: dict) -> ToolResult:
-    """Run a tool call against the simulator. On any error the state is left unchanged."""
+def validate_arguments(name: str, arguments: dict) -> str | None:
+    """The checks `execute` applies before touching the state: `unknown_function`,
+    `bad_arguments`, `out_of_range`, or None. (`unknown_contact` needs the call itself.)"""
     spec = _SPECS.get(name)
     if spec is None:
-        return _err("unknown_function")
-    error = _validate(spec, arguments)
+        return "unknown_function"
+    return _validate(spec, arguments)
+
+
+def execute(state: VehicleState, name: str, arguments: dict) -> ToolResult:
+    """Run a tool call against the simulator. On any error the state is left unchanged."""
+    error = validate_arguments(name, arguments)
     if error:
         return _err(error)
     return _HANDLERS[name](state, arguments)

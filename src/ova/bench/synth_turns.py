@@ -79,7 +79,7 @@ def synth_user_turns(
         sid = speaker_ids[i % len(speaker_ids)]
         d = out_dir / scenario.id
         d.mkdir(parents=True, exist_ok=True)
-        for n, text in enumerate(scenario.turns):
+        for n, text in enumerate(t.user for t in scenario.turns):
             x = resample(voice.synthesize(text, speaker_id=sid), voice.sample_rate, SAMPLE_RATE)
             x = np.clip(np.asarray(x, np.float32), -1.0, 1.0)
             end = speech_end_s(x)
@@ -111,7 +111,7 @@ def load_user_turns(turns_dir: Path, scenarios: list[Scenario]) -> dict[tuple[st
     turns_dir = Path(turns_dir)
     clips: dict[tuple[str, int], UserTurnClip] = {}
     for scenario in scenarios:
-        for n, text in enumerate(scenario.turns):
+        for n, text in enumerate(t.user for t in scenario.turns):
             wav, meta_path = turns_dir / scenario.id / f"{n}.wav", turns_dir / scenario.id / f"{n}.json"
             if not wav.exists() or not meta_path.exists():
                 raise FileNotFoundError(f"missing {wav} or {meta_path}; {SYNTH_HINT}")

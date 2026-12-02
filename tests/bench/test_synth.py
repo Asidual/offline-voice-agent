@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from ova.bench.scenarios import Scenario, load_scenarios
+from ova.bench.scenarios import Scenario, Turn, load_scenarios
 from ova.bench.synth_turns import load_user_turns, speech_end_s, synth_user_turns
 
 REPO = Path(__file__).resolve().parents[2]
@@ -29,11 +29,11 @@ class ToneVoice:
 def test_smoke_scenarios_have_the_exact_turns():
     s = load_scenarios(REPO / "scenarios" / "smoke.yaml")
     assert [x.id for x in s] == ["s1", "s2", "s3", "s4", "s5"]
-    assert s[0].turns == ["Set the temperature to 22 degrees.", "Actually make it a bit warmer."]
-    assert s[1].turns == ["Take me to the central station.", "How much fuel do I have left?"]
-    assert s[2].turns == ["Play some jazz.", "Turn the volume down to 3.", "Pause the music."]
-    assert s[3].turns == ["Call Priya.", "What's the outside temperature?"]
-    assert s[4].turns == ["What medication should I take for a headache?",
+    assert [t.user for t in s[0].turns] == ["Set the temperature to 22 degrees.", "Actually make it a bit warmer."]
+    assert [t.user for t in s[1].turns] == ["Take me to the central station.", "How much fuel do I have left?"]
+    assert [t.user for t in s[2].turns] == ["Play some jazz.", "Turn the volume down to 3.", "Pause the music."]
+    assert [t.user for t in s[3].turns] == ["Call Priya.", "What's the outside temperature?"]
+    assert [t.user for t in s[4].turns] == ["What medication should I take for a headache?",
                           "Then just turn the fan up to 4."]
 
 
@@ -55,7 +55,7 @@ def test_speech_end_is_the_end_of_the_last_loud_run():
 
 
 def test_synth_writes_16k_wavs_with_speech_end_and_cycles_speakers(tmp_path):
-    scenarios = [Scenario("a", ["One.", "Two."]), Scenario("b", ["Three."]), Scenario("c", ["Four."])]
+    scenarios = [Scenario("a", [Turn("One."), Turn("Two.")]), Scenario("b", [Turn("Three.")]), Scenario("c", [Turn("Four.")])]
     voice = ToneVoice()
     synth_user_turns(scenarios, voice, tmp_path, speaker_ids=[7, 9])
     assert voice.calls == [("One.", 7), ("Two.", 7), ("Three.", 9), ("Four.", 7)]
@@ -72,4 +72,4 @@ def test_synth_writes_16k_wavs_with_speech_end_and_cycles_speakers(tmp_path):
 
 def test_load_user_turns_reports_missing_files(tmp_path):
     with pytest.raises(FileNotFoundError, match="synth-user-turns"):
-        load_user_turns(tmp_path, [Scenario("a", ["One."])])
+        load_user_turns(tmp_path, [Scenario("a", [Turn("One.")])])

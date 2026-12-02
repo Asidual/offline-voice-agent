@@ -135,6 +135,23 @@ def report_cmd(patterns: list[str], out: Path | None) -> int:
     return 0
 
 
+def validate_scenarios_cmd(files: list[Path]) -> int:
+    from ova.bench.scenarios import load_scenarios, validate_scenarios
+
+    bad = 0
+    for f in files:
+        try:
+            problems = validate_scenarios(load_scenarios(f))
+        except (OSError, ValueError) as exc:
+            problems = [str(exc)]
+        for p in problems:
+            print(f"{f}: {p}")
+        bad += len(problems)
+        if not problems:
+            print(f"{f}: ok")
+    return 1 if bad else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="ova", description="Offline on-device voice agent.")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -163,6 +180,9 @@ def main(argv: list[str] | None = None) -> int:
     p_report.add_argument("traces", nargs="+", help="traces.jsonl files or glob patterns")
     p_report.add_argument("--out", type=Path, default=None, help="write here instead of stdout")
 
+    p_val = sub.add_parser("validate-scenarios", help="check scenario files (functions, ranges, tags)")
+    p_val.add_argument("files", nargs="+", type=Path)
+
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)  # one line per LLM request otherwise
@@ -174,6 +194,8 @@ def main(argv: list[str] | None = None) -> int:
         return bench_cmd(args)
     if args.command == "report":
         return report_cmd(args.traces, args.out)
+    if args.command == "validate-scenarios":
+        return validate_scenarios_cmd(args.files)
     return 2
 
 

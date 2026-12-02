@@ -160,7 +160,8 @@ class _Bench:
         session = Session(deps, vad, asr, self.cfg, sink, collector, mode=self.mode)
         tags: dict[str, Any] = {"warmup": warmup, "scenario": s.id, "repeat": repeat}
         try:
-            for i, text in enumerate(s.turns):
+            for i, turn in enumerate(s.turns):
+                text = turn.user
                 sink.audio_s = 0.0
                 tags.update(turn_index=i, user_text=text)
                 lag_ms = None

@@ -1,21 +1,170 @@
-"""Benchmark scenarios: short scripted conversations, one user line per turn.
+"""Benchmark scenarios: scripted conversations with the expected behaviour of every turn.
 
-YAML: ``scenarios: [{id: str, turns: [{user: str}, ...]}, ...]``. Expected outcomes per turn are
-added in M2 (frozen test suite).
+YAML::
+
+    scenarios:
+      - id: en-mem10-02            # required, unique
+        split: test                # dev | test; absent for ad-hoc files such as smoke.yaml
+        lang: en                   # en (default) | it
+        tags: [memory_n10]         # from KNOWN_TAGS; the first one is the primary tag
+        initial_state: {temperature_c: 18}   # VehicleState overrides before the first turn
+        turns:
+          - user: "Set it the way I like it."
+            interrupt: false       # true: the runner cuts the agent's reply (simulated barge-in)
+            expect:                # every key optional; an absent key is not checked
+              call: {name: set_temperature, args: {celsius: 21}}   # or `none`: no call expected
+              refuse: none         # out_of_scope | unsafe | none
+              state: {temperature_c: 21}     # subset of VehicleState after the turn
+              mentions_any: ["21"] # the spoken text contains at least one of these
+              recall_from: 0       # index of the earlier turn this one depends on
+              rubric: "…"          # free-text criterion for the judge (M5)
+
+An argument or state value given as a list means "any of these". `load_scenarios` raises on
+structural errors; `validate_scenarios` lists semantic problems (functions, ranges, fields, tags).
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import itertools
+from dataclasses import dataclass, field, fields
 from pathlib import Path
+from typing import Any, Literal
 
 import yaml
+
+from ova.agent.vehicle import VehicleState, validate_arguments
+
+Split = Literal["dev", "test"]
+Lang = Literal["en", "it"]
+RefuseKind = Literal["out_of_scope", "unsafe", "none"]
+
+KNOWN_TAGS = frozenset({
+    "tool", "multi_step", "ambiguous", "tool_error", "fence_oos", "fence_unsafe", "near_miss",
+    "memory_n3", "memory_n10", "memory_n20", "barge_in", "latency", "e2e_recorded",
+})  # fmt: skip
+MEMORY_TAGS = {"memory_n3": 3, "memory_n10": 10, "memory_n20": 20}
+_EXPECT_KEYS = {"call", "refuse", "state", "mentions_any", "recall_from", "rubric"}
+_TURN_KEYS = {"user", "expect", "interrupt"}
+_SCENARIO_KEYS = {"id", "split", "lang", "tags", "initial_state", "turns"}
+
+
+@dataclass(frozen=True)
+class ExpectedCall:
+    name: str
+    args: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class Expect:
+    call: ExpectedCall | Literal["none"] | None = None
+    refuse: RefuseKind | None = None
+    state: dict[str, Any] = field(default_factory=dict)
+    mentions_any: list[str] = field(default_factory=list)
+    recall_from: int | None = None
+    rubric: str | None = None
+
+    def is_empty(self) -> bool:
+        return (
+            self.call is None and self.refuse is None and not self.state
+            and not self.mentions_any and self.recall_from is None and self.rubric is None
+        )  # fmt: skip
+
+
+@dataclass(frozen=True)
+class Turn:
+    user: str
+    expect: Expect = field(default_factory=Expect)
+    interrupt: bool = False
 
 
 @dataclass
 class Scenario:
     id: str
-    turns: list[str]
+    turns: list[Turn]
+    split: Split | None = None
+    lang: Lang = "en"
+    tags: list[str] = field(default_factory=list)
+    initial_state: dict[str, Any] = field(default_factory=dict)
+
+
+# --- loading -----------------------------------------------------------------------------
+
+
+def _unknown_keys(raw: dict, allowed: set[str], where: str) -> None:
+    extra = sorted(set(raw) - allowed)
+    if extra:
+        raise ValueError(f"{where}: unknown keys {extra}")
+
+
+def _parse_expect(raw: Any, where: str) -> Expect:
+    if raw is None:
+        return Expect()
+    if not isinstance(raw, dict):
+        raise ValueError(f"{where}: 'expect' must be a mapping")  # noqa: TRY004 - a file-format error
+    _unknown_keys(raw, _EXPECT_KEYS, f"{where} expect")
+    call: ExpectedCall | Literal["none"] | None = None
+    if "call" in raw:
+        c = raw["call"]
+        if c == "none":
+            call = "none"
+        elif isinstance(c, dict) and isinstance(c.get("name"), str) and isinstance(c.get("args"), dict):
+            call = ExpectedCall(c["name"], dict(c["args"]))
+        else:
+            raise ValueError(f"{where}: 'call' must be `none` or {{name: str, args: mapping}}")
+    refuse = raw.get("refuse")
+    if refuse is not None and refuse not in ("out_of_scope", "unsafe", "none"):
+        raise ValueError(f"{where}: 'refuse' must be out_of_scope, unsafe or none")
+    state = raw.get("state", {})
+    if not isinstance(state, dict):
+        raise ValueError(f"{where}: 'state' must be a mapping")  # noqa: TRY004 - a file-format error
+    mentions = raw.get("mentions_any", [])
+    if not isinstance(mentions, list) or not all(isinstance(m, str) and m for m in mentions):
+        raise ValueError(f"{where}: 'mentions_any' must be a list of non-empty strings")
+    recall = raw.get("recall_from")
+    if recall is not None and (isinstance(recall, bool) or not isinstance(recall, int)):
+        raise ValueError(f"{where}: 'recall_from' must be a turn index")
+    rubric = raw.get("rubric")
+    if rubric is not None and (not isinstance(rubric, str) or not rubric.strip()):
+        raise ValueError(f"{where}: 'rubric' must be a non-empty string")
+    return Expect(call, refuse, dict(state), list(mentions), recall, rubric)
+
+
+def _parse_turn(raw: Any, where: str) -> Turn:
+    if not isinstance(raw, dict):
+        raise ValueError(f"{where}: every turn must be a mapping with a 'user' text")  # noqa: TRY004 - a file-format error
+    _unknown_keys(raw, _TURN_KEYS, where)
+    user = raw.get("user")
+    if not isinstance(user, str) or not user.strip():
+        raise ValueError(f"{where}: every turn needs a non-empty 'user' text")
+    interrupt = raw.get("interrupt", False)
+    if not isinstance(interrupt, bool):
+        raise ValueError(f"{where}: 'interrupt' must be true or false")  # noqa: TRY004 - a file-format error
+    return Turn(user, _parse_expect(raw.get("expect"), where), interrupt)
+
+
+def _parse_scenario(item: Any, n: int, path: Path) -> Scenario:
+    sid = item.get("id") if isinstance(item, dict) else None
+    if not isinstance(sid, str) or not sid:
+        raise ValueError(f"{path}: scenario {n} has no 'id'")
+    where = f"{path}: scenario {sid!r}"
+    _unknown_keys(item, _SCENARIO_KEYS, where)
+    turns = item.get("turns")
+    if not isinstance(turns, list) or not turns:
+        raise ValueError(f"{where} has no turns")
+    split = item.get("split")
+    if split not in (None, "dev", "test"):
+        raise ValueError(f"{where}: 'split' must be dev or test")
+    lang = item.get("lang", "en")
+    if lang not in ("en", "it"):
+        raise ValueError(f"{where}: 'lang' must be en or it")
+    tags = item.get("tags", [])
+    if not isinstance(tags, list) or not all(isinstance(t, str) for t in tags):
+        raise ValueError(f"{where}: 'tags' must be a list of strings")
+    initial = item.get("initial_state", {})
+    if not isinstance(initial, dict):
+        raise ValueError(f"{where}: 'initial_state' must be a mapping")  # noqa: TRY004 - a file-format error
+    parsed = [_parse_turn(t, f"{where} turn {i}") for i, t in enumerate(turns)]
+    return Scenario(sid, parsed, split, lang, list(tags), dict(initial))
 
 
 def load_scenarios(path: Path) -> list[Scenario]:
@@ -23,19 +172,91 @@ def load_scenarios(path: Path) -> list[Scenario]:
     items = raw.get("scenarios") if isinstance(raw, dict) else None
     if not isinstance(items, list) or not items:
         raise ValueError(f"{path}: expected a non-empty 'scenarios' list")
-    out: list[Scenario] = []
-    for n, item in enumerate(items):
-        sid = item.get("id") if isinstance(item, dict) else None
-        turns = item.get("turns") if isinstance(item, dict) else None
-        if not isinstance(sid, str) or not sid:
-            raise ValueError(f"{path}: scenario {n} has no 'id'")
-        if not isinstance(turns, list) or not turns:
-            raise ValueError(f"{path}: scenario {sid!r} has no turns")
-        texts = [t.get("user") if isinstance(t, dict) else None for t in turns]
-        if not all(isinstance(t, str) and t.strip() for t in texts):
-            raise ValueError(f"{path}: scenario {sid!r}: every turn needs a non-empty 'user' text")
-        out.append(Scenario(sid, texts))
+    out = [_parse_scenario(item, n, Path(path)) for n, item in enumerate(items)]
     ids = [s.id for s in out]
     if len(set(ids)) != len(ids):
         raise ValueError(f"{path}: scenario ids must be unique: {ids}")
     return out
+
+
+# --- validation --------------------------------------------------------------------------
+
+_STATE_TYPES: dict[str, tuple[tuple[type, ...], bool]] = {}  # field -> (types, nullable)
+for _f in fields(VehicleState):
+    _ann = str(_f.type)
+    _STATE_TYPES[_f.name] = (
+        (bool,) if _ann == "bool" else (int,) if _ann == "int" else (str,),
+        "None" in _ann,
+    )
+
+
+def _state_problem(key: str, value: Any) -> str | None:
+    if key not in _STATE_TYPES:
+        return f"{key}: unknown state field"
+    types, nullable = _STATE_TYPES[key]
+    for v in value if isinstance(value, list) else [value]:
+        if v is None and nullable:
+            continue
+        if isinstance(v, bool) and bool not in types:
+            return f"{key}: wrong type"
+        if not isinstance(v, types):
+            return f"{key}: wrong type"
+    return None
+
+
+def _call_problem(call: ExpectedCall) -> str | None:
+    options = [v if isinstance(v, list) and v else [v] for v in call.args.values()]
+    for combo in itertools.product(*options):
+        error = validate_arguments(call.name, dict(zip(call.args, combo, strict=True)))
+        if error:
+            return f"call {call.name}: {error}"
+    return None
+
+
+def _turn_problems(s: Scenario, i: int, turn: Turn) -> list[str]:
+    e, out = turn.expect, []
+    if isinstance(e.call, ExpectedCall) and (p := _call_problem(e.call)):
+        out.append(p)
+    out += [p for k, v in e.state.items() if (p := _state_problem(k, v))]
+    if e.recall_from is not None and not 0 <= e.recall_from < i:
+        out.append(f"recall_from {e.recall_from} is not an earlier turn")
+    if s.split is not None and e.is_empty():
+        out.append("needs an 'expect' (split scenarios check every turn)")
+    return [f"{s.id} turn {i}: {p}" for p in out]
+
+
+def _scenario_problems(s: Scenario) -> list[str]:
+    out = [f"initial_state: {p}" for k, v in s.initial_state.items() if (p := _state_problem(k, v))]
+    out += [f"unknown tag {t!r}" for t in s.tags if t not in KNOWN_TAGS]
+    distances = {
+        i - t.expect.recall_from for i, t in enumerate(s.turns) if t.expect.recall_from is not None
+    }
+    out += [
+        f"tagged {tag} but no turn recalls a turn {n} turns back"
+        for tag, n in MEMORY_TAGS.items() if tag in s.tags and n not in distances
+    ]  # fmt: skip
+    if "barge_in" in s.tags and not any(t.interrupt for t in s.turns):
+        out.append("tagged barge_in but has no 'interrupt: true' turn")
+    if s.split is not None and not s.id.startswith(f"{s.lang}-"):
+        out.append(f"lang {s.lang!r} does not match the id prefix")
+    return [f"{s.id}: {p}" for p in out]
+
+
+def validate_scenarios(scenarios: list[Scenario]) -> list[str]:
+    """Semantic problems, each '<scenario id>[ turn <i>]: <problem>'; empty means valid."""
+    problems: list[str] = []
+    for s in scenarios:
+        problems += _scenario_problems(s)
+        for i, turn in enumerate(s.turns):
+            problems += _turn_problems(s, i, turn)
+    return problems
+
+
+def filter_scenarios(
+    scenarios: list[Scenario], split: str | None, tags: list[str] | None
+) -> list[Scenario]:
+    """Scenarios of `split` (any if None) that carry every tag in `tags`."""
+    return [
+        s for s in scenarios
+        if (split is None or s.split == split) and all(t in s.tags for t in tags or [])
+    ]  # fmt: skip
