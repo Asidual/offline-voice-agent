@@ -4,7 +4,13 @@ import pytest
 import yaml
 
 from ova.bench.scenarios import Scenario, Turn
-from ova.bench.testsets import Script, Utterance, load_script, script_from_scenarios, validate_script
+from ova.bench.testsets import (
+    Script,
+    Utterance,
+    load_script,
+    script_from_scenarios,
+    validate_script,
+)
 from ova.cli import main
 
 REPO = Path(__file__).resolve().parents[2]

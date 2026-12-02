@@ -50,7 +50,7 @@ def load_script(path: Path) -> Script:
         if not isinstance(item, dict) or not isinstance(item.get("id"), str) or not isinstance(
             item.get("text"), str
         ):
-            raise ValueError(f"{path}: utterance {n} needs a string 'id' and 'text'")
+            raise ValueError(f"{path}: utterance {n} needs a string 'id' and 'text'")  # noqa: TRY004
         tags, entities = item.get("tags", []), item.get("entities", [])
         if not all(isinstance(x, str) for x in [*tags, *entities]):
             raise ValueError(f"{path}: utterance {item['id']!r}: tags and entities must be strings")
