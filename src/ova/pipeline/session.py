@@ -78,6 +78,7 @@ class _BargeIn:
     """A barge-in during the current run of user speech."""
 
     t_ns: int
+    onset_ns: int  # first is_speech frame counted towards it (the speech's onset as the VAD saw it)
     playback_only: bool  # the turn had finished; only the client's playback was interrupted
 
 
@@ -120,6 +121,7 @@ class Session:
         self._playing = False
         self._closed = False
         self._speech_frames = 0  # is_speech frames of the current speech run while agent active
+        self._speech_onset_ns = 0  # when the first of those frames was counted
         self._silent_frames = 0  # consecutive frames without is_speech
         self._barge: _BargeIn | None = None  # set until the speech run that barged in ends
 
@@ -244,6 +246,8 @@ class Session:
             self._speech_frames = 0
             return
         if self._vad.is_speech:
+            if self._speech_frames == 0:
+                self._speech_onset_ns = time.perf_counter_ns()
             self._speech_frames += 1
         min_ms = self._cfg.session.barge_in_min_speech_ms
         if self._barge is None and self._speech_frames * FRAME_MS >= min_ms:
@@ -253,6 +257,7 @@ class Session:
         barge = self._barge
         assert barge is not None
         seg.barged_in = True
+        seg.trace.mark("barge_speech_onset", barge.onset_ns)
         seg.trace.mark("barge_in", barge.t_ns)
         if barge.playback_only:  # R16
             seg.trace.set("barge_in_playback", True)
@@ -260,7 +265,7 @@ class Session:
     async def _barge_in(self) -> None:
         task, trace = self._turn_task, self._turn_trace
         running = task is not None and not task.done() and trace is not None
-        self._barge = _BargeIn(time.perf_counter_ns(), playback_only=not running)
+        self._barge = _BargeIn(time.perf_counter_ns(), self._speech_onset_ns, not running)
         if self._segment is not None:
             self._mark_barged_in(self._segment)
         if self._turn_sink is not None:  # before any await: nothing of the old turn follows

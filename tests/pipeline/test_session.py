@@ -309,7 +309,8 @@ async def test_barge_in_counts_speech_from_onset_before_speech_start(tmp_path):
     assert first["values"]["barged_in"] is True and deps.vehicle.temperature_c == 20
     # The speech still continues as the next user turn, and its trace carries the barge-in time.
     assert deps.llm.calls[1][-1] == {"role": "user", "content": "never mind"}
-    assert second["events"]["barge_in"] < second["events"]["user_speech_start"]
+    ev = second["events"]
+    assert ev["barge_speech_onset"] < ev["barge_in"] < ev["user_speech_start"]
     assert "first_audio_out" in second["events"] and sink.events.count({"type": "stop_audio"}) == 1
 
 

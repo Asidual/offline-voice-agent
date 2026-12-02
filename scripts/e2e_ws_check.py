@@ -418,11 +418,14 @@ def barge_timeline(rows: list[dict], numbers: dict) -> dict | None:
     if c is None or row is None:
         return None
     onset_ns, ev = c["onset_ns"], row["events"]
-    return {
-        "onset_to_vad_speech_start": round((ev["user_speech_start"] - onset_ns) / 1e6),
-        "vad_speech_start_to_barge_in": round((ev["barge_in"] - ev["user_speech_start"]) / 1e6),
+    out = {
+        "onset_to_first_counted_speech": round((ev["barge_speech_onset"] - onset_ns) / 1e6),
+        "first_counted_speech_to_barge_in": round((ev["barge_in"] - ev["barge_speech_onset"]) / 1e6),
         "barge_in_to_stop_audio_received": round((c["stop_audio_received_ns"] - ev["barge_in"]) / 1e6),
     }
+    if "user_speech_start" in ev:  # for reference: when the VAD's turn detector saw it
+        out["onset_to_vad_speech_start"] = round((ev["user_speech_start"] - onset_ns) / 1e6)
+    return out
 
 
 def main() -> int:
