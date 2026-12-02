@@ -3,8 +3,9 @@
 WebSocket protocol
 ------------------
 client -> server
-  - first message: JSON ``{"type":"hello","sample_rate":<int>}`` (the microphone's rate);
-    anything else first closes the socket with code 1008.
+  - first message, within `HELLO_TIMEOUT_S`: JSON ``{"type":"hello","sample_rate":<int>}`` (the
+    microphone's rate, an int in [8000, 192000]); anything else first, or nothing in time, closes
+    the socket with code 1008.
   - binary frames: Float32 little-endian mono PCM at that rate (the browser sends 20 ms blocks).
   - JSON ``{"type":"playback","playing":<bool>}`` whenever the client's player starts or stops
     playing agent audio. After it flushes its queue on ``stop_audio`` the client must send
@@ -20,10 +21,16 @@ server -> client
 One client at a time: the LLM (one llama-server) is a single shared resource, so in M1 a second
 connection while one is open is accepted and immediately closed with code 1013 and a reason.
 The engines are shared; each connection gets its own Session, VAD, memory session and vehicle.
-On disconnect the session is closed (a running turn is cancelled, so no TTS keeps going).
+On disconnect the session is closed: a running turn is cancelled and its output revoked, so no
+more of its audio is sent (a synthesis already running in its worker thread finishes, unsent).
 
 Everything is served from this process on 127.0.0.1; the client loads nothing from elsewhere
-(enforced in the browser by a ``default-src 'self'`` Content-Security-Policy).
+(enforced in the browser by a ``default-src 'self'`` Content-Security-Policy). Other web pages
+open in the same browser cannot use the demo: requests whose Host header is not a local name
+(127.0.0.1, localhost, `server.host`) get HTTP 400 (DNS rebinding), and a `/ws` handshake whose
+Origin header is not this server's own origin is refused with code 1008 before it is accepted. A
+handshake without an Origin header (non-browser clients such as `scripts/e2e_ws_check.py`) is
+allowed.
 """
 
 from __future__ import annotations
@@ -38,6 +45,7 @@ from pathlib import Path
 import numpy as np
 from fastapi import FastAPI, Request, WebSocket
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.websockets import WebSocketDisconnect
 
 from ova.agent.memory import Memory
@@ -53,7 +61,9 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 BUSY_CLOSE_CODE = 1013  # "try again later"
 BUSY_REASON = "busy: this M1 demo serves one client at a time"
 POLICY_CLOSE_CODE = 1008
-MAX_SAMPLE_RATE = 384_000
+HELLO_TIMEOUT_S = 5.0
+MIN_SAMPLE_RATE, MAX_SAMPLE_RATE = 8_000, 192_000
+LOCAL_HOSTS = ("127.0.0.1", "localhost")
 
 
 class WebSocketSink:
@@ -92,7 +102,7 @@ def _parse_hello(message: dict) -> int | None:
     if not isinstance(hello, dict) or hello.get("type") != "hello":
         return None
     rate = hello.get("sample_rate")
-    return rate if type(rate) is int and 0 < rate <= MAX_SAMPLE_RATE else None
+    return rate if type(rate) is int and MIN_SAMPLE_RATE <= rate <= MAX_SAMPLE_RATE else None
 
 
 def create_app(
@@ -100,9 +110,13 @@ def create_app(
     deps_factory: DepsFactory,
     trace_writer: TraceWriter | None = None,
     lifespan: Callable[[FastAPI], AbstractAsyncContextManager[None]] | None = None,
+    hello_timeout_s: float = HELLO_TIMEOUT_S,
 ) -> FastAPI:
     # No Swagger/ReDoc pages: they load their assets from a CDN.
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    hosts = list(dict.fromkeys((*LOCAL_HOSTS, cfg.server.host)))
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts, www_redirect=False)
+    origins = {f"http://{h}:{cfg.server.port}" for h in hosts}
     busy = False
 
     @app.middleware("http")
@@ -124,13 +138,18 @@ def create_app(
     @app.websocket("/ws")
     async def ws_endpoint(ws: WebSocket) -> None:
         nonlocal busy
+        origin = ws.headers.get("origin")
+        if origin is not None and origin not in origins:  # another web page in the browser
+            log.warning("refused a /ws handshake from origin %.80s", origin)
+            await ws.close(POLICY_CLOSE_CODE)
+            return
         await ws.accept()
         if busy:
             await ws.close(BUSY_CLOSE_CODE, BUSY_REASON)
             return
         busy = True
         try:
-            await _serve_client(ws, cfg, deps_factory, trace_writer)
+            await _serve_client(ws, cfg, deps_factory, trace_writer, hello_timeout_s)
         finally:
             busy = False
 
@@ -139,9 +158,17 @@ def create_app(
 
 
 async def _serve_client(
-    ws: WebSocket, cfg: AppConfig, deps_factory: DepsFactory, trace_writer: TraceWriter | None
+    ws: WebSocket,
+    cfg: AppConfig,
+    deps_factory: DepsFactory,
+    trace_writer: TraceWriter | None,
+    hello_timeout_s: float,
 ) -> None:
-    first = await ws.receive()
+    try:
+        first = await asyncio.wait_for(ws.receive(), hello_timeout_s)
+    except TimeoutError:  # the caller's `finally` frees the client slot
+        await ws.close(POLICY_CLOSE_CODE, f"no hello within {hello_timeout_s:g} s")
+        return
     if first["type"] == "websocket.disconnect":
         return
     in_rate = _parse_hello(first)

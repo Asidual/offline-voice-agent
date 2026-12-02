@@ -14,6 +14,8 @@ from ova.engines.vad import VADEvent
 from ova.server.app import BUSY_CLOSE_CODE, create_app
 
 CONFIG = Path(__file__).resolve().parents[2] / "configs" / "default.yaml"
+BASE = "http://127.0.0.1:8765"  # configs/default.yaml server.host:port
+WS = "ws://127.0.0.1:8765/ws"
 DISCLOSURE = "Hi, I'm Assistant, an AI assistant. My voice is synthetic."
 
 
@@ -31,8 +33,9 @@ class Factory:
         return deps, vad, asr
 
 
-def client(factory: Factory) -> TestClient:
-    return TestClient(create_app(load_config(CONFIG), factory))
+def client(factory: Factory, **app_kw) -> TestClient:
+    # The demo's own address: the Host header must be a local name (TrustedHostMiddleware).
+    return TestClient(create_app(load_config(CONFIG), factory, **app_kw), base_url=BASE)
 
 
 def wait_until(cond, timeout_s: float = 2.0) -> None:
@@ -63,7 +66,7 @@ def hello(ws, rate: int = 48000) -> None:
 def test_ws_handshake_disclosure_and_audio_in():
     factory = Factory()
     with client(factory) as c:
-        with c.websocket_connect("/ws") as ws:
+        with c.websocket_connect(WS) as ws:
             hello(ws)
             ws.send_bytes(np.zeros(48000, "<f4").tobytes())  # 1 s at 48 kHz
             ws.send_json({"type": "playback", "playing": False})
@@ -79,7 +82,7 @@ def test_audio_turn_over_ws():
         [J(call=("set_temperature", {"celsius": 22}), say=say)], ["set the temperature to 22"],
         {0: [VADEvent("speech_start")], 40: [VADEvent("end_of_turn")]},
     )
-    with client(factory) as c, c.websocket_connect("/ws") as ws:
+    with client(factory) as c, c.websocket_connect(WS) as ws:
         hello(ws, 16000)
         ws.send_bytes(np.zeros(50 * 320, "<f4").tobytes())
         events = []
@@ -97,12 +100,12 @@ def test_audio_turn_over_ws():
 def test_second_client_is_rejected_while_one_is_connected():
     factory = Factory()
     with client(factory) as c:
-        with c.websocket_connect("/ws") as ws1:
+        with c.websocket_connect(WS) as ws1:
             hello(ws1)
-            with c.websocket_connect("/ws") as ws2, pytest.raises(WebSocketDisconnect) as exc:
+            with c.websocket_connect(WS) as ws2, pytest.raises(WebSocketDisconnect) as exc:
                 ws2.receive_json()
             assert exc.value.code == BUSY_CLOSE_CODE and "one client" in exc.value.reason
-        with c.websocket_connect("/ws") as ws3:  # the slot is free again after ws1 left
+        with c.websocket_connect(WS) as ws3:  # the slot is free again after ws1 left
             hello(ws3)
 
 
@@ -112,7 +115,7 @@ def test_disconnect_closes_session_and_stops_the_turn():
         {0: [VADEvent("speech_start")], 40: [VADEvent("end_of_turn")]}, first_token_delay_s=0.3,
     )
     with client(factory) as c:
-        with c.websocket_connect("/ws") as ws:
+        with c.websocket_connect(WS) as ws:
             hello(ws, 16000)
             ws.send_bytes(np.zeros(50 * 320, "<f4").tobytes())
             while (ev := ws.receive_json())["type"] == "partial":
@@ -125,7 +128,7 @@ def test_disconnect_closes_session_and_stops_the_turn():
 
 
 def test_first_message_must_be_hello():
-    with client(Factory()) as c, c.websocket_connect("/ws") as ws:
+    with client(Factory()) as c, c.websocket_connect(WS) as ws:
         ws.send_bytes(np.zeros(320, "<f4").tobytes())
         with pytest.raises(WebSocketDisconnect) as exc:
             ws.receive_json()
@@ -140,3 +143,58 @@ def test_no_external_urls_in_static_client():
             assert "http://" not in r.text and "https://" not in r.text, path
         assert c.get("/docs").status_code == 404  # no Swagger UI (it loads from a CDN)
         assert "default-src 'self'" in c.get("/").headers["content-security-policy"]
+
+
+# --- final review: origin, host, hello timeout, sample rate ----------------------------------
+
+
+def test_foreign_origin_is_rejected_before_accept():
+    factory = Factory()
+    with client(factory) as c:
+        for origin in ("http://evil.example", "http://127.0.0.1:9999", "null"):
+            with pytest.raises(WebSocketDisconnect) as exc, c.websocket_connect(WS, headers={"origin": origin}):
+                pass
+            assert exc.value.code == 1008, origin
+        assert factory.built == []  # no session was set up
+        with c.websocket_connect(WS) as ws:  # the rejections never took the client slot
+            hello(ws)
+
+
+def test_local_origins_are_accepted():
+    with client(Factory()) as c:
+        for origin in ("http://127.0.0.1:8765", "http://localhost:8765"):
+            with c.websocket_connect(WS, headers={"origin": origin}) as ws:
+                hello(ws)
+
+
+def test_client_without_hello_times_out_and_frees_the_slot():
+    factory = Factory()
+    with client(factory, hello_timeout_s=0.2) as c:
+        with c.websocket_connect(WS) as ws, pytest.raises(WebSocketDisconnect) as exc:
+            ws.receive_json()  # sends nothing
+        assert exc.value.code == 1008 and factory.built == []
+        with c.websocket_connect(WS) as ws:  # the slot is free again
+            hello(ws)
+
+
+def test_foreign_host_header_is_rejected():
+    with client(Factory()) as c:
+        assert c.get("/").status_code == 200
+        assert c.get("http://localhost:8765/").status_code == 200
+        for host in ("evil.example", "evil.example:8765", "192.168.1.10:8765"):
+            assert c.get("/", headers={"host": host}).status_code == 400, host
+
+
+@pytest.mark.parametrize("rate", [7999, 192001, 0, -48000, 48000.0, "48000", True, None])
+def test_hello_sample_rate_must_be_an_int_in_range(rate):
+    with client(Factory()) as c, c.websocket_connect(WS) as ws:
+        ws.send_json({"type": "hello", "sample_rate": rate})
+        with pytest.raises(WebSocketDisconnect) as exc:
+            ws.receive_json()
+    assert exc.value.code == 1008
+
+
+@pytest.mark.parametrize("rate", [8000, 192000])
+def test_hello_sample_rate_bounds_are_accepted(rate):
+    with client(Factory()) as c, c.websocket_connect(WS) as ws:
+        hello(ws, rate)
