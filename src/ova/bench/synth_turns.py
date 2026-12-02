@@ -13,6 +13,7 @@ and `v2v_ms` slightly longer (pessimistic), never shorter.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import dataclass
 from datetime import datetime
@@ -42,6 +43,9 @@ class UserVoice(Protocol):
 class UserTurnClip:
     samples: np.ndarray  # 16 kHz mono float32
     speech_end_s: float
+    text: str
+    speaker_id: int | None  # None when the clip's JSON does not say
+    wav_sha256: str
 
 
 def speech_end_s(x: np.ndarray, sample_rate: int = SAMPLE_RATE) -> float:
@@ -120,5 +124,11 @@ def load_user_turns(turns_dir: Path, scenarios: list[Scenario]) -> dict[tuple[st
             samples, sr = sf.read(wav, dtype="float32", always_2d=False)
             if sr != SAMPLE_RATE or samples.ndim != 1:
                 raise ValueError(f"{wav}: expected 16 kHz mono, got {sr} Hz, shape {samples.shape}")
-            clips[(scenario.id, n)] = UserTurnClip(samples, float(meta["speech_end_s"]))
+            clips[(scenario.id, n)] = UserTurnClip(
+                samples,
+                float(meta["speech_end_s"]),
+                text,
+                meta.get("speaker_id"),
+                hashlib.sha256(wav.read_bytes()).hexdigest(),
+            )
     return clips

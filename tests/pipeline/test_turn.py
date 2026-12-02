@@ -189,3 +189,19 @@ def test_build_messages_layout():
     assert "set_temperature(celsius: integer 16-28)" in system
     assert '"pause" | "resume"' in system and "get_vehicle_status" in system
     assert '{"in_scope":' in system
+
+
+async def test_missing_llm_timings_are_not_recorded_as_zero():
+    from ova.engines.llm import LLMDone, TextDelta
+
+    class NoTimingsLLM:
+        async def stream(self, messages, grammar):
+            yield TextDelta(J(say="Okay, the music is playing now."))
+            yield LLMDone(None, None, None, None)  # llama-server sent no `timings`
+
+    deps, t = make_deps([]), tr()
+    deps.llm = NoTimingsLLM()
+    await run_agent_turn(deps, "Play some jazz.", RecordingSink(), t)
+    assert "first_audio_out" in t.events
+    for key in ("llm_prompt_tokens", "llm_gen_tokens", "llm_prefill_tps", "llm_decode_tps"):
+        assert key not in t.values

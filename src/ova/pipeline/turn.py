@@ -230,10 +230,10 @@ class _Turn:
                             self._on_sentence(sentence)
                 else:
                     prefix = "llm_" if n == 1 else "llm_pass2_"
-                    t.set(prefix + "prompt_tokens", event.prompt_tokens)
-                    t.set(prefix + "gen_tokens", event.gen_tokens)
-                    t.set(prefix + "prefill_tps", event.prefill_tps)
-                    t.set(prefix + "decode_tps", event.decode_tps)
+                    for key in ("prompt_tokens", "gen_tokens", "prefill_tps", "decode_tps"):
+                        value = getattr(event, key)
+                        if value is not None:  # unreported timings stay absent, never 0
+                            t.set(prefix + key, value)
                 event = await _next_event(stream)
         finally:
             if not first.done():  # cancelled while waiting for the first token

@@ -107,6 +107,9 @@ def host_info() -> Info:
         "gpus": None,
     }
     unavailable: dict[str, str] = {}
+    for key in ("logical_cpus", "physical_cpus"):
+        if info[key] is None:
+            unavailable[f"host.{key}"] = "psutil.cpu_count returned None"
     if sys.platform != "win32":
         info["cpu"] = platform.processor() or None
         if info["cpu"] is None:
@@ -124,10 +127,16 @@ def host_info() -> Info:
         unavailable["host.cpu"] = unavailable["host.gpus"] = f"Get-CimInstance failed: {exc!r}"
         return info, unavailable
     info["cpu"] = (raw.get("cpu") or "").strip() or None
+    if info["cpu"] is None:
+        unavailable["host.cpu"] = "Win32_Processor returned no name"
     info["gpus"] = [
         {"name": g.get("Name"), "driver_version": g.get("DriverVersion")}
         for g in raw.get("gpus") or []
     ]
+    for i, g in enumerate(info["gpus"]):
+        for key in ("name", "driver_version"):
+            if g[key] is None:
+                unavailable[f"host.gpus.{i}.{key}"] = "Win32_VideoController returned no value"
     info["gpu_driver_version_note"] = (
         "Windows driver version (Win32_VideoController.DriverVersion), not the AMD Adrenalin "
         "package version"
@@ -197,7 +206,7 @@ def llama_info(cfg: AppConfig, command: list[str] | None) -> Info:
     info: dict[str, Any] = {"tag": None, "version_output": None, "launch_args": None,
                             "model_sha256": None, "model_sha256_matches_manifest": None}
     if command is None:
-        unavailable["llama"] = "llama-server not started (deps_factory override, e.g. tests)"
+        unavailable["llama_cpp"] = "llama-server not started (deps_factory override, e.g. tests)"
         return info, unavailable
     info["launch_args"] = [rel(a) if Path(a).is_absolute() else a for a in command]
     manifest_sha = None
@@ -209,19 +218,21 @@ def llama_info(cfg: AppConfig, command: list[str] | None) -> Info:
         if f["used_as"] == "llm.model_path":
             manifest_sha = f["sha256"]
     if info["tag"] is None:
-        unavailable["llama.tag"] = "no llama.cpp release URL for the server binary in the manifest"
+        unavailable["llama_cpp.tag"] = "no llama.cpp release URL for the server binary in the manifest"
     try:
         info["version_output"] = _run([str(cfg.llm.server_binary), "--version"]).strip()
     except (OSError, subprocess.SubprocessError) as exc:
-        unavailable["llama.version_output"] = f"`llama-server --version` failed: {exc!r}"
+        unavailable["llama_cpp.version_output"] = f"`llama-server --version` failed: {exc!r}"
     try:
         info["model_sha256"] = sha256_file(cfg.llm.model_path)
         if manifest_sha:
             info["model_sha256_matches_manifest"] = info["model_sha256"] == manifest_sha.lower()
         else:
-            unavailable["llama.model_sha256_matches_manifest"] = "model not in the manifest"
+            unavailable["llama_cpp.model_sha256_matches_manifest"] = "model not in the manifest"
     except OSError as exc:
-        unavailable["llama.model_sha256"] = f"cannot read the model: {exc!r}"
+        unavailable["llama_cpp.model_sha256"] = unavailable["llama_cpp.model_sha256_matches_manifest"] = (
+            f"cannot read the model: {exc!r}"
+        )
     return info, unavailable
 
 

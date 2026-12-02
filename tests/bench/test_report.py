@@ -135,3 +135,32 @@ def test_report_cli_expands_globs_itself(tmp_path):  # PowerShell passes pattern
     assert main(["report", str(tmp_path / "*" / "traces.jsonl"), "--out", str(out)]) == 0
     assert row(out.read_text(encoding="utf-8"), "ttfa_ms").endswith("| 4 |")
     assert main(["report", str(tmp_path / "none" / "*.jsonl")]) == 2
+
+
+def test_unknown_llm_timings_are_skipped_not_zero(tmp_path):
+    rows = [trace(100, llm_decode_tps=50.0, llm_prompt_tokens=40),
+            trace(100, llm_decode_tps=None, llm_prompt_tokens=None), trace(100)]
+    md = build_report([write_jsonl(tmp_path, rows)])
+    assert row(md, "llm_decode_tps") == "| llm_decode_tps | 50.0 | - | 1 |"
+    assert row(md, "llm_prompt_tokens").endswith("| 1 |")
+
+
+def test_audio_tables_disclose_the_turn_gap_and_reply_length(tmp_path):  # R23
+    rows = [trace(100, mode="audio", agent_audio_ms=v) for v in (1000, 2000, 3000)]
+    path = write_jsonl(tmp_path, rows)
+    run = {"config_id": "cfg", "backend_label": "b", "mode": "audio", "repeats": 1,
+           "audio_feed": {"gap_after_turn_s": 0.5}}
+    (tmp_path / "run.json").write_text(json.dumps(run), encoding="utf-8")
+    md = build_report([path])
+    assert "after the reply was generated, not after it would have played" in md  # header
+    line = next(ln for ln in md.splitlines() if ln.startswith("- Agent reply audio"))
+    assert "p50 2000.0 ms" in line and "0.5 s after" in line
+
+
+def test_missing_peak_rss_prints_n_a(tmp_path):
+    path = write_jsonl(tmp_path, [trace(100)])
+    run = {"config_id": "cfg", "mode": "text", "repeats": 1,
+           "peak_rss_mb": {"ova": 600.0, "llama-server": None}}
+    (tmp_path / "run.json").write_text(json.dumps(run), encoding="utf-8")
+    md = build_report([path])
+    assert "llama-server n/a" in md and "None" not in md

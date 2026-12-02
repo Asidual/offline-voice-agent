@@ -75,9 +75,12 @@ def derive_metrics(trace: dict) -> dict[str, float]:
     span("ttfa_ms", origin, "first_audio_out")
     span("v2v_ms", "user_speech_end_true", "first_audio_out")
 
-    # Orchestration: time spent in our own glue between stages, not in a model.
+    # Orchestration: time spent in our own glue between stages, not in a model. Before the LLM
+    # request (fences pre-check, memory context with its /tokenize calls, prompt building) it is
+    # counted from the final transcript (audio) or from the injected text (text mode), never both.
+    glue_start = "asr_final" if "asr_final" in ev else "text_injected"
     deltas = (
-        _delta(ev, "asr_final", "llm_request"),  # audio mode only
+        _delta(ev, glue_start, "llm_request"),
         _delta(ev, "first_sentence_ready", "tts_start"),
         _delta(ev, "tts_first_audio", "first_audio_out"),
     )

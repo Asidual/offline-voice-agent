@@ -90,7 +90,7 @@ async def test_stream_without_timings_still_ends_with_done():
     c = LlamaClient("http://127.0.0.1:8080", LLMCFG, transport=sse_transport(body))
     evs = [e async for e in c.stream([{"role": "user", "content": "hi"}], grammar='root ::= "x"')]
     await c.aclose()
-    assert evs == [TextDelta("{}"), LLMDone(0, 0, 0.0, 0.0)]
+    assert evs == [TextDelta("{}"), LLMDone(None, None, None, None)]  # unknown, not zero
 
 
 def test_count_tokens_posts_to_tokenize():

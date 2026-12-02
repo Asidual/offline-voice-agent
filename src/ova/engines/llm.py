@@ -37,10 +37,12 @@ class TextDelta:
 
 @dataclass(frozen=True)
 class LLMDone:
-    prompt_tokens: int
-    gen_tokens: int
-    prefill_tps: float
-    decode_tps: float
+    """End of a stream. A field is None when llama-server did not report it (no `timings`)."""
+
+    prompt_tokens: int | None
+    gen_tokens: int | None
+    prefill_tps: float | None
+    decode_tps: float | None
 
 
 class LlamaClient:
@@ -83,11 +85,14 @@ class LlamaClient:
                     text = (choice.get("delta") or {}).get("content")
                     if text:
                         yield TextDelta(text)
+        def num(key: str, cast: type) -> Any:
+            return cast(timings[key]) if timings.get(key) is not None else None
+
         yield LLMDone(
-            prompt_tokens=int(timings.get("prompt_n", 0)),
-            gen_tokens=int(timings.get("predicted_n", 0)),
-            prefill_tps=float(timings.get("prompt_per_second", 0.0)),
-            decode_tps=float(timings.get("predicted_per_second", 0.0)),
+            prompt_tokens=num("prompt_n", int),
+            gen_tokens=num("predicted_n", int),
+            prefill_tps=num("prompt_per_second", float),
+            decode_tps=num("predicted_per_second", float),
         )
 
     def count_tokens(self, text: str) -> int:

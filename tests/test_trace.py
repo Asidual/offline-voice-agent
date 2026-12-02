@@ -44,3 +44,18 @@ def test_trace_set_and_default_timestamp(tmp_path):
     d = tr.to_dict()
     assert d["values"] == {"tool": "set_temperature"} and isinstance(d["events"]["a"], int)
     assert (d["turn_id"], d["config_id"], d["mode"]) == ("t2", "cfg", "text")
+
+
+def test_orchestration_counts_text_mode_glue_before_the_llm_request():
+    # text_injected -> llm_request holds the same glue as asr_final -> llm_request in audio mode
+    # (fences pre-check, memory context with /tokenize calls, prompt building).
+    t = {"events": {"text_injected": 0, "llm_request": 7_000_000, "first_sentence_ready": 300_000_000,
+                    "tts_start": 302_000_000, "tts_first_audio": 400_000_000, "first_audio_out": 401_000_000},
+         "values": {}}
+    assert derive_metrics(t)["orchestration_ms"] == 7 + 2 + 1
+
+
+def test_orchestration_never_counts_both_start_points():
+    ev = {"vad_end_of_turn": 0, "asr_final": 100_000_000, "llm_request": 105_000_000}
+    m = derive_metrics({"events": {**ev, "text_injected": 0}, "values": {}})
+    assert m["orchestration_ms"] == 5  # from asr_final only

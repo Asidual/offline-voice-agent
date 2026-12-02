@@ -248,6 +248,24 @@ class _Bench:
             self.counts["warmup" if tags["warmup"] else "measured"] += 1
 
 
+def _clip_provenance(turns_dir: Path, clips: dict[tuple[str, int], UserTurnClip]) -> tuple:
+    """Per clip: scenario, turn, text, speaker, speech end and the WAV's sha256."""
+    unavailable: dict[str, str] = {}
+    rows = []
+    for i, ((sid, n), clip) in enumerate(clips.items()):
+        rows.append({
+            "scenario": sid,
+            "turn": n,
+            "text": clip.text,
+            "speaker_id": clip.speaker_id,
+            "speech_end_s": clip.speech_end_s,
+            "wav_sha256": clip.wav_sha256,
+        })  # fmt: skip
+        if clip.speaker_id is None:
+            unavailable[f"user_turns.clips.{i}.speaker_id"] = f"{sid}/{n}.json has no speaker_id"
+    return {"dir": rel(turns_dir), "clips": rows}, unavailable
+
+
 def _merge(info: dict[str, Any], unavailable: dict[str, str], key: str, part: tuple) -> None:
     values, missing = part
     info[key] = values
@@ -295,13 +313,6 @@ async def run_bench(
         "scenarios_file": rel(scenarios_path),
         "scenario_ids": [s.id for s in scenarios],
         "warmup_scenario": scenarios[-1].id,
-        "user_turns_dir": rel(user_turns_dir) if user_turns_dir else None,
-        "audio_feed": None if mode == "text" else {
-            "frame_ms": FRAME_NS // 1_000_000,
-            "trailing_silence_s": TRAILING_SILENCE_S,
-            "gap_after_turn_s": TURN_GAP_S,
-            "schedule": "absolute: frame k pushed at start + (k+1) * 20 ms (thread-paced)",
-        },
         "disclosure_played": False,
         "cold_start_s": None,
         "engines_load_s": None,
@@ -310,6 +321,14 @@ async def run_bench(
         "GPU memory mapped by the driver may not be included",
         "config": config_snapshot(cfg),
     }
+    if clips is not None:  # audio mode: what defines eot_delay_ms and v2v_ms
+        info["audio_feed"] = {
+            "frame_ms": FRAME_NS // 1_000_000,
+            "trailing_silence_s": TRAILING_SILENCE_S,
+            "gap_after_turn_s": TURN_GAP_S,
+            "schedule": "absolute: frame k pushed at start + (k+1) * 20 ms (thread-paced)",
+        }
+        _merge(info, unavailable, "user_turns", _clip_provenance(user_turns_dir, clips))
     _merge(info, unavailable, "git", git_info())
     _merge(info, unavailable, "software", software_info())
     _merge(info, unavailable, "host", host_info())
@@ -352,12 +371,19 @@ async def run_bench(
     finally:
         if sampler is not None:
             info["peak_rss_mb"] = await sampler.stop()
+            for name, mb in info["peak_rss_mb"].items():
+                if mb is None:
+                    unavailable[f"peak_rss_mb.{name}"] = "process never sampled (exited or denied)"
+        else:
+            unavailable["peak_rss_mb"] = "the run failed before resource sampling started"
         if runtime is not None:
             await runtime.aclose()
         if llama is not None:
             llama.stop()
         info["finished"] = datetime.now().astimezone().isoformat(timespec="seconds")
         info["turns"] = bench.counts if bench is not None else None
+        if bench is None:
+            unavailable["turns"] = "the run failed before the first scenario"
         info["unavailable"] = unavailable
         (run_dir / "run.json").write_text(
             json.dumps(info, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"

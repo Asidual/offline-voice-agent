@@ -56,6 +56,14 @@ HEADER = """# Latency report
   exist, each table gives the p50 `llm_ttft_ms` for gaps < {split} ms and >= {split} ms: an iGPU
   that idles for a few seconds can answer more slowly (clock ramp-up); this is reported, not
   hidden with a keep-warm request.
+- Pacing between turns differs from a live conversation, so idle gaps here are shorter than live
+  ones. Audio mode: the next user turn starts a fixed gap (run.json `audio_feed.gap_after_turn_s`)
+  after the reply was generated, not after it would have played; a live idle gap is longer by the
+  reply's playback time (`agent_audio_ms`, p50 under each audio table). Text mode: turns follow
+  each other without a pause.
+- `orchestration_ms` = our own glue between stages: from the final transcript (audio) or the
+  injected text (text mode) to the LLM request, first sentence ready -> TTS start, and TTS output
+  -> audio handed to the sink.
 """
 
 
@@ -99,7 +107,9 @@ def _runs_line(runs: list[tuple[str, dict]]) -> list[str]:
             parts.append(f"cold start {info['cold_start_s']} s")
         rss = info.get("peak_rss_mb") or {}
         if rss:
-            parts.append("peak RSS " + ", ".join(f"{k} {v} MB" for k, v in rss.items()))
+            parts.append("peak RSS " + ", ".join(
+                f"{k} {'n/a' if v is None else f'{v} MB'}" for k, v in rss.items()
+            ))
         if not info.get("completed", True):
             parts.append("INCOMPLETE RUN")
         out.append(f"- Run `{name}`: " + "; ".join(parts) + ".")
@@ -160,6 +170,17 @@ def _table(key: tuple[str, str], traces: list[dict], runs: list[tuple[str, dict]
             f"- llm_ttft_ms p50 by LLM idle gap: < {IDLE_SPLIT_MS} ms: "
             f"{_pct(short)[0]:.1f} ms (n={len(short)}); >= {IDLE_SPLIT_MS} ms: "
             f"{_pct(long_)[0]:.1f} ms (n={len(long_)})."
+        )
+    if mode == "audio":  # R23
+        gaps_s = {i["audio_feed"].get("gap_after_turn_s") for _, i in runs if i.get("audio_feed")}
+        gap = f"{gaps_s.pop()} s" if len(gaps_s) == 1 else "a fixed gap"
+        audio_ms = [v["agent_audio_ms"] for v in vals if v.get("agent_audio_ms") is not None]
+        size = (f"p50 {_pct(audio_ms)[0]:.1f} ms, p95 {_pct(audio_ms)[1]:.1f} ms (n={len(audio_ms)})"
+                if audio_ms else "not recorded")
+        lines.append(
+            f"- Agent reply audio per turn (`agent_audio_ms`): {size}. The next user turn started "
+            f"{gap} after the reply was generated, not after it would have played: in a live "
+            "conversation the LLM idle gap is longer by about this much."
         )
     lags = [v["feed_max_lag_ms"] for v in vals if v.get("feed_max_lag_ms") is not None]
     if lags:

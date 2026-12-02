@@ -194,3 +194,40 @@ async def test_audio_mode_rejects_stale_user_turns(tmp_path):
     with pytest.raises(ValueError, match="synth-user-turns"):
         await run_bench_with_fakes(tmp_path, mode="audio", scenarios=scen, user_turns_dir=turns,
                                    deps_factory=audio_factory({}))
+
+
+def _null_paths(obj, prefix=""):
+    if obj is None:
+        yield prefix
+    elif isinstance(obj, dict):
+        for k, v in obj.items():
+            yield from _null_paths(v, f"{prefix}.{k}" if prefix else k)
+    elif isinstance(obj, list):
+        for i, v in enumerate(obj):
+            yield from _null_paths(v, f"{prefix}.{i}")
+
+
+async def test_every_null_in_run_json_has_a_reason(tmp_path):  # R24 minor 5
+    path = await run_bench_with_fakes(tmp_path)
+    info = json.loads((path.parent / "run.json").read_text(encoding="utf-8"))
+    reasons = info["unavailable"]
+    nulls = [p for p in _null_paths(info) if not p.startswith(("config.", "unavailable"))]
+    assert nulls  # e.g. cold_start_s with fakes
+    for p in nulls:
+        assert any(p == k or p.startswith(k + ".") for k in reasons), p
+
+
+async def test_audio_run_json_records_clip_provenance(tmp_path):  # R24 minor 4
+    import hashlib
+
+    scen, turns = one_turn_audio(tmp_path)
+    vad_script = {0: [VADEvent("speech_start")], 14: [VADEvent("end_of_turn")]}
+    path = await run_bench_with_fakes(tmp_path, mode="audio", scenarios=scen, user_turns_dir=turns,
+                                      deps_factory=audio_factory(vad_script))
+    info = json.loads((path.parent / "run.json").read_text(encoding="utf-8"))
+    (clip,) = info["user_turns"]["clips"]
+    wav = turns / "a" / "0.wav"
+    assert clip == {"scenario": "a", "turn": 0, "text": "Set the temperature to 22 degrees.",
+                    "speaker_id": None, "speech_end_s": 0.3,
+                    "wav_sha256": hashlib.sha256(wav.read_bytes()).hexdigest()}
+    assert "user_turns.clips.0.speaker_id" in info["unavailable"]  # the test clip has none
