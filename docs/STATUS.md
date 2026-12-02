@@ -21,7 +21,7 @@ _Last updated: 2026-12-02_
 - M1 Task 11 done: localhost web demo. `ova.server.app.create_app` serves the static browser client (`src/ova/server/static/`: plain HTML/JS/CSS, mic and player AudioWorklets, nothing loaded from elsewhere, `default-src 'self'` CSP) and one `Session` per WebSocket at `/ws` (protocol in the module docstring; one client at a time, a second connection is closed with code 1013). `ova.runtime.Runtime` loads the engines once and builds fresh per-session deps (VAD, memory, vehicle) - Task 12 reuses it. `ova serve` starts llama-server, serves on 127.0.0.1:8765 and stops llama-server on Ctrl+C / Ctrl+Break; demo traces go to `data/traces/`. `Session.close()` cancels a running turn on disconnect; each turn speaks through its own sink, revoked before `stop_audio`, so a cancelled turn sends no audio after it; playback-only barge-in is marked `barge_in_playback` and every barge-in marks `barge_speech_onset` and `barge_in` events (R16). Barge-in counts `is_speech` frames from the speech's onset while the agent is active, bridging dips under 200 ms (R19), instead of waiting for the VAD's `speech_start`. Verified end to end with real models by `scripts/e2e_ws_check.py` (R18; outcomes and numbers in the task report). A human check with a real microphone in Chrome/Edge is still to do at the end of M1.
 - M1 Task 12 done: benchmark harness `ova.bench` - `scenarios` (`scenarios/smoke.yaml`: 5 scenarios, 11 turns), `synth_turns` (simulated-user WAVs with the LibriTTS-R voice, speaker cycled per scenario, `speech_end_s` per clip), `runner` (`run_bench`: starts llama-server, warm-up scenario, then repeat-major runs (R21) of fresh `Session`s in text mode (`inject_text`) or audio mode (clip + 1.5 s silence in 20 ms frames on an absolute real-time schedule, thread-paced, with the true speech end); per-turn tags incl. `llm_idle_gap_ms` (R22); `traces.jsonl` + `run.json` with the reproducibility metadata), `resources` (peak RSS per process), `report` (one p50/p95/n table per config x mode, filler and idle-gap disclosure, R14/R22). Bench configs `configs/bench/strix-cpu.yaml` (LLM `-ngl 0 -dev none`: CPU only) and `configs/bench/strix-igpu.yaml`. `LLMCfg.device` (llama-server `-dev`) added; `PiperTTS.synthesize` takes an optional `speaker_id`. Smoke run (iGPU, 1 repeat, text and audio) in the task report; not a published result.
 - M1 Task 13 done: first latency numbers on the Strix Halo dev machine, CPU row (LLM `-ngl 0 -dev none`) and iGPU row (LLM on the Radeon 8050S via Vulkan), text-in and audio-in, smoke scenarios x 3 repeats (33 measured turns per table): `results/2026-12-m1-strix-halo/report.md` (hand-written header with limits and a three-line reading) and the four `run-<config_id>-<mode>.json`. Audio-in voice-to-voice p50 / p95: CPU 1441.5 / 2055.0 ms, iGPU 1075.5 / 1335.5 ms, both above the ~800 ms reference (spec section 8), of which ~660 ms is end-of-turn delay. These are smoke scenarios, not the frozen M2 suite.
-- **Milestone 1 done** (branch `m1-skeleton`, not merged, not pushed).
+- **Milestone 1 done**; branch `m1-skeleton` merged into `main` and pushed to `origin/main` (the branch no longer exists).
 - M1 final-review fixes:
   - `/ws` refuses a handshake whose Origin is not the demo's own (`http://127.0.0.1:<port>`, `http://localhost:<port>`, `http://<server.host>:<port>`; no Origin, as from scripts, is allowed) and closes with 1008 a client that sends no `hello` within 5 s or a `sample_rate` outside [8000, 192000]; a `TrustedHostMiddleware` answers HTTP 400 to a Host header other than 127.0.0.1/localhost/`server.host`.
   - The localhost HTTP clients (LLM client, llama-server health check, `scripts/e2e_ws_check.py`) ignore system proxies (`trust_env=False`; WebSocket client `proxy=None`).
@@ -31,12 +31,12 @@ _Last updated: 2026-12-02_
 
 ## In progress
 
-- Nothing. Milestone 1 is complete and its final-review fixes are in; the branch waits for the author's OK to merge into `main` (locally; no push).
+- Writing the M2 plan (freeze test sets, spec sections 7 and 14): `docs/superpowers/plans/2026-12-02-m2-freeze-test-sets.md`.
 
 ## Next
 
-- Merge `m1-skeleton` into `main` after the author's OK.
-- Then the M2 plan (frozen test sets), and later M3 … M7 (video, README, write-up), one plan at a time.
+- Author reviews the M2 plan and chooses how it is executed; then M2 task by task.
+- Later M3 … M7 (ASR, TTS, LLM, hardware matrix, video/README/write-up), one plan at a time.
 
 ## Open items carried out of M1
 
