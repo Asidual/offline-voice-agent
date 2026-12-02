@@ -1,9 +1,11 @@
-"""Test doubles for the pipeline: scripted LLM, silent TTS, recording audio sink, deps factory."""
+"""Test doubles for the pipeline: scripted LLM/VAD/ASR, silent TTS, recording sink, deps factory."""
 
 from __future__ import annotations
 
 import asyncio
 import json
+import threading
+import time
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
@@ -16,6 +18,7 @@ from ova.agent.memory import Memory
 from ova.agent.vehicle import FUNCTIONS, VehicleState
 from ova.config import MemoryCfg, Persona, SplitterCfg
 from ova.engines.llm import LLMDone, TextDelta
+from ova.engines.vad import VADEvent
 from ova.pipeline.turn import AgentDeps
 from ova.trace import TurnTrace
 
@@ -83,6 +86,65 @@ class RecordingSink:
         async with asyncio.timeout(timeout_s):
             while len(self.audio_calls) < n:
                 await asyncio.sleep(0.001)
+
+
+class FakeVAD:
+    """Scripted VAD keyed by frame index. `end_of_turn` events without samples get the frames
+    seen since the last `speech_start`; `is_speech` is True on the frames in `speech_frames`."""
+
+    def __init__(
+        self, script: dict[int, list[VADEvent]], speech_frames: set[int] = frozenset()
+    ) -> None:
+        self.script = script
+        self.speech_frames = set(speech_frames)
+        self.frames: list[np.ndarray] = []
+        self.frames_seen = 0
+        self.is_speech = False
+        self._segment_start = 0
+
+    def process(self, frame: np.ndarray) -> list[VADEvent]:
+        i = self.frames_seen
+        self.frames.append(frame)
+        self.frames_seen += 1
+        self.is_speech = i in self.speech_frames
+        out = []
+        for e in self.script.get(i, []):
+            if e.kind == "speech_start":
+                self._segment_start = i
+            elif e.samples is None:
+                e = VADEvent("end_of_turn", np.concatenate(self.frames[self._segment_start :]))
+            out.append(e)
+        return out
+
+    def reset(self) -> None:
+        self.is_speech = False
+
+
+class FakeASR:
+    """Returns texts[min(i, len - 1)] for the i-th call (R4); records the length of each clip and
+    the highest number of overlapping calls."""
+
+    def __init__(self, texts: list[str], delay_s: float = 0.0) -> None:
+        self.texts = list(texts)
+        self.delay_s = delay_s
+        self.calls: list[int] = []
+        self.max_concurrent = 0
+        self._running = 0
+        self._lock = threading.Lock()
+
+    def transcribe(self, samples: np.ndarray) -> str:
+        with self._lock:
+            i = len(self.calls)
+            self.calls.append(len(samples))
+            self._running += 1
+            self.max_concurrent = max(self.max_concurrent, self._running)
+        try:
+            if self.delay_s:
+                time.sleep(self.delay_s)
+            return self.texts[min(i, len(self.texts) - 1)]
+        finally:
+            with self._lock:
+                self._running -= 1
 
 
 def J(

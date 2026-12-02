@@ -1,0 +1,222 @@
+import asyncio
+import json
+from pathlib import Path
+
+import numpy as np
+from fakes import FakeASR, FakeVAD, J, RecordingSink, make_deps
+
+from ova.config import AppConfig, load_config
+from ova.engines.vad import VADEvent
+from ova.pipeline.session import Session
+from ova.trace import TraceWriter
+
+CONFIG = Path(__file__).resolve().parents[2] / "configs" / "default.yaml"
+FRAME = 320
+SET22 = J(call=("set_temperature", {"celsius": 22}), say="Setting the temperature to 22 degrees.")
+NO_PARTIALS = 100000  # R4: tests not about partials keep FakeASR's texts for final decodes
+
+
+def read_jsonl(path: Path) -> list[dict]:
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+
+
+def frames(n: int) -> np.ndarray:
+    return np.zeros(n * FRAME, np.float32)
+
+
+def script(starts: list[int], eots: list[int]) -> dict[int, list[VADEvent]]:
+    out: dict[int, list[VADEvent]] = {}
+    for i in starts:
+        out.setdefault(i, []).append(VADEvent("speech_start"))
+    for i in eots:
+        out.setdefault(i, []).append(VADEvent("end_of_turn"))
+    return out
+
+
+def config(partial_interval_ms: int = NO_PARTIALS) -> AppConfig:
+    c = load_config(CONFIG)
+    asr = c.asr.model_copy(update={"partial_interval_ms": partial_interval_ms})
+    return c.model_copy(update={"asr": asr, "backend_label": "test-backend"})
+
+
+def make_session(tmp_path, outputs, texts, vad_script, speech_frames=(), mode="audio",
+                 partial_interval_ms=NO_PARTIALS, asr_delay_s=0.0, **dep_kw):
+    deps = make_deps(outputs, **dep_kw)
+    sink, vad, asr = RecordingSink(), FakeVAD(vad_script, set(speech_frames)), FakeASR(texts, asr_delay_s)
+    s = Session(deps, vad, asr, config(partial_interval_ms), sink, TraceWriter(tmp_path / "t.jsonl"), mode=mode)
+    return s, deps, sink, vad, asr
+
+
+# --- brief tests --------------------------------------------------------------------------
+
+
+async def test_full_audio_turn_writes_trace(tmp_path):
+    s, deps, sink, _, _ = make_session(tmp_path, [SET22], ["set the temperature to 22"], script([0], [50]))
+    await s.push_audio(frames(60), 16000); await s.wait_idle()
+    t = read_jsonl(tmp_path / "t.jsonl")[0]
+    ev = t["events"]
+    assert {"vad_end_of_turn", "asr_final", "first_audio_out"} <= ev.keys() and deps.vehicle.temperature_c == 22
+    assert t["mode"] == "audio" and t["config_id"] == "default"
+    assert {"type": "transcript", "text": "set the temperature to 22"} in sink.events
+    metrics = [e for e in sink.events if e["type"] == "metrics"]
+    assert len(metrics) == 1 and metrics[0]["turn_id"] == t["turn_id"]
+    assert metrics[0]["backend"] == "test-backend" and "ttfa_ms" in metrics[0]["metrics"]
+
+
+async def test_empty_transcript_no_llm_call(tmp_path):
+    s, deps, sink, _, _ = make_session(tmp_path, [SET22], [" ... "], script([0], [50]))
+    await s.push_audio(frames(60), 16000); await s.wait_idle()
+    t = read_jsonl(tmp_path / "t.jsonl")[0]
+    assert deps.llm.calls == [] and t["values"]["empty_transcript"] is True
+    assert deps.tts.texts == [] and sink.audio_calls == []
+    assert not any(e["type"] == "metrics" for e in sink.events)
+
+
+async def test_barge_in_during_thinking_cancels_and_stops_audio(tmp_path):
+    s, deps, sink, _, _ = make_session(
+        tmp_path, [SET22, J(say="Okay.")], ["set the temperature to 22", "never mind"],
+        script([0, 60], [50, 110]), speech_frames=range(60, 80), first_token_delay_s=0.3,
+    )
+    await s.push_audio(frames(60), 16000)
+    await asyncio.sleep(0.05)  # the first turn is now waiting for the LLM's first token
+    await s.push_audio(frames(60), 16000); await s.wait_idle()
+    traces = read_jsonl(tmp_path / "t.jsonl")
+    assert {"type": "stop_audio"} in sink.events and any(t["values"].get("barged_in") for t in traces)
+    first, second = traces
+    assert first["values"]["barged_in"] is True and "llm_request" in first["events"]
+    assert "first_audio_out" not in first["events"] and deps.vehicle.temperature_c == 20
+    # The barge-in speech continued as the next user turn.
+    assert len(deps.llm.calls) == 2 and "first_audio_out" in second["events"]
+    assert deps.llm.calls[1][-1] == {"role": "user", "content": "never mind"}
+    assert deps.tts.texts == ["Okay."]
+    assert [e["turn_id"] for e in sink.events if e["type"] == "metrics"] == [first["turn_id"], second["turn_id"]]
+
+
+async def test_short_noise_does_not_barge_in_and_is_dropped(tmp_path):
+    s, deps, sink, _, asr = make_session(
+        tmp_path, [SET22], ["set the temperature to 22"], script([0, 60], [50, 95]),
+        speech_frames=range(60, 70), first_token_delay_s=0.3,
+    )
+    await s.push_audio(frames(60), 16000)
+    await asyncio.sleep(0.05)
+    await s.push_audio(frames(40), 16000); await s.wait_idle()
+    traces = read_jsonl(tmp_path / "t.jsonl")
+    assert {"type": "stop_audio"} not in sink.events
+    assert len(deps.llm.calls) == 1 and any(t["values"].get("ignored_during_agent") for t in traces)
+    assert deps.vehicle.temperature_c == 22 and len(asr.calls) == 1  # the dropped segment is not decoded
+
+
+async def test_start_sends_exact_disclosure(tmp_path):
+    s, deps, sink, _, _ = make_session(tmp_path, [], [""], {})
+    await s.start()
+    assert sink.events[0] == {"type": "disclosure", "text": "Hi, I'm Assistant, an AI assistant. My voice is synthetic."}
+    assert deps.tts.texts == ["Hi, I'm Assistant, an AI assistant. My voice is synthetic."]
+    assert len(sink.audio_calls) == 1
+
+
+async def test_48k_input_is_resampled_to_16k_frames(tmp_path):
+    s, _, _, vad, _ = make_session(tmp_path, [], [""], {})
+    await s.push_audio(np.zeros(48000, np.float32), 48000)
+    assert vad.frames_seen == 50 and all(len(f) == 320 for f in vad.frames)
+
+
+async def test_partial_emitted_after_interval(tmp_path):
+    s, _, sink, _, _ = make_session(
+        tmp_path, [SET22], ["set the", "set the temperature to 22"], script([0], [30]), partial_interval_ms=400,
+    )
+    await s.push_audio(frames(40), 16000); await s.wait_idle()
+    assert any(e["type"] == "partial" for e in sink.events)
+    kinds = [e["type"] for e in sink.events]
+    assert kinds.index("partial") < kinds.index("transcript")
+    assert {"type": "partial", "text": "set the"} in sink.events
+    assert {"type": "transcript", "text": "set the temperature to 22"} in sink.events
+    assert "asr_first_partial" in read_jsonl(tmp_path / "t.jsonl")[0]["events"]
+
+
+# --- additional coverage ------------------------------------------------------------------
+
+
+async def test_44k_input_in_10ms_blocks_gives_exact_frames(tmp_path):
+    s, _, _, vad, _ = make_session(tmp_path, [], [""], {})
+    for _ in range(100):
+        await s.push_audio(np.zeros(441, np.float32), 44100)
+    assert vad.frames_seen == 50 and all(len(f) == 320 for f in vad.frames)
+
+
+async def test_new_speech_start_aborts_pending_segment(tmp_path):  # R11
+    s, deps, _, _, asr = make_session(tmp_path, [SET22], ["set the temperature to 22"], script([0, 10], [40]))
+    await s.push_audio(frames(50), 16000); await s.wait_idle()
+    aborted, turn = read_jsonl(tmp_path / "t.jsonl")
+    assert aborted["values"]["aborted_segment"] is True and "vad_end_of_turn" not in aborted["events"]
+    assert "first_audio_out" in turn["events"] and len(asr.calls) == 1 and len(deps.llm.calls) == 1
+
+
+async def test_partials_are_skipped_while_a_decode_runs(tmp_path):  # R12
+    s, _, sink, _, asr = make_session(
+        tmp_path, [SET22], ["set the", "set the temperature to 22"], script([0], [40]),
+        partial_interval_ms=100, asr_delay_s=0.05,
+    )
+    await s.push_audio(frames(50), 16000); await s.wait_idle()
+    assert asr.max_concurrent == 1 and len(asr.calls) == 2  # one partial, then the final decode
+    assert [e["text"] for e in sink.events if e["type"] == "partial"] == ["set the"]
+
+
+async def test_barge_in_during_final_decode_keeps_decodes_serial(tmp_path):
+    s, deps, sink, _, asr = make_session(
+        tmp_path, [J(say="Okay.")], ["set the temperature to 22", "never mind"],
+        script([0, 60], [50, 110]), speech_frames=range(60, 80), asr_delay_s=0.2,
+    )
+    await s.push_audio(frames(60), 16000)
+    await asyncio.sleep(0.02)  # the first segment's final decode is running in its thread
+    await s.push_audio(frames(60), 16000); await s.wait_idle()
+    first, second = read_jsonl(tmp_path / "t.jsonl")
+    assert first["values"]["barged_in"] is True and "asr_final" not in first["events"]
+    assert asr.max_concurrent == 1 and len(asr.calls) == 2
+    assert [c[-1]["content"] for c in deps.llm.calls] == ["never mind"]
+    assert "first_audio_out" in second["events"] and {"type": "stop_audio"} in sink.events
+
+
+async def test_barge_in_while_client_is_playing(tmp_path):
+    s, deps, sink, _, _ = make_session(
+        tmp_path, [SET22], ["set the temperature to 22"], script([0], [40]), speech_frames=range(20),
+    )
+    s.set_client_playing(True)
+    await s.push_audio(frames(50), 16000); await s.wait_idle()
+    assert sink.events.count({"type": "stop_audio"}) == 1
+    assert len(deps.llm.calls) == 1 and deps.vehicle.temperature_c == 22
+
+
+async def test_speech_while_client_is_playing_without_barge_in_is_dropped(tmp_path):
+    s, deps, sink, _, _ = make_session(
+        tmp_path, [SET22], ["set the temperature to 22"], script([0], [40]), speech_frames=range(10),
+    )
+    s.set_client_playing(True)
+    await s.push_audio(frames(50), 16000); await s.wait_idle()
+    assert {"type": "stop_audio"} not in sink.events and deps.llm.calls == []
+    assert read_jsonl(tmp_path / "t.jsonl")[0]["values"]["ignored_during_agent"] is True
+
+
+async def test_inject_text_runs_turn_and_sends_metrics(tmp_path):
+    s, deps, sink, _, _ = make_session(tmp_path, [SET22], [""], {}, mode="text")
+    await s.inject_text("set the temperature to 22")
+    t = read_jsonl(tmp_path / "t.jsonl")[0]
+    assert deps.vehicle.temperature_c == 22 and t["mode"] == "text"
+    assert "text_injected" in t["events"] and "first_audio_out" in t["events"]
+    m = next(e for e in sink.events if e["type"] == "metrics")
+    assert m["turn_id"] == t["turn_id"] and m["metrics"]["ttfa_ms"] >= 0
+
+
+async def test_true_speech_end_is_recorded(tmp_path):
+    s, _, _, _, _ = make_session(tmp_path, [SET22], ["set the temperature to 22"], script([0], [50]))
+    await s.push_audio(frames(60), 16000, true_speech_end_ns=123)
+    await s.wait_idle()
+    assert read_jsonl(tmp_path / "t.jsonl")[0]["events"]["user_speech_end_true"] == 123
+
+
+async def test_turn_ids_are_unique_across_turns(tmp_path):
+    s, _, _, _, _ = make_session(tmp_path, [J(say="One."), J(say="Two.")], ["first", "second"],
+                                 script([0, 60], [50, 110]))
+    await s.push_audio(frames(60), 16000); await s.wait_idle()
+    await s.push_audio(frames(60), 16000); await s.wait_idle()
+    ids = [t["turn_id"] for t in read_jsonl(tmp_path / "t.jsonl")]
+    assert len(ids) == 2 and len(set(ids)) == 2
