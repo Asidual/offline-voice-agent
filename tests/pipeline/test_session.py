@@ -358,3 +358,16 @@ async def test_trace_write_failure_does_not_end_the_session(tmp_path):
     assert writer.attempts == 3 and len(deps.llm.calls) == 2 and deps.vehicle.temperature_c == 22
     assert deps.tts.texts == ["Setting the temperature to 22 degrees.", "Okay."]
     assert [e["type"] for e in sink.events].count("metrics") == 2
+
+
+async def test_playback_only_barge_in_marks_stored_turn_interrupted(tmp_path):
+    s, deps, sink, _, _ = make_session(
+        tmp_path, [J(say="Here is a long answer."), SET22], ["set the temperature to 22"],
+        script([0], [40]), speech_frames=range(20),
+    )
+    await s.inject_text("tell me something")  # stored as turn 0, finished
+    s.set_client_playing(True)  # its audio is still playing on the client
+    await s.push_audio(frames(50), 16000); await s.wait_idle()
+    assert {"type": "stop_audio"} in sink.events
+    rows = deps.memory._db.execute("SELECT idx, interrupted FROM turns ORDER BY idx").fetchall()
+    assert rows == [(0, 1), (1, 0)]

@@ -31,11 +31,13 @@ _Last updated: 2026-12-02_
 
 ## In progress
 
-- M2 plan drafted (freeze test sets, spec sections 7 and 14): `docs/superpowers/plans/2026-12-02-m2-freeze-test-sets.md` — 11 tasks; waiting for the author's review and choice of execution method.
+- M2 (freeze test sets) on branch `m2-test-sets`, executed inline (author's choice): plan `docs/superpowers/plans/2026-12-02-m2-freeze-test-sets.md`, 11 tasks.
+  - Task 1 done: a playback-only barge-in marks the stored turn as interrupted (`Memory.mark_last_interrupted()`).
+  - Next: Task 2 (scenario expectations and validator).
 
 ## Next
 
-- Author reviews the M2 plan and chooses how it is executed; then M2 task by task.
+- M2 tasks 2–11.
 - Later M3 … M7 (ASR, TTS, LLM, hardware matrix, video/README/write-up), one plan at a time.
 
 ## Open items carried out of M1
@@ -43,7 +45,6 @@ _Last updated: 2026-12-02_
 - The author's check of the demo with a real microphone in Chrome/Edge (http://127.0.0.1:8765): only synthetic speech has been used so far.
 - Barge-in latency tuning (see Open questions below).
 - Deferred minor review findings recorded during M1 and the final review (kept by the controller), for M2. Not recoverable in later sessions: they were never written to the repo; re-review in M2 if needed.
-- Playback-only barge-in (turn already finished, client still playing) does not mark the stored turn as interrupted in memory (spec 5.2); fix in M2 with `Memory.mark_last_interrupted()` (M2 plan, Task 1).
 
 ## Commands that work now
 

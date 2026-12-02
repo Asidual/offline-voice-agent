@@ -70,6 +70,19 @@ class Memory:
         db.commit()
         return idx
 
+    def mark_last_interrupted(self) -> bool:
+        """Mark the newest stored turn as interrupted (e.g. its audio was cut while still playing).
+
+        Returns False when the session has no stored turn."""
+        db = self._conn()
+        cur = db.execute(
+            "UPDATE turns SET interrupted = 1 WHERE session_id = ? AND idx = "
+            "(SELECT MAX(idx) FROM turns WHERE session_id = ?)",
+            (self._session_id, self._session_id),
+        )
+        db.commit()
+        return cur.rowcount > 0
+
     def add_fact(self, text: str) -> None:
         """Remember a fact; an exact duplicate (within the session) is ignored."""
         db = self._conn()

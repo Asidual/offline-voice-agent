@@ -272,12 +272,22 @@ class Session:
             self._turn_sink.revoked = True
         await self._sink.send_event({"type": "stop_audio"})
         if not running or task.done():
-            return  # only the client's playback is interrupted
+            self._mark_stored_interrupted()  # only the client's playback is interrupted
+            return
         trace.set("barged_in", True)
         task.cancel()
         await asyncio.wait({task})
         if task.cancelled():  # a cancelled turn does not write its own trace
             await self._finish(trace, metrics=True)
+
+    def _mark_stored_interrupted(self) -> None:
+        """Spec 5.2: the turn whose playback was cut is recorded as interrupted in memory."""
+        try:
+            self._deps.memory.mark_last_interrupted()
+        except Exception as exc:  # memory failures never end the session
+            log.exception("marking the interrupted turn failed")
+            if self._segment is not None:
+                self._segment.trace.set("memory_error", repr(exc))
 
     def _partial(self, seg: _Segment) -> None:
         trace = seg.trace

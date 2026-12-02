@@ -194,3 +194,22 @@ def test_no_resource_warning(tmp_path):
         with Memory(tmp_path / "m.sqlite", "s", make_cfg(), words) as m:
             m.add_turn("a", "b")
             m.context()
+
+
+def test_mark_last_interrupted_updates_newest_turn(open_memory):
+    m = open_memory()
+    assert m.mark_last_interrupted() is False
+    m.add_turn("a", "one")
+    m.add_turn("b", "two")
+    assert m.mark_last_interrupted() is True
+    rows = m._db.execute("SELECT idx, interrupted FROM turns ORDER BY idx").fetchall()
+    assert rows == [(0, 0), (1, 1)]
+    assert m.context().history[-1] == {"role": "assistant", "content": "two"}  # still in the history
+
+
+def test_mark_last_interrupted_only_touches_own_session(tmp_path, open_memory):
+    db = tmp_path / "m.sqlite"
+    a, b = open_memory(db_path=db, session_id="a"), open_memory(db_path=db, session_id="b")
+    a.add_turn("x", "y")
+    assert b.mark_last_interrupted() is False
+    assert a._db.execute("SELECT interrupted FROM turns").fetchall() == [(0,)]
