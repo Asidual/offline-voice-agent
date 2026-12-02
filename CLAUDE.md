@@ -66,7 +66,7 @@ uv run ova report "results/raw/<run>/*/traces.jsonl" --out <report.md>     # quo
 uv run python scripts/split_first_line.py "<glob of traces.jsonl>"         # stage latencies, model-text vs scripted-line turns
 ```
 
-(Commands become available as milestone 1 is implemented; `docs/STATUS.md` says which exist.)
+All of these work since milestone 1 (`docs/STATUS.md` lists them with what they need). The demo answers only requests with a local Host header (127.0.0.1/localhost) and accepts `/ws` only from its own origin or from clients that send no Origin (scripts); see `docs/SETUP.md`.
 
 Published runs: `results/raw/` stays git-ignored, but a run whose numbers are published commits its run directory (`traces.jsonl` + `run.json`) under `results/<report>/traces/<run>/` next to the report, so `uv run ova report "results/<report>/traces/*/traces.jsonl"` reproduces the tables from the repo.
 

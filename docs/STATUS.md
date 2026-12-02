@@ -31,18 +31,19 @@ _Last updated: 2026-12-02_
 
 ## In progress
 
-- Nothing. Milestone 1 is complete; the branch waits for the final review.
+- Nothing. Milestone 1 is complete and its final-review fixes are in; the branch waits for the author's OK to merge into `main` (locally; no push).
 
 ## Next
 
-- Final review of the `m1-skeleton` branch, including triage of the deferred minor findings recorded during M1 (the `/ws` Origin check and hello timeout first).
+- Merge `m1-skeleton` into `main` after the author's OK.
 - Then the M2 plan (frozen test sets), and later M3 … M7 (video, README, write-up), one plan at a time.
 
 ## Open items carried out of M1
 
 - The author's check of the demo with a real microphone in Chrome/Edge (http://127.0.0.1:8765): only synthetic speech has been used so far.
 - Barge-in latency tuning (see Open questions below).
-- Deferred minor review findings recorded during M1, to triage in the final review.
+- Deferred minor review findings recorded during M1 and the final review (kept by the controller), for M2.
+- Playback-only barge-in (turn already finished, client still playing) does not mark the stored turn as interrupted in memory (spec 5.2); fix in M2 with `Memory.mark_last_interrupted()`.
 
 ## Commands that work now
 
