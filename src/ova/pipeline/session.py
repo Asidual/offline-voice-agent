@@ -335,8 +335,13 @@ class Session:
         return TurnTrace(f"{self._id}-{self._n_traces}", self._cfg.config_id, self._mode)
 
     def _write(self, trace: TurnTrace) -> None:
-        if self._writer is not None:
+        """Write the trace; a failure (e.g. disk full) is logged and never ends the session."""
+        if self._writer is None:
+            return
+        try:
             self._writer.write(trace)
+        except Exception:
+            log.exception("writing trace %s failed", trace.turn_id)
 
     async def _finish(self, trace: TurnTrace, metrics: bool) -> None:
         """Write the trace; for a turn that reached the agent, also send its metrics."""

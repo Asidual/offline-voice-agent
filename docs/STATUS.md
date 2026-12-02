@@ -26,6 +26,7 @@ _Last updated: 2026-12-02_
   - `/ws` refuses a handshake whose Origin is not the demo's own (`http://127.0.0.1:<port>`, `http://localhost:<port>`, `http://<server.host>:<port>`; no Origin, as from scripts, is allowed) and closes with 1008 a client that sends no `hello` within 5 s or a `sample_rate` outside [8000, 192000]; a `TrustedHostMiddleware` answers HTTP 400 to a Host header other than 127.0.0.1/localhost/`server.host`.
   - The localhost HTTP clients (LLM client, llama-server health check, `scripts/e2e_ws_check.py`) ignore system proxies (`trust_env=False`; WebSocket client `proxy=None`).
   - `ova bench` always stops llama-server and writes `run.json` even if stopping the resource sampler or closing the engines fails, and closes a scenario's memory even if its session fails to close.
+  - A failing trace write is logged and no longer ends a session.
 
 ## In progress
 

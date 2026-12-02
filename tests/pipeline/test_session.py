@@ -336,3 +336,25 @@ async def test_barge_in_speech_count_bridges_short_gaps(tmp_path):
     await asyncio.sleep(0.05)
     await s.push_audio(frames(30), 16000); await s.wait_idle()
     assert {"type": "stop_audio"} in sink.events
+
+
+class FailingWriter:
+    def __init__(self) -> None:
+        self.attempts = 0
+
+    def write(self, trace) -> None:
+        self.attempts += 1
+        raise OSError("disk full")
+
+
+async def test_trace_write_failure_does_not_end_the_session(tmp_path):
+    deps = make_deps([SET22, J(say="Okay.")])
+    sink, vad, asr = RecordingSink(), FakeVAD(script([0, 5], [50])), FakeASR(["set the temperature to 22"])
+    writer = FailingWriter()
+    s = Session(deps, vad, asr, config(), sink, writer, mode="audio")
+    await s.push_audio(frames(60), 16000)  # writes the aborted segment's trace (R11) in push_audio
+    await s.wait_idle()
+    await s.inject_text("never mind")  # the next turn still runs
+    assert writer.attempts == 3 and len(deps.llm.calls) == 2 and deps.vehicle.temperature_c == 22
+    assert deps.tts.texts == ["Setting the temperature to 22 degrees.", "Okay."]
+    assert [e["type"] for e in sink.events].count("metrics") == 2
