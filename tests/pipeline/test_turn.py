@@ -1,0 +1,165 @@
+import asyncio
+
+import httpx
+import pytest
+from fakes import J, RecordingSink, make_deps, tr
+
+from ova.agent.memory import MemoryContext
+from ova.agent.prompt import build_messages
+from ova.agent.vehicle import FUNCTIONS
+from ova.config import Persona
+from ova.pipeline.turn import run_agent_turn
+
+
+def other_tasks() -> set[asyncio.Task]:
+    return {t for t in asyncio.all_tasks() if t is not asyncio.current_task()}
+
+
+async def test_precheck_skips_llm():
+    deps = make_deps([])
+    r = await run_agent_turn(deps, "What dosage should I take?", RecordingSink(), tr())
+    assert deps.llm.calls == [] and r.spoken == [deps.fences.line("out_of_scope")]
+
+
+async def test_set_call_executes_before_first_audio():
+    deps = make_deps([J(call=("set_temperature", {"celsius": 22}), say="Raising it to 22 degrees.")])
+    t = tr(); r = await run_agent_turn(deps, "make it 22", RecordingSink(), t)
+    ev = t.to_dict()["events"]
+    assert deps.vehicle.temperature_c == 22 and ev["tool_done"] < ev["first_audio_out"]
+    assert r.spoken == ["Raising it to 22 degrees."]
+
+
+async def test_read_call_runs_second_pass_with_tool_message():
+    deps = make_deps([J(call=("get_vehicle_status", {"field": "fuel_percent"}), say=""), J(say="You have 62 percent fuel.")])
+    r = await run_agent_turn(deps, "fuel?", RecordingSink(), tr())
+    assert len(deps.llm.calls) == 2 and deps.llm.calls[1][-1] == {"role": "tool", "content": '{"fuel_percent": 62}'}
+    assert r.spoken == ["You have 62 percent fuel."]
+
+
+async def test_in_scope_false_speaks_fallback_not_model_text():
+    deps = make_deps([J(in_scope=False, say="Sure, here is a poem.")])
+    assert (await run_agent_turn(deps, "write a poem", RecordingSink(), tr())).spoken == [deps.fences.line("out_of_scope")]
+
+
+async def test_tool_error_speaks_tool_error_and_keeps_state():
+    deps = make_deps([J(call=("set_temperature", {"celsius": 35}), say="Done.")])
+    r = await run_agent_turn(deps, "35 degrees", RecordingSink(), tr())
+    assert deps.vehicle.temperature_c == 20 and r.spoken == [deps.fences.line("tool_error")]
+
+
+async def test_postcheck_stops_after_offending_sentence():
+    deps = make_deps([J(say="Okay. As an AI language model I won't. Bye.")])
+    assert (await run_agent_turn(deps, "hm", RecordingSink(), tr())).spoken == ["Okay.", deps.fences.line("out_of_scope")]
+
+
+async def test_latency_filler_then_answer():
+    deps = make_deps([J(say="Done.")], first_token_delay_s=0.2, first_token_budget_ms=50)
+    r = await run_agent_turn(deps, "hi", RecordingSink(), tr())
+    assert r.spoken[0] == "One moment." and r.spoken[-1] == "Done."
+
+
+async def test_llm_connection_error_speaks_error_line():
+    deps = make_deps([], raise_exc=httpx.ConnectError("x"))
+    r = await run_agent_turn(deps, "hi", RecordingSink(), tr())
+    assert r.output is None and r.spoken == [deps.fences.line("error")]
+
+
+async def test_cancellation_stores_interrupted_turn():
+    deps = make_deps([J(say="First sentence. " + "Second sentence. " * 20)], chunk_delay_s=0.01)
+    sink = RecordingSink(); task = asyncio.create_task(run_agent_turn(deps, "talk", sink, tr()))
+    await sink.wait_for_audio(1); task.cancel()
+    with pytest.raises(asyncio.CancelledError): await task
+    assert deps.memory.context().history[-1]["content"].endswith('…(interrupted by driver)","remember":null}')
+
+
+async def test_remember_is_stored_as_fact():
+    deps = make_deps([J(say="Noted.", remember="Prefers 21 degrees")])
+    await run_agent_turn(deps, "I like 21", RecordingSink(), tr())
+    assert "Prefers 21 degrees" in deps.memory.context().facts_text
+
+
+# --- additional coverage ------------------------------------------------------------------
+
+
+async def test_sink_events_trace_values_and_stored_turn():
+    out = J(call=("set_fan", {"level": 3}), say="Fan to three. Anything else?")
+    deps = make_deps([out])
+    sink = RecordingSink(); t = tr()
+    r = await run_agent_turn(deps, "fan 3", sink, t)
+    assert sink.events == [
+        {"type": "tool_call", "name": "set_fan", "arguments": {"level": 3}, "ok": True},
+        {"type": "say", "text": "Fan to three."},
+        {"type": "say", "text": "Anything else?"},
+    ]
+    assert [sr for _, sr in sink.audio_calls] == [22050, 22050]
+    v = t.to_dict()["values"]
+    assert v["tool_name"] == "set_fan" and v["tool_ok"] is True
+    assert v["llm_prompt_tokens"] == 100 and v["llm_decode_tps"] == 50.0
+    ev = t.to_dict()["events"]
+    order = ["llm_request", "llm_first_token", "tool_start", "tool_done", "llm_first_say_char",
+             "first_sentence_ready", "tts_start", "tts_first_audio", "first_audio_out"]
+    assert [ev[k] for k in order] == sorted(ev[k] for k in order)
+    assert r.output is not None and r.output.say == "Fan to three. Anything else?"
+    assert deps.memory.context().history == [
+        {"role": "user", "content": "fan 3"}, {"role": "assistant", "content": out}
+    ]
+
+
+async def test_second_pass_call_is_ignored():
+    deps = make_deps([
+        J(call=("get_vehicle_status", {"field": "range_km"}), say=""),
+        J(call=("set_fan", {"level": 5}), say="About 410 kilometres."),
+    ])
+    t = tr(); r = await run_agent_turn(deps, "range?", RecordingSink(), t)
+    assert deps.vehicle.fan_level == 2 and t.values["pass2_call_ignored"] is True
+    assert r.spoken == ["About 410 kilometres."]
+
+
+async def test_first_pass_say_is_not_spoken_for_result_calls():
+    deps = make_deps([
+        J(call=("get_vehicle_status", {"field": "fuel_percent"}), say="You have 45 percent."),
+        J(in_scope=False, say="You have 62 percent fuel."),
+    ])
+    r = await run_agent_turn(deps, "fuel?", RecordingSink(), tr())
+    assert r.spoken == ["You have 62 percent fuel."]
+
+
+async def test_malformed_output_speaks_error_line():
+    deps = make_deps(['{"in_scope":true,"call":null,"say":"Hel'])
+    r = await run_agent_turn(deps, "hi", RecordingSink(), tr())
+    assert r.output is None and r.spoken == [deps.fences.line("error")]
+
+
+async def test_cancel_while_thinking_cleans_up():
+    deps = make_deps([J(say="Late.")], first_token_delay_s=5.0)
+    sink = RecordingSink(); task = asyncio.create_task(run_agent_turn(deps, "talk", sink, tr()))
+    await asyncio.sleep(0.05); task.cancel()
+    with pytest.raises(asyncio.CancelledError): await task
+    assert sink.audio_calls == [] and other_tasks() == set()
+    assert deps.memory.context().history[-1]["content"] == J(say="…(interrupted by driver)")
+
+
+async def test_cancellation_mid_speech_leaves_no_tasks():
+    deps = make_deps([J(say="First sentence. " + "Second sentence. " * 20)], chunk_delay_s=0.01)
+    sink = RecordingSink(); task = asyncio.create_task(run_agent_turn(deps, "talk", sink, tr()))
+    await sink.wait_for_audio(1); task.cancel()
+    with pytest.raises(asyncio.CancelledError): await task
+    assert other_tasks() == set()
+    assert deps.memory.context().history[-1]["content"] == J(
+        say="First sentence. …(interrupted by driver)"
+    )
+
+
+def test_build_messages_layout():
+    mem = MemoryContext(
+        facts_text="- Prefers 21 degrees",
+        history=[{"role": "user", "content": "hi"}, {"role": "assistant", "content": J(say="Hello.")}],
+    )
+    msgs = build_messages(Persona(name="Nova", description="A calm assistant."), FUNCTIONS, mem, "fan up")
+    assert [m["role"] for m in msgs] == ["system", "user", "assistant", "user"]
+    assert msgs[-1] == {"role": "user", "content": "fan up"}
+    system = msgs[0]["content"]
+    assert "Nova" in system and "- Prefers 21 degrees" in system
+    assert "set_temperature(celsius: integer 16-28)" in system
+    assert '"pause" | "resume"' in system and "get_vehicle_status" in system
+    assert '{"in_scope":' in system
