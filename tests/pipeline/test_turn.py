@@ -9,6 +9,7 @@ from ova.agent.prompt import build_messages
 from ova.agent.vehicle import FUNCTIONS
 from ova.config import Persona
 from ova.pipeline.turn import run_agent_turn
+from ova.trace import derive_metrics
 
 
 def other_tasks() -> set[asyncio.Task]:
@@ -122,6 +123,31 @@ async def test_first_pass_say_is_not_spoken_for_result_calls():
     ])
     r = await run_agent_turn(deps, "fuel?", RecordingSink(), tr())
     assert r.spoken == ["You have 62 percent fuel."]
+
+
+async def test_first_say_char_of_result_call_comes_from_pass_two():
+    deps = make_deps([
+        J(call=("get_vehicle_status", {"field": "fuel_percent"}), say="Checking your fuel now."),
+        J(say="You have 62 percent fuel."),
+    ])
+    t = tr(); await run_agent_turn(deps, "fuel?", RecordingSink(), t)
+    ev = t.to_dict()["events"]
+    assert ev["llm_request"] < ev["llm_request_pass2"] < ev["llm_first_say_char"]
+    assert ev["llm_first_say_char"] <= ev["first_sentence_ready"]
+
+
+@pytest.mark.parametrize("outputs, text", [
+    ([J(call=("set_temperature", {"celsius": 35}), say="Done.")], "35 degrees"),
+    ([J(in_scope=False, say="Sure, here is a poem.")], "write a poem"),
+    ([], "What dosage should I take?"),
+])
+async def test_scripted_line_turns_have_no_first_say_char(outputs, text):
+    deps = make_deps(outputs)
+    t = tr(); t.mark("text_injected")
+    r = await run_agent_turn(deps, text, RecordingSink(), t)
+    assert len(r.spoken) == 1 and "llm_first_say_char" not in t.events
+    m = derive_metrics(t.to_dict())
+    assert "splitter_wait_ms" not in m and "say_first_char_ms" not in m and m["ttfa_ms"] >= 0
 
 
 async def test_malformed_output_speaks_error_line():

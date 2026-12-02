@@ -201,7 +201,7 @@ class _Turn:
     async def _pass(self, messages: list[dict], n: int) -> tuple[AgentOutput, str]:
         """One streamed LLM call; speaks its `say` as it arrives. Returns (output, raw text)."""
         t, d = self.trace, self.d
-        t.mark("llm_request")
+        t.mark("llm_request" if n == 1 else "llm_request_pass2")
         t.set("llm_passes", n)
         say_parser = SayStreamParser()
         splitter = SentenceSplitter(d.splitter_cfg.first_min_chars, d.splitter_cfg.max_chars)
@@ -224,7 +224,7 @@ class _Turn:
                         head = raw[: raw.index(_SAY_KEY)] + ',"say":"","remember":null}'
                         await self._on_header(parse_output(head), n)
                     chars = say_parser.feed(event.text)
-                    if chars:
+                    if chars and not self.muted and self.tool_data is None:  # will be spoken
                         t.mark("llm_first_say_char")
                         for sentence in splitter.feed(chars):
                             self._on_sentence(sentence)
