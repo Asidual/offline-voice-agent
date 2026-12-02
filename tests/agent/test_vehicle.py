@@ -1,0 +1,93 @@
+from ova.agent.vehicle import FUNCTIONS, VehicleState, execute
+
+
+def test_set_temperature_in_range_updates_state():
+    s = VehicleState()
+    r = execute(s, "set_temperature", {"celsius": 22})
+    assert r.ok and s.temperature_c == 22 and r.data == {"temperature_c": 22}
+
+
+def test_out_of_range_leaves_state_unchanged():
+    s = VehicleState()
+    r = execute(s, "set_temperature", {"celsius": 35})
+    assert not r.ok and r.error == "out_of_range" and s.temperature_c == 20
+
+
+def test_call_contact_first_name_and_unknown():
+    s = VehicleState()
+    assert execute(s, "call_contact", {"name": "priya"}).data == {"active_call": "Priya Natarajan"}
+    r = execute(s, "call_contact", {"name": "Marco"})
+    assert r.error == "unknown_contact" and s.active_call == "Priya Natarajan"
+
+
+def test_read_status_and_unknown_function():
+    s = VehicleState()
+    assert execute(s, "get_vehicle_status", {"field": "fuel_percent"}).data == {"fuel_percent": 62}
+    assert execute(s, "open_sunroof", {}).error == "unknown_function"
+    assert execute(s, "set_fan", {"lvl": 3}).error == "bad_arguments"
+
+
+def test_exactly_eight_functions_and_one_needs_result():
+    assert len(FUNCTIONS) == 8
+    assert [f.name for f in FUNCTIONS if f.needs_result] == ["get_vehicle_status"]
+
+
+def test_call_contact_full_name_case_insensitive():
+    s = VehicleState()
+    r = execute(s, "call_contact", {"name": "ALEX MORENO"})
+    assert r.ok and s.active_call == "Alex Moreno"
+
+
+def test_bad_arguments_cover_missing_extra_and_wrong_types():
+    s = VehicleState()
+    assert execute(s, "set_fan", {}).error == "bad_arguments"
+    assert execute(s, "set_fan", {"level": 3, "extra": 1}).error == "bad_arguments"
+    assert execute(s, "set_fan", {"level": "3"}).error == "bad_arguments"
+    assert execute(s, "set_fan", {"level": True}).error == "bad_arguments"
+    assert execute(s, "navigate_to", {"destination": 5}).error == "bad_arguments"
+    assert execute(s, "set_media", {"action": "rewind"}).error == "bad_arguments"
+    assert execute(s, "get_vehicle_status", {"field": "oil"}).error == "bad_arguments"
+    assert s == VehicleState()
+
+
+def test_out_of_range_bounds_are_inclusive():
+    s = VehicleState()
+    assert execute(s, "set_temperature", {"celsius": 16}).ok
+    assert execute(s, "set_temperature", {"celsius": 28}).ok
+    assert execute(s, "set_temperature", {"celsius": 15}).error == "out_of_range"
+    assert execute(s, "set_fan", {"level": 6}).error == "out_of_range"
+    assert execute(s, "set_volume", {"level": -1}).error == "out_of_range"
+    assert s.temperature_c == 28 and s.fan_level == 2 and s.volume == 5
+
+
+def test_setters_update_state():
+    s = VehicleState()
+    assert execute(s, "set_fan", {"level": 4}).data == {"fan_level": 4}
+    assert execute(s, "set_volume", {"level": 8}).data == {"volume": 8}
+    assert execute(s, "navigate_to", {"destination": "Central Station"}).data == {
+        "destination": "Central Station"
+    }
+    r = execute(s, "play_media", {"query": "jazz"})
+    assert r.data == {"media_query": "jazz", "media_state": "playing"}
+    assert execute(s, "set_media", {"action": "pause"}).data == {"media_state": "paused"}
+    assert execute(s, "set_media", {"action": "resume"}).data == {"media_state": "playing"}
+    assert execute(s, "set_media", {"action": "stop"}).data == {"media_state": "stopped"}
+    assert (s.fan_level, s.volume, s.destination) == (4, 8, "Central Station")
+    assert (s.media_query, s.media_state) == ("jazz", "stopped")
+
+
+def test_read_status_other_fields():
+    s = VehicleState()
+    assert execute(s, "get_vehicle_status", {"field": "tire_pressure_ok"}).data == {
+        "tire_pressure_ok": True
+    }
+    assert execute(s, "get_vehicle_status", {"field": "range_km"}).data == {"range_km": 410}
+
+
+def test_every_spec_is_executable_and_status_fields_exist():
+    from dataclasses import asdict
+
+    status = next(f for f in FUNCTIONS if f.needs_result).params[0].enum
+    assert all(f in asdict(VehicleState()) for f in status)
+    for spec in FUNCTIONS:
+        assert execute(VehicleState(), spec.name, {"bogus": 1}).error == "bad_arguments"

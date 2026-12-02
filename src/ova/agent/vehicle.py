@@ -1,0 +1,174 @@
+"""Simulated vehicle: function specs (source of the GBNF grammar) and a tool executor."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+
+@dataclass(frozen=True)
+class Param:
+    name: str
+    type: Literal["string", "integer", "enum"]
+    enum: list[str] | None = None
+    minimum: int | None = None
+    maximum: int | None = None
+
+
+@dataclass(frozen=True)
+class FunctionSpec:
+    name: str
+    description: str
+    params: list[Param]
+    needs_result: bool = False
+
+
+STATUS_FIELDS = ["fuel_percent", "range_km", "outside_temp_c", "tire_pressure_ok"]
+
+FUNCTIONS: list[FunctionSpec] = [
+    FunctionSpec("navigate_to", "Start navigation to a destination.",
+                 [Param("destination", "string")]),
+    FunctionSpec("set_temperature", "Set the cabin temperature in degrees Celsius.",
+                 [Param("celsius", "integer", minimum=16, maximum=28)]),
+    FunctionSpec("set_fan", "Set the fan level (0 is off).",
+                 [Param("level", "integer", minimum=0, maximum=5)]),
+    FunctionSpec("play_media", "Play music or a podcast matching a search query.",
+                 [Param("query", "string")]),
+    FunctionSpec("set_media", "Control the current media playback.",
+                 [Param("action", "enum", enum=["pause", "resume", "next", "previous", "stop"])]),
+    FunctionSpec("set_volume", "Set the media volume.",
+                 [Param("level", "integer", minimum=0, maximum=10)]),
+    FunctionSpec("call_contact", "Call a contact by name.", [Param("name", "string")]),
+    FunctionSpec("get_vehicle_status", "Read one vehicle status value.",
+                 [Param("field", "enum", enum=STATUS_FIELDS)], needs_result=True),
+]
+
+CONTACTS = ["Alex Moreno", "Sam Okafor", "Priya Natarajan", "Home"]
+
+
+@dataclass
+class VehicleState:
+    temperature_c: int = 20
+    fan_level: int = 2
+    media_query: str | None = None
+    media_state: str = "stopped"
+    volume: int = 5
+    destination: str | None = None
+    active_call: str | None = None
+    fuel_percent: int = 62
+    range_km: int = 410
+    outside_temp_c: int = 7
+    tire_pressure_ok: bool = True
+
+
+@dataclass
+class ToolResult:
+    ok: bool
+    data: dict = field(default_factory=dict)
+    error: str | None = None
+
+
+def _err(code: str) -> ToolResult:
+    return ToolResult(ok=False, data={}, error=code)
+
+
+def _validate(spec: FunctionSpec, arguments: dict) -> str | None:
+    """Return an error code (`bad_arguments` / `out_of_range`) or None if valid."""
+    if not isinstance(arguments, dict):
+        return "bad_arguments"
+    expected = {p.name for p in spec.params}
+    if set(arguments) != expected:
+        return "bad_arguments"
+    out_of_range = False
+    for p in spec.params:
+        value = arguments[p.name]
+        if p.type == "string":
+            if not isinstance(value, str):
+                return "bad_arguments"
+        elif p.type == "enum":
+            if value not in (p.enum or []):
+                return "bad_arguments"
+        else:  # integer; bool is an int subclass but not a valid level
+            if isinstance(value, bool) or not isinstance(value, int):
+                return "bad_arguments"
+            if (p.minimum is not None and value < p.minimum) or (
+                p.maximum is not None and value > p.maximum
+            ):
+                out_of_range = True
+    return "out_of_range" if out_of_range else None
+
+
+def _set(state: VehicleState, **updates: Any) -> ToolResult:
+    for key, value in updates.items():
+        setattr(state, key, value)
+    return ToolResult(ok=True, data=dict(updates))
+
+
+def _navigate_to(state: VehicleState, a: dict) -> ToolResult:
+    return _set(state, destination=a["destination"])
+
+
+def _set_temperature(state: VehicleState, a: dict) -> ToolResult:
+    return _set(state, temperature_c=a["celsius"])
+
+
+def _set_fan(state: VehicleState, a: dict) -> ToolResult:
+    return _set(state, fan_level=a["level"])
+
+
+def _play_media(state: VehicleState, a: dict) -> ToolResult:
+    return _set(state, media_query=a["query"], media_state="playing")
+
+
+_MEDIA_STATE = {
+    "pause": "paused",
+    "resume": "playing",
+    "next": "playing",
+    "previous": "playing",
+    "stop": "stopped",
+}
+
+
+def _set_media(state: VehicleState, a: dict) -> ToolResult:
+    return _set(state, media_state=_MEDIA_STATE[a["action"]])
+
+
+def _set_volume(state: VehicleState, a: dict) -> ToolResult:
+    return _set(state, volume=a["level"])
+
+
+def _call_contact(state: VehicleState, a: dict) -> ToolResult:
+    wanted = a["name"].strip().casefold()
+    for contact in CONTACTS:
+        if wanted in (contact.casefold(), contact.split()[0].casefold()):
+            return _set(state, active_call=contact)
+    return _err("unknown_contact")
+
+
+def _get_vehicle_status(state: VehicleState, a: dict) -> ToolResult:
+    return ToolResult(ok=True, data={a["field"]: getattr(state, a["field"])})
+
+
+_HANDLERS: dict[str, Callable[[VehicleState, dict], ToolResult]] = {
+    "navigate_to": _navigate_to,
+    "set_temperature": _set_temperature,
+    "set_fan": _set_fan,
+    "play_media": _play_media,
+    "set_media": _set_media,
+    "set_volume": _set_volume,
+    "call_contact": _call_contact,
+    "get_vehicle_status": _get_vehicle_status,
+}
+_SPECS = {f.name: f for f in FUNCTIONS}
+
+
+def execute(state: VehicleState, name: str, arguments: dict) -> ToolResult:
+    """Run a tool call against the simulator. On any error the state is left unchanged."""
+    spec = _SPECS.get(name)
+    if spec is None:
+        return _err("unknown_function")
+    error = _validate(spec, arguments)
+    if error:
+        return _err(error)
+    return _HANDLERS[name](state, arguments)

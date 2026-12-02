@@ -9,6 +9,7 @@ _Last updated: 2026-12-02_
 - Model front-runners confirmed against the employer veto (spec section 4).
 - Milestone 1 plan written and approved: `docs/superpowers/plans/2026-12-02-m1-skeleton-and-harness.md`.
 - M1 Task 1 done: project scaffold (uv, `src/ova`, pytest/ruff), `ova.config` (typed YAML config), `ova.trace` (turn traces + derived latency metrics), `configs/default.yaml`, `configs/persona.yaml`.
+- M1 Task 2 done: `ova.agent.vehicle` � 8 `FUNCTIONS` specs, `VehicleState`, `CONTACTS`, `execute()` simulator (errors `out_of_range`, `unknown_contact`, `unknown_function`, `bad_arguments`; state unchanged on error).
 
 ## In progress
 
@@ -16,13 +17,13 @@ _Last updated: 2026-12-02_
 
 ## Next
 
-- M1 Task 2 (next task in the plan); then the rest of M1: pipeline skeleton + benchmark harness + first numbers on Strix Halo.
+- M1 Task 3 (next task in the plan); then the rest of M1: pipeline skeleton + benchmark harness + first numbers on Strix Halo.
 - Then plans for M2 (frozen test sets) … M7 (video, README, write-up), one at a time.
 
 ## Commands that work now
 
 - `uv sync` — install dependencies.
-- `uv run pytest -q` — unit tests (config, traces); `--run-models` is accepted and enables `models`-marked tests (none yet).
+- `uv run pytest -q` — unit tests (config, traces, vehicle simulator); `--run-models` is accepted and enables `models`-marked tests (none yet).
 - `uv run ruff check .` — lint.
 
 ## Downloaded assets
