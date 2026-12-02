@@ -1,0 +1,27 @@
+lang: en
+utterances:
+- id: en-tool-06-t0
+  text: Turn the fan up to 4.
+  tags:
+  - e2e_recorded
+  entities: []
+- id: en-tool-07-t0
+  text: Set the volume to 7.
+  tags:
+  - e2e_recorded
+  entities: []
+- id: en-tool-08-t0
+  text: Take me home.
+  tags:
+  - e2e_recorded
+  entities: []
+- id: en-tool-09-t0
+  text: Call Alex Moreno.
+  tags:
+  - e2e_recorded
+  entities: []
+- id: en-tool-12-t0
+  text: Pause the music.
+  tags:
+  - e2e_recorded
+  entities: []

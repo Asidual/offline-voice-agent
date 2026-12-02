@@ -166,6 +166,16 @@ def score_cmd(patterns: list[str], scenarios: Path, out: Path | None, allow_test
     return 0
 
 
+def script_from_scenarios_cmd(scenarios: Path, tag: str, out: Path) -> int:
+    from ova.bench.scenarios import load_scenarios
+    from ova.bench.testsets import dump_script, script_from_scenarios
+
+    script = script_from_scenarios(load_scenarios(scenarios), tag)
+    dump_script(script, out)
+    log.info("%d utterances written to %s", len(script.utterances), out)
+    return 0
+
+
 def validate_scenarios_cmd(files: list[Path]) -> int:
     from ova.bench.scenarios import load_scenarios, validate_scenarios
 
@@ -222,6 +232,12 @@ def main(argv: list[str] | None = None) -> int:
     p_score.add_argument("--allow-test", action="store_true",
                          help="also score test-split traces (reporting only)")
 
+    p_sfs = sub.add_parser("script-from-scenarios",
+                           help="read-aloud script of the user turns of the scenarios with a tag")
+    p_sfs.add_argument("--scenarios", type=Path, required=True)
+    p_sfs.add_argument("--tag", required=True)
+    p_sfs.add_argument("--out", type=Path, required=True)
+
     p_val = sub.add_parser("validate-scenarios", help="check scenario files (functions, ranges, tags)")
     p_val.add_argument("files", nargs="+", type=Path)
 
@@ -238,6 +254,8 @@ def main(argv: list[str] | None = None) -> int:
         return report_cmd(args.traces, args.out)
     if args.command == "score":
         return score_cmd(args.traces, args.scenarios, args.out, args.allow_test)
+    if args.command == "script-from-scenarios":
+        return script_from_scenarios_cmd(args.scenarios, args.tag, args.out)
     if args.command == "validate-scenarios":
         return validate_scenarios_cmd(args.files)
     return 2

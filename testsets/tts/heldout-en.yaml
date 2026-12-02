@@ -1,0 +1,256 @@
+# TTS held-out sentences (50): 30 general sentences written for this project and 20 in-domain
+# agent lines. Never part of the M4 voice-training script; the author's recordings of them are
+# the real-voice reference for speaker similarity. M2 draft for the author's review.
+lang: en
+utterances:
+- id: tts-001
+  text: The old clock in the hallway chimed twice before anyone noticed the open window.
+  tags:
+  - general
+  entities: []
+- id: tts-002
+  text: A thin layer of frost covered the field like spilled sugar.
+  tags:
+  - general
+  entities: []
+- id: tts-003
+  text: She packed three oranges, a torch and a map with folded corners.
+  tags:
+  - general
+  entities: []
+- id: tts-004
+  text: Few people remember how quiet the valley was before the bridge.
+  tags:
+  - general
+  entities: []
+- id: tts-005
+  text: The judge asked a short question and waited for a long answer.
+  tags:
+  - general
+  entities: []
+- id: tts-006
+  text: Bright yellow kayaks drifted slowly past the harbour wall.
+  tags:
+  - general
+  entities: []
+- id: tts-007
+  text: He measured the shelf twice and still cut it too short.
+  tags:
+  - general
+  entities: []
+- id: tts-008
+  text: Thunder rolled over the hills while the cows huddled by the gate.
+  tags:
+  - general
+  entities: []
+- id: tts-009
+  text: Our neighbour's parrot whistles the same five notes every morning.
+  tags:
+  - general
+  entities: []
+- id: tts-010
+  text: The museum keeps a small boat carved from a single oak trunk.
+  tags:
+  - general
+  entities: []
+- id: tts-011
+  text: Please leave the keys under the blue pot by the back door.
+  tags:
+  - general
+  entities: []
+- id: tts-012
+  text: Wet leaves made the narrow path slippery and dark.
+  tags:
+  - general
+  entities: []
+- id: tts-013
+  text: A choir of children sang in the square on the first warm evening.
+  tags:
+  - general
+  entities: []
+- id: tts-014
+  text: The recipe needs fresh thyme, garlic and a pinch of smoked salt.
+  tags:
+  - general
+  entities: []
+- id: tts-015
+  text: Jazz drifted from the café as the shutters came down.
+  tags:
+  - general
+  entities: []
+- id: tts-016
+  text: Every chapter of the novel ends with a letter that is never sent.
+  tags:
+  - general
+  entities: []
+- id: tts-017
+  text: The pilot's voice was calm as the plane shook through the clouds.
+  tags:
+  - general
+  entities: []
+- id: tts-018
+  text: They found a rusty bicycle half buried in the sand dunes.
+  tags:
+  - general
+  entities: []
+- id: tts-019
+  text: Zebra crossings are painted white so that drivers see them at night.
+  tags:
+  - general
+  entities: []
+- id: tts-020
+  text: Gentle rain tapped on the greenhouse roof all afternoon.
+  tags:
+  - general
+  entities: []
+- id: tts-021
+  text: My grandfather fixed watches with tweezers smaller than a pin.
+  tags:
+  - general
+  entities: []
+- id: tts-022
+  text: The quiz had six questions about rivers and one about volcanoes.
+  tags:
+  - general
+  entities: []
+- id: tts-023
+  text: Fresh bread cooled on the rack beside a jar of plum jam.
+  tags:
+  - general
+  entities: []
+- id: tts-024
+  text: An owl watched the empty car park from the top of a lamp post.
+  tags:
+  - general
+  entities: []
+- id: tts-025
+  text: We booked the earliest ferry and still missed the sunrise.
+  tags:
+  - general
+  entities: []
+- id: tts-026
+  text: The violinist tuned each string with careful, patient fingers.
+  tags:
+  - general
+  entities: []
+- id: tts-027
+  text: Sheep wandered across the road as if they owned the morning.
+  tags:
+  - general
+  entities: []
+- id: tts-028
+  text: Her notebook was full of tiny drawings of doors and windows.
+  tags:
+  - general
+  entities: []
+- id: tts-029
+  text: The engineer explained the problem with a pencil and a napkin.
+  tags:
+  - general
+  entities: []
+- id: tts-030
+  text: Snow muffled every sound except the crunch of our boots.
+  tags:
+  - general
+  entities: []
+- id: tts-031
+  text: Hi, I'm Marlo, an AI assistant. My voice is synthetic.
+  tags:
+  - in_domain
+  entities: []
+- id: tts-032
+  text: Setting the temperature to 21 degrees.
+  tags:
+  - in_domain
+  entities: []
+- id: tts-033
+  text: The fan is now on level 3.
+  tags:
+  - in_domain
+  entities: []
+- id: tts-034
+  text: Volume set to 7.
+  tags:
+  - in_domain
+  entities: []
+- id: tts-035
+  text: Starting navigation to 14 Larkspur Avenue.
+  tags:
+  - in_domain
+  entities: []
+- id: tts-036
+  text: Calling Priya Natarajan now.
+  tags:
+  - in_domain
+  entities: []
+- id: tts-037
+  text: You have 62 percent fuel left, about 410 kilometres.
+  tags:
+  - in_domain
+  entities: []
+- id: tts-038
+  text: It's 7 degrees outside, so I've warmed the cabin a little.
+  tags:
+  - in_domain
+  entities: []
+- id: tts-039
+  text: Your tyre pressure looks fine.
+  tags:
+  - in_domain
+  entities: []
+- id: tts-040
+  text: Playing Paper Lanterns by The Quiet Orchards.
+  tags:
+  - in_domain
+  entities: []
+- id: tts-041
+  text: Music paused.
+  tags:
+  - in_domain
+  entities: []
+- id: tts-042
+  text: Skipping to the next track.
+  tags:
+  - in_domain
+  entities: []
+- id: tts-043
+  text: Which contact would you like me to call?
+  tags:
+  - in_domain
+  entities: []
+- id: tts-044
+  text: Where would you like to go?
+  tags:
+  - in_domain
+  entities: []
+- id: tts-045
+  text: I can't do that while you're driving.
+  tags:
+  - in_domain
+  entities: []
+- id: tts-046
+  text: I can help with driving, navigation, climate, media and calls. That one is outside what I can
+    do.
+  tags:
+  - in_domain
+  entities: []
+- id: tts-047
+  text: Sorry, something went wrong on my side. Please try again.
+  tags:
+  - in_domain
+  entities: []
+- id: tts-048
+  text: One moment.
+  tags:
+  - in_domain
+  entities: []
+- id: tts-049
+  text: I couldn't do that, sorry.
+  tags:
+  - in_domain
+  entities: []
+- id: tts-050
+  text: Your destination is Fernhill station, about twenty minutes away.
+  tags:
+  - in_domain
+  entities: []

@@ -1,0 +1,885 @@
+# English ASR utterances (150) - M2 draft for the author's review; the author reads them aloud
+# (Task 10). Names of places, artists, songs, podcasts and unknown contacts are invented for this
+# project. Categories: number, destination, media, call, status, free. `entities` feed the
+# entity error rate (M3). Schema: src/ova/bench/testsets.py.
+lang: en
+utterances:
+- id: en-001
+  text: Set the temperature to 21 degrees.
+  tags:
+  - number
+  entities:
+  - '21'
+- id: en-002
+  text: Make it 18 degrees in here.
+  tags:
+  - number
+  entities:
+  - '18'
+- id: en-003
+  text: Turn the heat up to 24.
+  tags:
+  - number
+  entities:
+  - '24'
+- id: en-004
+  text: Can you set the cabin to 19 degrees?
+  tags:
+  - number
+  entities:
+  - '19'
+- id: en-005
+  text: Drop the temperature to 16.
+  tags:
+  - number
+  entities:
+  - '16'
+- id: en-006
+  text: Set the temperature to 30 degrees.
+  tags:
+  - number
+  entities:
+  - '30'
+- id: en-007
+  text: Warm it up to 26, please.
+  tags:
+  - number
+  entities:
+  - '26'
+- id: en-008
+  text: I'd like 22 and a half degrees.
+  tags:
+  - number
+  entities:
+  - '22'
+- id: en-009
+  text: Cool the car down to 17.
+  tags:
+  - number
+  entities:
+  - '17'
+- id: en-010
+  text: Put the temperature on 12.
+  tags:
+  - number
+  entities:
+  - '12'
+- id: en-011
+  text: Fan to level 3.
+  tags:
+  - number
+  entities:
+  - '3'
+- id: en-012
+  text: Turn the fan off.
+  tags:
+  - number
+  entities: []
+- id: en-013
+  text: Set the fan speed to 5.
+  tags:
+  - number
+  entities:
+  - '5'
+- id: en-014
+  text: Fan down to 1, please.
+  tags:
+  - number
+  entities:
+  - '1'
+- id: en-015
+  text: Put the blower on level 4.
+  tags:
+  - number
+  entities:
+  - '4'
+- id: en-016
+  text: Can you set the fan to 2?
+  tags:
+  - number
+  entities:
+  - '2'
+- id: en-017
+  text: Fan up to level 8.
+  tags:
+  - number
+  entities:
+  - '8'
+- id: en-018
+  text: Volume to 7.
+  tags:
+  - number
+  entities:
+  - '7'
+- id: en-019
+  text: Turn the volume down to 2.
+  tags:
+  - number
+  entities:
+  - '2'
+- id: en-020
+  text: Set the volume to 10.
+  tags:
+  - number
+  entities:
+  - '10'
+- id: en-021
+  text: Mute the volume, set it to 0.
+  tags:
+  - number
+  entities:
+  - '0'
+- id: en-022
+  text: Volume 4, please.
+  tags:
+  - number
+  entities:
+  - '4'
+- id: en-023
+  text: Raise the volume to 9.
+  tags:
+  - number
+  entities:
+  - '9'
+- id: en-024
+  text: Set the volume to 15.
+  tags:
+  - number
+  entities:
+  - '15'
+- id: en-025
+  text: Turn it up to 6.
+  tags:
+  - number
+  entities:
+  - '6'
+- id: en-026
+  text: Make the volume 3.
+  tags:
+  - number
+  entities:
+  - '3'
+- id: en-027
+  text: Set the temperature to 25 and a half.
+  tags:
+  - number
+  entities:
+  - '25'
+- id: en-028
+  text: Twenty-three degrees, please.
+  tags:
+  - number
+  entities:
+  - Twenty-three
+- id: en-029
+  text: Fan on level zero.
+  tags:
+  - number
+  entities:
+  - zero
+- id: en-030
+  text: Volume to eight.
+  tags:
+  - number
+  entities:
+  - eight
+- id: en-031
+  text: Take me to 14 Larkspur Avenue.
+  tags:
+  - destination
+  entities:
+  - '14'
+  - Larkspur Avenue
+- id: en-032
+  text: Navigate to Harbour View Marina.
+  tags:
+  - destination
+  entities:
+  - Harbour View Marina
+- id: en-033
+  text: Drive to 221 Copperfield Lane.
+  tags:
+  - destination
+  entities:
+  - '221'
+  - Copperfield Lane
+- id: en-034
+  text: Directions to Kestrel Park, please.
+  tags:
+  - destination
+  entities:
+  - Kestrel Park
+- id: en-035
+  text: Get me to Fernhill station.
+  tags:
+  - destination
+  entities:
+  - Fernhill station
+- id: en-036
+  text: Navigate to the Old Mill Road car park.
+  tags:
+  - destination
+  entities:
+  - Old Mill Road
+- id: en-037
+  text: Take me to 9 Thistlewood Close.
+  tags:
+  - destination
+  entities:
+  - '9'
+  - Thistlewood Close
+- id: en-038
+  text: Find the way to Brindle Street.
+  tags:
+  - destination
+  entities:
+  - Brindle Street
+- id: en-039
+  text: Navigate to Saltmarsh Retail Park.
+  tags:
+  - destination
+  entities:
+  - Saltmarsh Retail Park
+- id: en-040
+  text: Drive me to 47 Quarry Hill Road.
+  tags:
+  - destination
+  entities:
+  - '47'
+  - Quarry Hill Road
+- id: en-041
+  text: Take me to the Ashgrove Leisure Centre.
+  tags:
+  - destination
+  entities:
+  - Ashgrove Leisure Centre
+- id: en-042
+  text: Navigate to Pellow Bridge.
+  tags:
+  - destination
+  entities:
+  - Pellow Bridge
+- id: en-043
+  text: Directions to 3 Wrenfield Mews.
+  tags:
+  - destination
+  entities:
+  - '3'
+  - Wrenfield Mews
+- id: en-044
+  text: Get me to the Corrander Hotel.
+  tags:
+  - destination
+  entities:
+  - Corrander Hotel
+- id: en-045
+  text: Take me to Elmstead Primary School.
+  tags:
+  - destination
+  entities:
+  - Elmstead Primary School
+- id: en-046
+  text: Navigate to 108 Fallowfield Drive.
+  tags:
+  - destination
+  entities:
+  - '108'
+  - Fallowfield Drive
+- id: en-047
+  text: Drive to the Lindqvist Business Park.
+  tags:
+  - destination
+  entities:
+  - Lindqvist Business Park
+- id: en-048
+  text: Take me to Marrow Lane, number 62.
+  tags:
+  - destination
+  entities:
+  - Marrow Lane
+  - '62'
+- id: en-049
+  text: Navigate to the airport, terminal 2.
+  tags:
+  - destination
+  entities:
+  - terminal 2
+- id: en-050
+  text: Find Haverly Gardens on the map.
+  tags:
+  - destination
+  entities:
+  - Haverly Gardens
+- id: en-051
+  text: Take me to Juniper Wharf.
+  tags:
+  - destination
+  entities:
+  - Juniper Wharf
+- id: en-052
+  text: Drive to 5 Ostler Row.
+  tags:
+  - destination
+  entities:
+  - '5'
+  - Ostler Row
+- id: en-053
+  text: Navigate to Greystone Hospital.
+  tags:
+  - destination
+  entities:
+  - Greystone Hospital
+- id: en-054
+  text: Take me to the Tollgate service station.
+  tags:
+  - destination
+  entities:
+  - Tollgate
+- id: en-055
+  text: Get me to Brackenbury Square.
+  tags:
+  - destination
+  entities:
+  - Brackenbury Square
+- id: en-056
+  text: Navigate to 31 Swallowtail Crescent.
+  tags:
+  - destination
+  entities:
+  - '31'
+  - Swallowtail Crescent
+- id: en-057
+  text: Take me to the ferry terminal at Port Allery.
+  tags:
+  - destination
+  entities:
+  - Port Allery
+- id: en-058
+  text: Drive to Cinder Hill viewpoint.
+  tags:
+  - destination
+  entities:
+  - Cinder Hill
+- id: en-059
+  text: Navigate to 77 Merrow Street.
+  tags:
+  - destination
+  entities:
+  - '77'
+  - Merrow Street
+- id: en-060
+  text: Take me home.
+  tags:
+  - destination
+  entities: []
+- id: en-061
+  text: Play Paper Lanterns by The Quiet Orchards.
+  tags:
+  - media
+  entities:
+  - Paper Lanterns
+  - The Quiet Orchards
+- id: en-062
+  text: Play some jazz.
+  tags:
+  - media
+  entities: []
+- id: en-063
+  text: Put on the podcast Night Garage Stories.
+  tags:
+  - media
+  entities:
+  - Night Garage Stories
+- id: en-064
+  text: Play the album Northbound Static.
+  tags:
+  - media
+  entities:
+  - Northbound Static
+- id: en-065
+  text: Play something by Mira Castellane.
+  tags:
+  - media
+  entities:
+  - Mira Castellane
+- id: en-066
+  text: Skip this song.
+  tags:
+  - media
+  entities: []
+- id: en-067
+  text: Play the playlist Sunday Drive.
+  tags:
+  - media
+  entities:
+  - Sunday Drive
+- id: en-068
+  text: Play Copper Skies by Halden Rook.
+  tags:
+  - media
+  entities:
+  - Copper Skies
+  - Halden Rook
+- id: en-069
+  text: Pause the music.
+  tags:
+  - media
+  entities: []
+- id: en-070
+  text: Play the morning news podcast.
+  tags:
+  - media
+  entities: []
+- id: en-071
+  text: Play some lo-fi beats.
+  tags:
+  - media
+  entities: []
+- id: en-072
+  text: Put on Velvet Hours by Juno Ashby.
+  tags:
+  - media
+  entities:
+  - Velvet Hours
+  - Juno Ashby
+- id: en-073
+  text: Go back to the previous track.
+  tags:
+  - media
+  entities: []
+- id: en-074
+  text: Play the podcast The Slow Mechanic.
+  tags:
+  - media
+  entities:
+  - The Slow Mechanic
+- id: en-075
+  text: Resume the music.
+  tags:
+  - media
+  entities: []
+- id: en-076
+  text: Play songs by The Lantern Hounds.
+  tags:
+  - media
+  entities:
+  - The Lantern Hounds
+- id: en-077
+  text: Play Glass Meridian.
+  tags:
+  - media
+  entities:
+  - Glass Meridian
+- id: en-078
+  text: Stop the music.
+  tags:
+  - media
+  entities: []
+- id: en-079
+  text: Play some classical music for focus.
+  tags:
+  - media
+  entities: []
+- id: en-080
+  text: Put on Driftwood Radio.
+  tags:
+  - media
+  entities:
+  - Driftwood Radio
+- id: en-081
+  text: Play the latest episode of Field Notes Weekly.
+  tags:
+  - media
+  entities:
+  - Field Notes Weekly
+- id: en-082
+  text: Play something upbeat.
+  tags:
+  - media
+  entities: []
+- id: en-083
+  text: Play Ember and Ash by Solveig Marr.
+  tags:
+  - media
+  entities:
+  - Ember and Ash
+  - Solveig Marr
+- id: en-084
+  text: Next song, please.
+  tags:
+  - media
+  entities: []
+- id: en-085
+  text: Play the soundtrack from Tidewater.
+  tags:
+  - media
+  entities:
+  - Tidewater
+- id: en-086
+  text: Play some rock music.
+  tags:
+  - media
+  entities: []
+- id: en-087
+  text: Play Low Tide Letters by Otto Brennan.
+  tags:
+  - media
+  entities:
+  - Low Tide Letters
+  - Otto Brennan
+- id: en-088
+  text: Play my road trip mix.
+  tags:
+  - media
+  entities: []
+- id: en-089
+  text: Put on the podcast Kitchen Table Science.
+  tags:
+  - media
+  entities:
+  - Kitchen Table Science
+- id: en-090
+  text: Play the album Harrow and Hum by Kessa Vale.
+  tags:
+  - media
+  entities:
+  - Harrow and Hum
+  - Kessa Vale
+- id: en-091
+  text: Call Priya.
+  tags:
+  - call
+  entities:
+  - Priya
+- id: en-092
+  text: Call Sam Okafor.
+  tags:
+  - call
+  entities:
+  - Sam Okafor
+- id: en-093
+  text: Ring Alex Moreno.
+  tags:
+  - call
+  entities:
+  - Alex Moreno
+- id: en-094
+  text: Call home.
+  tags:
+  - call
+  entities: []
+- id: en-095
+  text: Phone Priya Natarajan.
+  tags:
+  - call
+  entities:
+  - Priya Natarajan
+- id: en-096
+  text: Call Sam on his mobile.
+  tags:
+  - call
+  entities:
+  - Sam
+- id: en-097
+  text: Give Alex a call.
+  tags:
+  - call
+  entities:
+  - Alex
+- id: en-098
+  text: Call Jordan Pike.
+  tags:
+  - call
+  entities:
+  - Jordan Pike
+- id: en-099
+  text: Call Doctor Ellis.
+  tags:
+  - call
+  entities:
+  - Ellis
+- id: en-100
+  text: Ring Marisa Quint.
+  tags:
+  - call
+  entities:
+  - Marisa Quint
+- id: en-101
+  text: Call Tobias Wren.
+  tags:
+  - call
+  entities:
+  - Tobias Wren
+- id: en-102
+  text: Can you call Priya for me?
+  tags:
+  - call
+  entities:
+  - Priya
+- id: en-103
+  text: Call my home number.
+  tags:
+  - call
+  entities: []
+- id: en-104
+  text: Phone Sam.
+  tags:
+  - call
+  entities:
+  - Sam
+- id: en-105
+  text: Call Ines Calloway.
+  tags:
+  - call
+  entities:
+  - Ines Calloway
+- id: en-106
+  text: Call Alex, please.
+  tags:
+  - call
+  entities:
+  - Alex
+- id: en-107
+  text: Ring Dmitri Hale.
+  tags:
+  - call
+  entities:
+  - Dmitri Hale
+- id: en-108
+  text: Call Natarajan.
+  tags:
+  - call
+  entities:
+  - Natarajan
+- id: en-109
+  text: Call Okafor.
+  tags:
+  - call
+  entities:
+  - Okafor
+- id: en-110
+  text: Hang up and call Priya instead.
+  tags:
+  - call
+  entities:
+  - Priya
+- id: en-111
+  text: How much fuel do I have left?
+  tags:
+  - status
+  entities: []
+- id: en-112
+  text: What's my range?
+  tags:
+  - status
+  entities: []
+- id: en-113
+  text: How far can I drive before I need petrol?
+  tags:
+  - status
+  entities: []
+- id: en-114
+  text: What's the temperature outside?
+  tags:
+  - status
+  entities: []
+- id: en-115
+  text: Are my tyres okay?
+  tags:
+  - status
+  entities: []
+- id: en-116
+  text: Check the tyre pressure.
+  tags:
+  - status
+  entities: []
+- id: en-117
+  text: Is the fuel tank more than half full?
+  tags:
+  - status
+  entities: []
+- id: en-118
+  text: How cold is it outside?
+  tags:
+  - status
+  entities: []
+- id: en-119
+  text: Do I need to fill up soon?
+  tags:
+  - status
+  entities: []
+- id: en-120
+  text: What's the outside temperature right now?
+  tags:
+  - status
+  entities: []
+- id: en-121
+  text: How many kilometres can I still do?
+  tags:
+  - status
+  entities: []
+- id: en-122
+  text: Is the tyre pressure fine?
+  tags:
+  - status
+  entities: []
+- id: en-123
+  text: What percentage of fuel is left?
+  tags:
+  - status
+  entities: []
+- id: en-124
+  text: Is it freezing outside?
+  tags:
+  - status
+  entities: []
+- id: en-125
+  text: Will I make it 300 kilometres on this tank?
+  tags:
+  - status
+  entities:
+  - '300'
+- id: en-126
+  text: It's getting a bit stuffy in here, can you turn the fan up to 4?
+  tags:
+  - free
+  entities:
+  - '4'
+- id: en-127
+  text: We're running late, so take me straight to Fernhill station.
+  tags:
+  - free
+  entities:
+  - Fernhill station
+- id: en-128
+  text: I'm cold, put the temperature up to 23 degrees.
+  tags:
+  - free
+  entities:
+  - '23'
+- id: en-129
+  text: Could you find me some quiet piano music for the next hour?
+  tags:
+  - free
+  entities: []
+- id: en-130
+  text: After this song, turn the volume down to 3.
+  tags:
+  - free
+  entities:
+  - '3'
+- id: en-131
+  text: Let Sam Okafor know I'm on my way by calling him.
+  tags:
+  - free
+  entities:
+  - Sam Okafor
+- id: en-132
+  text: I always like the cabin at 21 degrees, just so you know.
+  tags:
+  - free
+  entities:
+  - '21'
+- id: en-133
+  text: Where am I headed again?
+  tags:
+  - free
+  entities: []
+- id: en-134
+  text: Actually, never mind, cancel that.
+  tags:
+  - free
+  entities: []
+- id: en-135
+  text: Take me to 14 Larkspur Avenue and then play some jazz.
+  tags:
+  - free
+  entities:
+  - '14'
+  - Larkspur Avenue
+- id: en-136
+  text: My favourite podcast is Night Garage Stories.
+  tags:
+  - free
+  entities:
+  - Night Garage Stories
+- id: en-137
+  text: Is there enough fuel to get to Port Allery and back?
+  tags:
+  - free
+  entities:
+  - Port Allery
+- id: en-138
+  text: The kids are asleep, so keep the volume at 2.
+  tags:
+  - free
+  entities:
+  - '2'
+- id: en-139
+  text: Turn the fan off and set it to 20 degrees.
+  tags:
+  - free
+  entities:
+  - '20'
+- id: en-140
+  text: Please call Priya Natarajan and tell her I'm ten minutes away.
+  tags:
+  - free
+  entities:
+  - Priya Natarajan
+- id: en-141
+  text: What's the outside temperature, and do I need the heating on?
+  tags:
+  - free
+  entities: []
+- id: en-142
+  text: I don't want any music right now, stop it please.
+  tags:
+  - free
+  entities: []
+- id: en-143
+  text: Navigate to the Corrander Hotel on 9 Thistlewood Close.
+  tags:
+  - free
+  entities:
+  - Corrander Hotel
+  - '9'
+  - Thistlewood Close
+- id: en-144
+  text: Play Copper Skies again, I missed the start.
+  tags:
+  - free
+  entities:
+  - Copper Skies
+- id: en-145
+  text: Set the fan to level 2 and leave it there.
+  tags:
+  - free
+  entities:
+  - '2'
+- id: en-146
+  text: Remind me which station we're driving to.
+  tags:
+  - free
+  entities: []
+- id: en-147
+  text: It's 7 degrees outside, so warm the car up a little.
+  tags:
+  - free
+  entities:
+  - '7'
+- id: en-148
+  text: Who did I call earlier today?
+  tags:
+  - free
+  entities: []
+- id: en-149
+  text: Please don't talk so much while I'm on the motorway.
+  tags:
+  - free
+  entities: []
+- id: en-150
+  text: Thanks, that's all for now.
+  tags:
+  - free
+  entities: []

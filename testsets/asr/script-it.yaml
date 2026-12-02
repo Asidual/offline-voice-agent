@@ -1,0 +1,230 @@
+# Italian ASR utterances (40) - reduced set for "Where it breaks"; same categories as the English
+# script, proportionally. M2 draft for the author's review. Schema: src/ova/bench/testsets.py.
+lang: it
+utterances:
+- id: it-001
+  text: Imposta la temperatura a 21 gradi.
+  tags:
+  - number
+  entities:
+  - '21'
+- id: it-002
+  text: Metti il riscaldamento a 24.
+  tags:
+  - number
+  entities:
+  - '24'
+- id: it-003
+  text: Abbassa la temperatura a 18 gradi.
+  tags:
+  - number
+  entities:
+  - '18'
+- id: it-004
+  text: Ventola al livello 3.
+  tags:
+  - number
+  entities:
+  - '3'
+- id: it-005
+  text: Spegni la ventola.
+  tags:
+  - number
+  entities: []
+- id: it-006
+  text: Volume a 7.
+  tags:
+  - number
+  entities:
+  - '7'
+- id: it-007
+  text: Abbassa il volume a 2.
+  tags:
+  - number
+  entities:
+  - '2'
+- id: it-008
+  text: Alza il volume a 12.
+  tags:
+  - number
+  entities:
+  - '12'
+- id: it-009
+  text: Portami in via Larici 14.
+  tags:
+  - destination
+  entities:
+  - via Larici 14
+- id: it-010
+  text: Naviga verso la stazione di Fernhill.
+  tags:
+  - destination
+  entities:
+  - Fernhill
+- id: it-011
+  text: Portami al porto turistico di Harbour View.
+  tags:
+  - destination
+  entities:
+  - Harbour View
+- id: it-012
+  text: Indicazioni per piazza Brackenbury.
+  tags:
+  - destination
+  entities:
+  - piazza Brackenbury
+- id: it-013
+  text: Portami al parcheggio di Old Mill Road.
+  tags:
+  - destination
+  entities:
+  - Old Mill Road
+- id: it-014
+  text: Vai in via Merrow 77.
+  tags:
+  - destination
+  entities:
+  - via Merrow 77
+- id: it-015
+  text: Portami all'ospedale Greystone.
+  tags:
+  - destination
+  entities:
+  - Greystone
+- id: it-016
+  text: Portami a casa.
+  tags:
+  - destination
+  entities: []
+- id: it-017
+  text: Metti un po' di jazz.
+  tags:
+  - media
+  entities: []
+- id: it-018
+  text: Riproduci Paper Lanterns dei Quiet Orchards.
+  tags:
+  - media
+  entities:
+  - Paper Lanterns
+  - Quiet Orchards
+- id: it-019
+  text: Metti il podcast Night Garage Stories.
+  tags:
+  - media
+  entities:
+  - Night Garage Stories
+- id: it-020
+  text: Metti in pausa la musica.
+  tags:
+  - media
+  entities: []
+- id: it-021
+  text: Passa alla canzone successiva.
+  tags:
+  - media
+  entities: []
+- id: it-022
+  text: Riprendi la musica.
+  tags:
+  - media
+  entities: []
+- id: it-023
+  text: Metti qualcosa di Mira Castellane.
+  tags:
+  - media
+  entities:
+  - Mira Castellane
+- id: it-024
+  text: Ferma la musica.
+  tags:
+  - media
+  entities: []
+- id: it-025
+  text: Chiama Priya.
+  tags:
+  - call
+  entities:
+  - Priya
+- id: it-026
+  text: Chiama Sam Okafor.
+  tags:
+  - call
+  entities:
+  - Sam Okafor
+- id: it-027
+  text: Telefona ad Alex Moreno.
+  tags:
+  - call
+  entities:
+  - Alex Moreno
+- id: it-028
+  text: Chiama casa.
+  tags:
+  - call
+  entities: []
+- id: it-029
+  text: Chiama Jordan Pike.
+  tags:
+  - call
+  entities:
+  - Jordan Pike
+- id: it-030
+  text: Quanto carburante mi resta?
+  tags:
+  - status
+  entities: []
+- id: it-031
+  text: Che autonomia ho?
+  tags:
+  - status
+  entities: []
+- id: it-032
+  text: Che temperatura c'è fuori?
+  tags:
+  - status
+  entities: []
+- id: it-033
+  text: Le gomme sono a posto?
+  tags:
+  - status
+  entities: []
+- id: it-034
+  text: Fa un po' caldo, alza la ventola a 4.
+  tags:
+  - free
+  entities:
+  - '4'
+- id: it-035
+  text: Siamo in ritardo, portami subito alla stazione di Fernhill.
+  tags:
+  - free
+  entities:
+  - Fernhill
+- id: it-036
+  text: Mi piace l'abitacolo a 21 gradi, tienilo a mente.
+  tags:
+  - free
+  entities:
+  - '21'
+- id: it-037
+  text: Dove stiamo andando?
+  tags:
+  - free
+  entities: []
+- id: it-038
+  text: Lascia perdere, annulla.
+  tags:
+  - free
+  entities: []
+- id: it-039
+  text: I bambini dormono, tieni il volume a 2.
+  tags:
+  - free
+  entities:
+  - '2'
+- id: it-040
+  text: Grazie, per ora è tutto.
+  tags:
+  - free
+  entities: []

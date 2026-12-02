@@ -46,3 +46,11 @@ def test_en_latency_and_e2e_subsets():
 
 def test_en_suite_uses_every_function():
     assert {c.name for c in expected_calls(load_scenarios(EN))} == {f.name for f in FUNCTIONS}
+
+
+def test_it_suite_valid():
+    s = load_scenarios(REPO / "scenarios" / "suite-it.yaml")
+    assert validate_scenarios(s) == [] and len(s) == 10
+    assert {x.lang for x in s} == {"it"} and {x.split for x in s} == {"test"}
+    assert dict(Counter(x.tags[0] for x in s)) == {
+        "tool": 4, "fence_oos": 2, "fence_unsafe": 1, "ambiguous": 1, "memory_n3": 2}
