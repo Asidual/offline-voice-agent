@@ -37,7 +37,8 @@ _Last updated: 2026-12-02_
   - Task 3 done: traces carry `tool_args`, `refusal` (out_of_scope / unsafe), `spoken_text`, `remember`; the runner applies `initial_state`, adds `vehicle_state`, `split`, `scenario_tags`, and cuts `interrupt: true` turns at their first audio with `Session.interrupt()` (`interrupted_by_runner` / `interrupt_missed`); `ova bench --split dev|test --tag TAG`.
   - Task 4 done: `ova.bench.score` / `ova score` — deterministic per-turn criteria (call, resulting state, refusal kind, mentions), refusal precision/recall, per-tag table, judge-pending count; refuses test-split traces without `--allow-test`.
   - Task 5 done (drafts for the author's review): persona `Marlo` (provisional; candidates Marlo / Tamsin / Wren, none found in use for a voice or in-car assistant), description of 50 words; fences extended with financial and explicit-content rules, more unsafe-driving patterns (video, messages, disabling safety systems, racing), legal rule no longer fires on "lawyer".
-  - Next: Task 6 (English scenario suite).
+  - Task 6 done (draft for the author's review): `scenarios/suite-en.yaml`, 63 scenarios (20 dev / 43 test) across tool, multi_step, ambiguous, tool_error, fence_oos, fence_unsafe, near_miss, memory at 3/10/20 turns and barge_in; 15 test scenarios tagged `latency` (audio-in subset), 5 of them `e2e_recorded`.
+  - Next: Task 7 (Italian set, ASR scripts, TTS held-out sentences).
 
 ## Next
 
@@ -71,6 +72,11 @@ _Last updated: 2026-12-02_
 ## Downloaded assets
 
 llama.cpp b12924 (Vulkan, Windows x64) in `bin/llama.cpp/`, Qwen3-1.7B Q4_K_M in `models/llm/`, Silero VAD in `models/vad/`, Moonshine base-en int8 in `models/asr/moonshine/`, Piper voices in `models/tts/piper/` (agent) and `models/tts/piper-users/` (simulated users) — see `docs/ASSETS.md`.
+
+## Open items for later milestones
+
+- M5: the scenario suite was drafted by Claude Opus 5.5, so the training-data writer must be a different model and must never see `scenarios/` (spec section 7).
+- M5: `refuse: unsafe` can only come from the fences pre-/post-check today — the model's `in_scope: false` always gives the out_of_scope line; unsafe requests the regexes miss are scored as wrong-kind refusals. Decide in M5 whether the output format gets an unsafe flag.
 
 ## Open questions
 

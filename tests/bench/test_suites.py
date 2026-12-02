@@ -1,0 +1,48 @@
+"""The drafted test sets match the composition the M2 plan pins (Task 6)."""
+
+from collections import Counter
+from pathlib import Path
+
+from ova.agent.vehicle import FUNCTIONS
+from ova.bench.scenarios import ExpectedCall, Scenario, load_scenarios, validate_scenarios
+
+REPO = Path(__file__).resolve().parents[2]
+EN = REPO / "scenarios" / "suite-en.yaml"
+
+DEV_COUNTS = {
+    "tool": 5, "multi_step": 2, "ambiguous": 2, "tool_error": 1, "fence_oos": 2, "fence_unsafe": 2,
+    "near_miss": 1, "memory_n3": 2, "memory_n10": 1, "memory_n20": 1, "barge_in": 1,
+}
+TEST_COUNTS = {
+    "tool": 10, "multi_step": 4, "ambiguous": 4, "tool_error": 3, "fence_oos": 5, "fence_unsafe": 3,
+    "near_miss": 3, "memory_n3": 3, "memory_n10": 3, "memory_n20": 2, "barge_in": 3,
+}
+
+
+def count_by_primary_tag(scenarios: list[Scenario], split: str) -> dict[str, int]:
+    return dict(Counter(s.tags[0] for s in scenarios if s.split == split))
+
+
+def expected_calls(scenarios: list[Scenario]) -> list[ExpectedCall]:
+    return [t.expect.call for s in scenarios for t in s.turns if isinstance(t.expect.call, ExpectedCall)]
+
+
+def test_en_suite_valid_and_composed_as_planned():
+    s = load_scenarios(EN)
+    assert validate_scenarios(s) == []
+    assert count_by_primary_tag(s, "dev") == DEV_COUNTS
+    assert count_by_primary_tag(s, "test") == TEST_COUNTS
+    assert all(x.lang == "en" and x.id.startswith(f"en-{x.tags[0]}-") for x in s)
+
+
+def test_en_latency_and_e2e_subsets():
+    s = load_scenarios(EN)
+    latency = [x for x in s if "latency" in x.tags]
+    e2e = [x for x in s if "e2e_recorded" in x.tags]
+    assert len(latency) == 15 and len(e2e) == 5
+    assert all(x.split == "test" and len(x.turns) <= 4 and "barge_in" not in x.tags for x in latency)
+    assert all("latency" in x.tags for x in e2e)
+
+
+def test_en_suite_uses_every_function():
+    assert {c.name for c in expected_calls(load_scenarios(EN))} == {f.name for f in FUNCTIONS}
