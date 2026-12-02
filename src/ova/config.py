@@ -81,6 +81,7 @@ class AppConfig(_Cfg):
     asr: ASRCfg
     llm: LLMCfg
     tts: TTSCfg
+    tts_user: TTSCfg | None = None  # simulated-user voices (bench harness only)
     memory: MemoryCfg
     splitter: SplitterCfg
     session: SessionCfg
@@ -101,6 +102,7 @@ _PATH_KEYS: tuple[tuple[str | None, str], ...] = (
     ("llm", "server_binary"),
     ("llm", "model_path"),
     ("tts", "model_dir"),
+    ("tts_user", "model_dir"),
     ("memory", "db_path"),
     (None, "fences_path"),
     (None, "persona_path"),

@@ -7,7 +7,11 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "numpy",
     "scipy",
-    "sherpa-onnx",
+    # 2.x dropped the built-in espeak-ng phonemizer that Piper voices need, so stay on 1.13.
+    # The -core wheel (onnxruntime) is listed explicitly: uv's lock misses it for 1.13.8, and
+    # without it Windows loads the system's older onnxruntime.dll and crashes.
+    "sherpa-onnx==1.13.8",
+    "sherpa-onnx-core==1.13.8",
     "httpx",
     "fastapi",
     "uvicorn",

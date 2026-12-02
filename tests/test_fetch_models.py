@@ -74,3 +74,20 @@ def test_fetch_verifies_hash_and_extracts(tmp_path, monkeypatch):
     with pytest.raises(SystemExit, match="mismatch"):
         fm.fetch(bad, record=False)
     assert not (tmp_path / "bin" / "y").exists()
+
+
+def test_extract_strip_top_drops_the_archive_root_directory(tmp_path):
+    import io
+    import tarfile
+
+    archive = tmp_path / "pkg.tar.bz2"
+    with tarfile.open(archive, "w:bz2") as t:
+        for name, data in (("pkg/model.onnx", b"m"), ("pkg/sub/tokens.txt", b"t")):
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            t.addfile(info, io.BytesIO(data))
+    fm.extract(archive, "tar.bz2", tmp_path / "out", strip_top=True)
+    assert (tmp_path / "out" / "model.onnx").read_bytes() == b"m"
+    assert (tmp_path / "out" / "sub" / "tokens.txt").read_bytes() == b"t"
+    fm.extract(archive, "tar.bz2", tmp_path / "out2")
+    assert (tmp_path / "out2" / "pkg" / "model.onnx").exists()

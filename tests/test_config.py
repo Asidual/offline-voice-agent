@@ -39,3 +39,14 @@ def test_missing_required_key_is_rejected(tmp_path):
     p.write_text(yaml.safe_dump(raw))
     with pytest.raises(ValueError):
         load_config(p)
+
+
+def test_default_config_points_at_fetched_audio_models_and_user_voices():
+    path = Path("configs/default.yaml")
+    cfg = load_config(path)
+    root = path.resolve().parent.parent
+    assert cfg.vad.model_path == root / "models" / "vad" / "silero_vad.onnx"
+    assert cfg.asr.model_dir == root / "models" / "asr" / "moonshine"
+    assert cfg.tts.model_dir == root / "models" / "tts" / "piper"
+    assert cfg.tts_user is not None
+    assert cfg.tts_user.model_dir == root / "models" / "tts" / "piper-users"

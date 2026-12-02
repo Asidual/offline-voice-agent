@@ -15,6 +15,7 @@ _Last updated: 2026-12-02_
 - M1 Task 5 done: `ova.agent.fences` (`Fences.from_yaml`, `precheck`/`postcheck` -> `FenceHit`, `line(kind)`; validates rule kinds and required lines at load) + placeholder `configs/fences.yaml` (author-reviewed version in M2).
 - M1 Task 6 done: `ova.agent.memory` (`Memory`, `MemoryContext`) - per-session SQLite turns and facts; `context()` trims history (newest turns first, whole turns only, returned oldest-first) and facts (newest first) to their token budgets; `close()` / context manager.
 - M1 Task 7 done: `ova.engines.llm` (`LlamaClient` streaming over SSE with `TextDelta`/`LLMDone`, `count_tokens`; `LlamaServer` start/stop with health polling and a log file under `data/logs/`), `scripts/fetch_models.py` + `models/manifest.yaml`; llama.cpp b12924 (Vulkan) and Qwen3-1.7B Q4_K_M downloaded and recorded in `docs/ASSETS.md`. The Task 3 grammar is accepted by the real llama-server and the integration test gets `set_temperature(22)` through it.
+- M1 Task 8 done: `ova.audio` (`resample`, `FrameChunker`, `silence`, `SAMPLE_RATE`, `FRAME_SAMPLES`), `ova.engines.vad.SileroVAD` (320-sample frames in; `speech_start` / `end_of_turn` events), `ova.engines.asr.MoonshineASR`, `ova.engines.tts.PiperTTS` (all sherpa-onnx, CPU). Silero VAD v5, Moonshine base-en int8, Piper LJSpeech (agent) and Piper LibriTTS-R (user voices, CC BY 4.0) downloaded and recorded in `docs/ASSETS.md`; `tts_user` config key added; `fetch_models.py` gained `strip_top`. sherpa-onnx pinned to 1.13.8 (2.x has no Piper phonemizer, see `docs/SETUP.md`).
 
 ## In progress
 
@@ -22,20 +23,21 @@ _Last updated: 2026-12-02_
 
 ## Next
 
-- M1 Task 8 (next task in the plan); then the rest of M1: pipeline skeleton + benchmark harness + first numbers on Strix Halo.
+- M1 Task 9 (next task in the plan); then the rest of M1: pipeline skeleton + benchmark harness + first numbers on Strix Halo.
 - Then plans for M2 (frozen test sets) … M7 (video, README, write-up), one at a time.
 
 ## Commands that work now
 
 - `uv sync` — install dependencies.
-- `uv run pytest -q` — unit tests (config, traces, vehicle simulator, grammar, say-stream parser, splitter, fences, memory, LLM client/server, fetch script).
+- `uv run pytest -q` — unit tests (config, traces, vehicle simulator, grammar, say-stream parser, splitter, fences, memory, LLM client/server, fetch script, audio utilities).
 - `uv run python scripts/fetch_models.py [--only NAME] [--record]` — download and verify assets from `models/manifest.yaml`.
 - `uv run pytest tests/engines/test_llm_integration.py --run-models -q` — real llama-server + Qwen3 (needs the fetched assets).
+- `uv run pytest tests/engines/test_audio_engines_integration.py --run-models -q` — real Silero VAD, Moonshine ASR and Piper TTS (needs the fetched audio assets).
 - `uv run ruff check .` — lint.
 
 ## Downloaded assets
 
-llama.cpp b12924 (Vulkan, Windows x64) in `bin/llama.cpp/` and Qwen3-1.7B Q4_K_M in `models/llm/` — see `docs/ASSETS.md`.
+llama.cpp b12924 (Vulkan, Windows x64) in `bin/llama.cpp/`, Qwen3-1.7B Q4_K_M in `models/llm/`, Silero VAD in `models/vad/`, Moonshine base-en int8 in `models/asr/moonshine/`, Piper voices in `models/tts/piper/` (agent) and `models/tts/piper-users/` (simulated users) — see `docs/ASSETS.md`.
 
 ## Open questions
 

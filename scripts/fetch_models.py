@@ -15,7 +15,7 @@ import shutil
 import sys
 import tarfile
 import zipfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import httpx
 import yaml
@@ -77,14 +77,24 @@ def download(url: str, target: Path) -> str:
     return h.hexdigest()
 
 
-def extract(archive: Path, kind: str, dest: Path) -> None:
+def extract(archive: Path, kind: str, dest: Path, strip_top: bool = False) -> None:
+    """Unpack `archive` into `dest`; `strip_top` drops the archive's root directory (tar.bz2)."""
     dest.mkdir(parents=True, exist_ok=True)
     if kind == "zip":
         with zipfile.ZipFile(archive) as z:
             z.extractall(dest)
     else:
         with tarfile.open(archive, "r:bz2") as t:
-            t.extractall(dest, filter="data")
+            members = t.getmembers()
+            if strip_top:
+                kept = []
+                for m in members:
+                    parts = PurePosixPath(m.name).parts[1:]
+                    if parts:
+                        m.name = "/".join(parts)
+                        kept.append(m)
+                members = kept
+            t.extractall(dest, members=members, filter="data")
 
 
 def target_path(entry: dict) -> Path:
@@ -129,7 +139,7 @@ def fetch(entry: dict, record: bool) -> None:
     else:
         if dest.exists():
             shutil.rmtree(dest)
-        extract(tmp, entry["extract"], dest)
+        extract(tmp, entry["extract"], dest, entry.get("strip_top", False))
         tmp.unlink()
         marker(entry).write_text(digest + "\n", encoding="utf-8")
     if not entry["sha256"]:

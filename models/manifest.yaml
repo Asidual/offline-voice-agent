@@ -1,6 +1,7 @@
 # Assets fetched by scripts/fetch_models.py (documented in docs/ASSETS.md).
 # extract: zip | tar.bz2 -> `dest` is a directory the archive is unpacked into;
 # extract: none          -> `dest` is the file the download is saved as.
+# strip_top: true        -> (optional, tar.bz2) drop the archive's root directory while unpacking.
 # An empty sha256 is filled in by `fetch_models.py --only NAME --record`; otherwise it is verified.
 assets:
   - name: llama-cpp-vulkan-win
@@ -15,3 +16,30 @@ assets:
     dest: models/llm/qwen3-1.7b-q4_k_m.gguf
     licence: Apache-2.0
     extract: none
+  - name: silero-vad
+    url: https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad_v5.onnx
+    sha256: "6b99cbfd39246b6706f98ec13c7c50c6b299181f2474fa05cbc8046acc274396"
+    dest: models/vad/silero_vad.onnx
+    licence: MIT
+    extract: none
+  - name: moonshine-base-en
+    url: https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-moonshine-base-en-int8.tar.bz2
+    sha256: "21870cecaa2e44e4e2bf63e02d1072bed183ccd10284871353bd9d24dad14e5e"
+    dest: models/asr/moonshine
+    licence: MIT
+    extract: tar.bz2
+    strip_top: true
+  - name: piper-agent-voice
+    url: https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-ljspeech-medium.tar.bz2
+    sha256: "3dfb4b759d8be032a4903a9538d128b0fda2a06ab1de6cbc2d93a97e2dd83dba"
+    dest: models/tts/piper
+    licence: MIT (Piper voices repo; LJSpeech dataset is public domain)
+    extract: tar.bz2
+    strip_top: true
+  - name: piper-user-voices
+    url: https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-libritts_r-medium.tar.bz2
+    sha256: "10dc268f3e371696d721486123e2705a9fc1faa113491979fde4d88dba1f1b1c"
+    dest: models/tts/piper-users
+    licence: MIT (Piper voices repo); CC BY 4.0 (LibriTTS-R dataset)
+    extract: tar.bz2
+    strip_top: true
