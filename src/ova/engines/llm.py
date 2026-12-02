@@ -7,6 +7,7 @@ client is only ever pointed at it.
 from __future__ import annotations
 
 import json
+import socket
 import subprocess
 import sys
 import time
@@ -134,6 +135,11 @@ class LlamaServer:
         """Launch the server and wait for GET /health == 200. Returns the startup seconds."""
         if self._proc is not None:
             raise LlamaError("llama-server already started")
+        if self._port_in_use():
+            raise LlamaError(
+                f"port {self._cfg.port} on {_LOCALHOST} is already in use (maybe a leftover "
+                "llama-server from an earlier run); stop that process or change llm.port"
+            )
         self._log_dir.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
         self._log_path = self._log_dir / f"llama-server-{stamp}.log"
@@ -161,6 +167,13 @@ class LlamaServer:
                         f"{self._log_tail()}"
                     )
                 if self._health_ok(health):
+                    code = self._proc.poll()
+                    if code is not None:  # something else answered; ours is already gone
+                        raise LlamaError(
+                            f"llama-server exited early (code {code}) while /health answered; "
+                            f"another process may own port {self._cfg.port}; see "
+                            f"{self._log_path}\n{self._log_tail()}"
+                        )
                     break
                 if time.perf_counter() - t0 > timeout_s:
                     raise LlamaError(
@@ -173,6 +186,16 @@ class LlamaServer:
             raise
         self.startup_s = time.perf_counter() - t0
         return self.startup_s
+
+    def _port_in_use(self) -> bool:
+        # Binding fails instantly if any process listens there (connect() to a closed port
+        # can take seconds on Windows).
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            try:
+                s.bind((_LOCALHOST, self._cfg.port))
+            except OSError:
+                return True
+            return False
 
     @staticmethod
     def _health_ok(url: str) -> bool:

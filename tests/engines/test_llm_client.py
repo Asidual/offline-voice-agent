@@ -190,3 +190,41 @@ def test_server_health_timeout_raises_and_stops_process(tmp_path, monkeypatch):
     with pytest.raises(LlamaError, match="did not become healthy"):
         server.start(timeout_s=1.5)
     assert server._proc is None  # the stuck process was stopped
+
+
+def test_server_refuses_to_start_when_port_already_answers(tmp_path):
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from threading import Thread
+
+    class Health(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    stale = HTTPServer(("127.0.0.1", 0), Health)
+    thread = Thread(target=stale.serve_forever, daemon=True)
+    thread.start()
+    port = stale.server_address[1]
+    try:
+        server = LlamaServer(fake_cfg("no_such_module_xyz", port), log_dir=tmp_path)
+        with pytest.raises(LlamaError, match=f"port {port}.*already in use"):
+            server.start(timeout_s=5)
+        assert server.pid == 0 and not list(tmp_path.glob("*.log"))  # nothing was launched
+    finally:
+        stale.shutdown()
+        stale.server_close()
+
+
+def test_server_requires_process_alive_after_health_200(tmp_path, monkeypatch):
+    server = LlamaServer(fake_cfg("no_such_module_xyz", free_port()), log_dir=tmp_path)
+
+    def late_200(url):  # a foreign server answers only after our process is already gone
+        server._proc.wait(timeout=20)
+        return True
+
+    monkeypatch.setattr(server, "_health_ok", late_200)
+    with pytest.raises(LlamaError, match="exited early.*while /health answered"):
+        server.start(timeout_s=20)
