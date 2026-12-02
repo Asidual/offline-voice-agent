@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from ova.audio import SAMPLE_RATE, FrameChunker, resample, silence
+from ova.audio import FRAME_SAMPLES, SAMPLE_RATE, FrameChunker, resample, silence
 from ova.config import load_config
 from ova.engines.asr import MoonshineASR
 from ova.engines.tts import PiperTTS
@@ -79,6 +79,49 @@ def test_vad_ignores_silence(cfg):
     vad = SileroVAD(cfg.vad)
     assert [e for f in FrameChunker().push(silence(2.0)) for e in vad.process(f)] == []
     assert not vad.is_speech
+
+
+def _speech_flags(vad, stream):
+    """is_speech after each 20 ms frame of `stream`, plus the events seen."""
+    flags, events = [], []
+    for frame in FrameChunker().push(stream):
+        events.extend(vad.process(frame))
+        flags.append(vad.is_speech)
+    return flags, events
+
+
+def test_vad_is_speech_follows_speech_closely(cfg, speech16):
+    """is_speech is a near per-window flag, not the end-of-turn segment state."""
+    lead, tail = 1.0, 1.5
+    stream = np.concatenate([silence(lead), speech16, silence(tail)])
+    flags, _ = _speech_flags(SileroVAD(cfg.vad), stream)
+    t = lambda i: (i + 1) * FRAME_SAMPLES / SAMPLE_RATE
+    speech_end = lead + len(speech16) / SAMPLE_RATE
+    first_on = next(t(i) for i, f in enumerate(flags) if f)
+    release = next(t(i) for i, f in enumerate(flags) if t(i) > speech_end and not f)
+    print(f"\nVAD is_speech: onset {1000 * (first_on - lead):.0f} ms, "
+          f"release {1000 * (release - speech_end):.0f} ms")
+    assert not any(flags[: int(lead / 0.02) - 2])  # silence stays False
+    assert 0 <= first_on - lead <= 0.2
+    assert release - speech_end <= 0.15
+    assert not flags[-1]
+
+
+def test_vad_short_burst_is_not_sustained_speech(cfg, speech16):
+    burst = speech16[8000:12000]  # 250 ms taken from the middle of the sentence
+    stream = np.concatenate([silence(1.0), burst, silence(1.0)])
+    flags, _ = _speech_flags(SileroVAD(cfg.vad), stream)
+    seconds_on = sum(flags) * FRAME_SAMPLES / SAMPLE_RATE
+    print(f"\nVAD burst: 250 ms burst -> is_speech True for {1000 * seconds_on:.0f} ms")
+    assert 0 < seconds_on < 0.3
+    assert not flags[-1]
+
+
+def test_vad_blip_below_min_speech_gives_no_events(cfg, speech16):
+    blip = speech16[8000:10400]  # 150 ms
+    stream = np.concatenate([silence(1.0), blip, silence(1.0)])
+    _, events = _speech_flags(SileroVAD(cfg.vad), stream)
+    assert events == []
 
 
 def test_vad_reset_clears_state(cfg, speech16):
