@@ -2,10 +2,16 @@
 
 push_audio -> resample to 16 kHz -> 20 ms frames -> VAD. A `speech_start` opens a pending segment
 with its own trace; while it grows, a partial transcript is decoded every `partial_interval_ms`.
-`end_of_turn` decodes the whole segment and runs `run_agent_turn` as a task. While the agent is
-active (a turn task running, or the client playing audio), speech lasting `barge_in_min_speech_ms`
-cancels the turn, stops playback and then continues as the next user turn; a segment that ends
-while the agent is active without reaching that threshold is dropped.
+`end_of_turn` decodes the whole segment and runs `run_agent_turn` as a task.
+
+Barge-in (R19): while the agent is active (a turn task running, or the client playing audio), the
+session counts frames with `vad.is_speech` from the speech's onset - not from the VAD's
+`speech_start`, which needs `min_speech_ms` of continuous speech and can fire a whole word late.
+The count survives dips shorter than `BARGE_IN_GAP_MS` (between words) and resets after a longer
+run of non-speech. When it reaches `barge_in_min_speech_ms` the turn is cancelled and playback
+stopped; the speech then continues as the next user turn (the segment open at that moment, or the
+one the VAD opens before the speech run ends, is marked barged-in). A segment that ends while the
+agent is active without a barge-in is dropped.
 
 Each turn speaks through its own `_TurnSink`, revoked before `stop_audio` is sent (barge-in) or
 when the session closes, so a cancelled turn cannot send audio after `stop_audio`.
@@ -15,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 import uuid
 from collections import deque
 from dataclasses import dataclass
@@ -36,6 +43,11 @@ FRAME_MS = FRAME_SAMPLES * 1000 // SAMPLE_RATE  # 20
 # `speech_start` fires after `min_speech_ms` of speech, so partials decode a little audio from
 # before it (that delay plus a margin for the VAD window) to include the start of the utterance.
 PREROLL_MARGIN_MS = 100
+# Barge-in speech count resets after this much continuous non-speech. `is_speech` drops for
+# ~5-90 ms after speech stops and dips between words; a comma pause is ~200-300 ms. Offline over
+# simulated-user clips, 160 and 200 ms gave the same barge-in times except one clip where 200 ms
+# bridged a pause (760 vs 1000 ms from clip start); a 300 ms gap still separates two 200 ms bursts.
+BARGE_IN_GAP_MS = 200
 
 
 class VoiceActivity(Protocol):
@@ -62,6 +74,14 @@ class _TurnSink:
 
 
 @dataclass
+class _BargeIn:
+    """A barge-in during the current run of user speech."""
+
+    t_ns: int
+    playback_only: bool  # the turn had finished; only the client's playback was interrupted
+
+
+@dataclass
 class _Segment:
     """User speech between `speech_start` and `end_of_turn`."""
 
@@ -69,7 +89,6 @@ class _Segment:
     frames: list[np.ndarray]  # pre-roll + every frame since speech_start (for partials)
     next_partial: int  # frame count since speech_start at which the next partial is due
     n_frames: int = 0
-    speech_frames: int = 0  # frames with vad.is_speech since speech_start (barge-in timing)
     barged_in: bool = False
 
 
@@ -100,6 +119,9 @@ class Session:
         self._turn_sink: _TurnSink | None = None
         self._playing = False
         self._closed = False
+        self._speech_frames = 0  # is_speech frames of the current speech run while agent active
+        self._silent_frames = 0  # consecutive frames without is_speech
+        self._barge: _BargeIn | None = None  # set until the speech run that barged in ends
 
     # --- public API ---------------------------------------------------------------------
 
@@ -172,15 +194,11 @@ class Session:
                 self._open_segment()
             else:
                 await self._end_of_turn(event.samples, true_speech_end_ns)
+        await self._track_barge_in()
         seg = self._segment
         if seg is None:
             return
         seg.n_frames += 1
-        if self._vad.is_speech:
-            seg.speech_frames += 1
-        min_ms = self._cfg.session.barge_in_min_speech_ms
-        if not seg.barged_in and self._agent_active() and seg.speech_frames * FRAME_MS >= min_ms:
-            await self._barge_in(seg)
         if seg.n_frames >= seg.next_partial:
             seg.next_partial += self._partial_frames
             self._partial(seg)
@@ -192,6 +210,8 @@ class Session:
         trace = self._new_trace()
         trace.mark("user_speech_start")
         self._segment = _Segment(trace, list(self._preroll), next_partial=self._partial_frames)
+        if self._barge is not None:  # the speech that barged in, recognised by the VAD only now
+            self._mark_barged_in(self._segment)
 
     async def _end_of_turn(self, samples: np.ndarray | None, true_speech_end_ns: int | None) -> None:
         seg, self._segment = self._segment, None
@@ -211,17 +231,43 @@ class Session:
     def _agent_active(self) -> bool:
         return self._playing or (self._turn_task is not None and not self._turn_task.done())
 
-    async def _barge_in(self, seg: _Segment) -> None:
+    async def _track_barge_in(self) -> None:
+        """Count speech from its onset while the agent is active; barge in at the threshold."""
+        if self._vad.is_speech:
+            self._silent_frames = 0
+        else:
+            self._silent_frames += 1
+            if self._silent_frames * FRAME_MS >= BARGE_IN_GAP_MS:  # the speech run is over
+                self._speech_frames = 0
+                self._barge = None
+        if not self._agent_active():
+            self._speech_frames = 0
+            return
+        if self._vad.is_speech:
+            self._speech_frames += 1
+        min_ms = self._cfg.session.barge_in_min_speech_ms
+        if self._barge is None and self._speech_frames * FRAME_MS >= min_ms:
+            await self._barge_in()
+
+    def _mark_barged_in(self, seg: _Segment) -> None:
+        barge = self._barge
+        assert barge is not None
         seg.barged_in = True
-        seg.trace.mark("barge_in")
+        seg.trace.mark("barge_in", barge.t_ns)
+        if barge.playback_only:  # R16
+            seg.trace.set("barge_in_playback", True)
+
+    async def _barge_in(self) -> None:
+        task, trace = self._turn_task, self._turn_trace
+        running = task is not None and not task.done() and trace is not None
+        self._barge = _BargeIn(time.perf_counter_ns(), playback_only=not running)
+        if self._segment is not None:
+            self._mark_barged_in(self._segment)
         if self._turn_sink is not None:  # before any await: nothing of the old turn follows
             self._turn_sink.revoked = True
         await self._sink.send_event({"type": "stop_audio"})
-        task, trace = self._turn_task, self._turn_trace
-        if task is None or task.done() or trace is None:
-            # The turn has finished; only the client's playback is interrupted (R16).
-            seg.trace.set("barge_in_playback", True)
-            return
+        if not running or task.done():
+            return  # only the client's playback is interrupted
         trace.set("barged_in", True)
         task.cancel()
         await asyncio.wait({task})

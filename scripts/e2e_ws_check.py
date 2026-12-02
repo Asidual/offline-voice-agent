@@ -15,8 +15,8 @@ It documents how M1's web demo was verified without a human at the microphone:
        and agent audio received;
    (b) "How much fuel do I have left?" -> a spoken line (say) mentioning 62;
    (c) a long request, then the user speaks again while the reply is playing -> stop_audio
-       arrives; reports the time from the second utterance's onset to stop_audio, and any agent
-       audio received after stop_audio from the interrupted turn;
+       arrives within BARGE_IN_BOUND_MS (600 ms) of the second utterance's onset, and no audio of
+       the interrupted turn arrives after it;
    (d) psutil: the ova server process tree (python + llama-server) has no connection to a
        non-loopback address;
 4. stops the server with Ctrl+Break and checks that llama-server is gone (no orphan).
@@ -52,6 +52,9 @@ from ova.engines.tts import PiperTTS
 MIC_RATE = 48000  # what a browser AudioContext typically runs at
 BLOCK = MIC_RATE * 20 // 1000  # 20 ms
 TURN_TIMEOUT_S = 60.0
+# Task 11 Step 5(c) asks for playback to stop "within ~0.5 s"; this bound adds tolerance. The
+# onset is the first block of the clip, which includes the voice's ~85 ms of leading silence.
+BARGE_IN_BOUND_MS = 600
 URL_RE = re.compile(r"""https?://[^\s"'<>)`]+""")
 STATIC_PATHS = ("/", "/app.js", "/mic-worklet.js", "/player-worklet.js", "/style.css")
 
@@ -388,9 +391,10 @@ async def conversation(base_ws: str, voice, res: Results, numbers: dict) -> None
                 "stray_audio_frames_after_stop": len(stray),
                 "next_turn": next_turn,
             }
-            ok = playing_at_barge and not stray
+            ok = playing_at_barge and not stray and barge_ms <= BARGE_IN_BOUND_MS
             res.add("(c) barge-in", ok,
-                    f"stop_audio {barge_ms:.0f} ms after the second utterance's onset; "
+                    f"stop_audio {barge_ms:.0f} ms after the second utterance's onset "
+                    f"(bound <= {BARGE_IN_BOUND_MS} ms); "
                     f"client was playing: {playing_at_barge}; reply audio received before the "
                     f"barge-in: {queued_audio_s:.1f} s; stray audio frames after stop_audio: "
                     f"{len(stray)}; next turn transcript={next_turn['transcript']}")

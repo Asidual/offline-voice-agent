@@ -288,3 +288,50 @@ async def test_no_audio_from_cancelled_turn_after_stop_audio(tmp_path):
     i, j = sink.log.index("stop_audio"), sink.log.index("transcript:stop")
     assert "audio" not in sink.log[i:j]  # the cancelled turn's speaker sent nothing more
     assert sink.log[-1] == "metrics" and "audio" in sink.log[j:]  # the next turn still speaks
+
+
+# --- R19: barge-in counts speech from its onset, not from the VAD's speech_start -----------
+
+
+async def test_barge_in_counts_speech_from_onset_before_speech_start(tmp_path):
+    # Speech (is_speech) from frame 60; the VAD's speech_start only at frame 80 (as after a short
+    # first word). 300 ms of speech is reached at frame 74: before speech_start.
+    s, deps, sink, _, _ = make_session(
+        tmp_path, [SET22, J(say="Okay.")], ["set the temperature to 22", "never mind"],
+        script([0, 80], [50, 130]), speech_frames=range(60, 100), first_token_delay_s=0.3,
+    )
+    await s.push_audio(frames(60), 16000)
+    await asyncio.sleep(0.05)  # the first turn is waiting for the LLM
+    await s.push_audio(frames(15), 16000)  # frames 60-74: 300 ms of speech, no speech_start yet
+    assert {"type": "stop_audio"} in sink.events
+    await s.push_audio(frames(65), 16000); await s.wait_idle()
+    first, second = read_jsonl(tmp_path / "t.jsonl")
+    assert first["values"]["barged_in"] is True and deps.vehicle.temperature_c == 20
+    # The speech still continues as the next user turn, and its trace carries the barge-in time.
+    assert deps.llm.calls[1][-1] == {"role": "user", "content": "never mind"}
+    assert second["events"]["barge_in"] < second["events"]["user_speech_start"]
+    assert "first_audio_out" in second["events"] and sink.events.count({"type": "stop_audio"}) == 1
+
+
+async def test_barge_in_speech_count_resets_after_a_gap(tmp_path):
+    # Two 200 ms runs of speech separated by 300 ms of non-speech: neither reaches 300 ms.
+    s, deps, sink, _, _ = make_session(
+        tmp_path, [SET22], ["set the temperature to 22"], script([0], [50]),
+        speech_frames=set(range(60, 70)) | set(range(85, 95)), first_token_delay_s=0.5,
+    )
+    await s.push_audio(frames(60), 16000)
+    await asyncio.sleep(0.05)
+    await s.push_audio(frames(40), 16000); await s.wait_idle()
+    assert {"type": "stop_audio"} not in sink.events and deps.vehicle.temperature_c == 22
+
+
+async def test_barge_in_speech_count_bridges_short_gaps(tmp_path):
+    # 200 ms of speech, a 100 ms dip (e.g. between words), 120 ms more: 320 ms -> barge-in.
+    s, _, sink, _, _ = make_session(
+        tmp_path, [SET22], ["set the temperature to 22"], script([0], [50]),
+        speech_frames=set(range(60, 70)) | set(range(75, 81)), first_token_delay_s=0.5,
+    )
+    await s.push_audio(frames(60), 16000)
+    await asyncio.sleep(0.05)
+    await s.push_audio(frames(30), 16000); await s.wait_idle()
+    assert {"type": "stop_audio"} in sink.events
