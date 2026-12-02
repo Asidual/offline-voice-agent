@@ -35,7 +35,8 @@ _Last updated: 2026-12-02_
   - Task 1 done: a playback-only barge-in marks the stored turn as interrupted (`Memory.mark_last_interrupted()`).
   - Task 2 done: scenario schema with per-turn expectations (`call`, `refuse`, `state`, `mentions_any`, `recall_from`, `rubric`, `interrupt`; scenario `split`, `lang`, `tags`, `initial_state`), `validate_scenarios`, `filter_scenarios`, `vehicle.validate_arguments`; CLI `ova validate-scenarios`.
   - Task 3 done: traces carry `tool_args`, `refusal` (out_of_scope / unsafe), `spoken_text`, `remember`; the runner applies `initial_state`, adds `vehicle_state`, `split`, `scenario_tags`, and cuts `interrupt: true` turns at their first audio with `Session.interrupt()` (`interrupted_by_runner` / `interrupt_missed`); `ova bench --split dev|test --tag TAG`.
-  - Next: Task 4 (deterministic scorer `ova score`).
+  - Task 4 done: `ova.bench.score` / `ova score` — deterministic per-turn criteria (call, resulting state, refusal kind, mentions), refusal precision/recall, per-tag table, judge-pending count; refuses test-split traces without `--allow-test`.
+  - Next: Task 5 (persona and fences drafts; the author picks the persona name).
 
 ## Next
 
@@ -61,6 +62,7 @@ _Last updated: 2026-12-02_
 - `uv run ova synth-user-turns --scenarios scenarios/smoke.yaml --out data/user_turns/smoke` — simulated-user speech for audio-mode runs.
 - `uv run ova bench --config configs/bench/strix-igpu.yaml --scenarios scenarios/smoke.yaml --mode text|audio --repeats 3 --out results/raw/<run>` — one benchmark run (also `configs/bench/strix-cpu.yaml`); writes `<run>/<config_id>-<mode>-<time>/traces.jsonl` + `run.json`. `--split dev|test` and `--tag TAG` (repeatable) select scenarios.
 - `uv run ova report "results/raw/<run>/*/traces.jsonl" --out <report.md>` — markdown latency tables.
+- `uv run ova score "<run>/*/traces.jsonl" --scenarios <file> [--out <md>]` — deterministic scores against the scenarios' expectations (dev split; test only with `--allow-test`, for reporting).
 - `uv run ova validate-scenarios <file>...` — check scenario files (functions, argument ranges, state fields, tags, memory distances); exit 1 on problems.
 - `uv run python scripts/split_first_line.py "results/2026-12-m1-strix-halo/traces/*/traces.jsonl"` — stage latencies split into turns whose first spoken line is model text vs a scripted line (the split table in the M1 report header).
 - `uv run ruff check .` — lint.

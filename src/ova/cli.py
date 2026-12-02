@@ -135,6 +135,37 @@ def report_cmd(patterns: list[str], out: Path | None) -> int:
     return 0
 
 
+def score_cmd(patterns: list[str], scenarios: Path, out: Path | None, allow_test: bool) -> int:
+    import json
+
+    from ova.bench.scenarios import load_scenarios
+    from ova.bench.score import build_score_report, score_traces
+
+    files = _expand(patterns)
+    missing = [f for f in files if not f.is_file()]
+    if not files or missing:
+        log.error("no trace files: %s", ", ".join(map(str, missing or patterns)))
+        return 2
+    traces = [
+        json.loads(line)
+        for f in files
+        for line in f.read_text(encoding="utf-8").splitlines() if line.strip()
+    ]  # fmt: skip
+    measured = [t for t in traces if not t.get("values", {}).get("warmup")]
+    if not allow_test and any(t.get("values", {}).get("split") == "test" for t in measured):
+        print("these traces include the TEST split: scores on it are for reporting only, never "
+              "for choices; pass --allow-test to score them anyway", file=sys.stderr)
+        return 2
+    md = build_score_report(score_traces(traces, load_scenarios(scenarios)))
+    if out is None:
+        sys.stdout.write(md)
+    else:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(md, encoding="utf-8")
+        log.info("score written to %s (%d trace files)", out, len(files))
+    return 0
+
+
 def validate_scenarios_cmd(files: list[Path]) -> int:
     from ova.bench.scenarios import load_scenarios, validate_scenarios
 
@@ -184,6 +215,13 @@ def main(argv: list[str] | None = None) -> int:
     p_report.add_argument("traces", nargs="+", help="traces.jsonl files or glob patterns")
     p_report.add_argument("--out", type=Path, default=None, help="write here instead of stdout")
 
+    p_score = sub.add_parser("score", help="score traces against the scenarios' expectations")
+    p_score.add_argument("traces", nargs="+", help="traces.jsonl files or glob patterns")
+    p_score.add_argument("--scenarios", type=Path, required=True)
+    p_score.add_argument("--out", type=Path, default=None, help="write here instead of stdout")
+    p_score.add_argument("--allow-test", action="store_true",
+                         help="also score test-split traces (reporting only)")
+
     p_val = sub.add_parser("validate-scenarios", help="check scenario files (functions, ranges, tags)")
     p_val.add_argument("files", nargs="+", type=Path)
 
@@ -198,6 +236,8 @@ def main(argv: list[str] | None = None) -> int:
         return bench_cmd(args)
     if args.command == "report":
         return report_cmd(args.traces, args.out)
+    if args.command == "score":
+        return score_cmd(args.traces, args.scenarios, args.out, args.allow_test)
     if args.command == "validate-scenarios":
         return validate_scenarios_cmd(args.files)
     return 2

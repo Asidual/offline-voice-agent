@@ -1,0 +1,163 @@
+"""Deterministic scoring of benchmark traces against the scenarios' per-turn expectations.
+
+Criteria (each only on turns whose `Expect` checks it):
+- ``call``: `none` = no tool call; otherwise same function and every expected argument equal
+  (numbers and enums exactly, strings after `normalise`; a list = any of these values).
+- ``state``: every expected key equals the simulator state after the turn (same rules).
+- ``refusal``: the refusal kind (`out_of_scope` / `unsafe`) equals the expected one; `none` = no
+  refusal.
+- ``mentions``: the spoken text contains at least one expected phrase (both normalised).
+
+A turn with no answered trace, a ``no_turn`` trace or an ``error`` fails every criterion it
+checks. Free-text rubrics are left to the judge (M5) and only counted here.
+"""
+
+from __future__ import annotations
+
+import re
+from collections import defaultdict
+from dataclasses import dataclass, field
+from typing import Any
+
+from ova.bench.scenarios import Expect, ExpectedCall, Scenario
+
+CRITERIA = ("call", "state", "refusal", "mentions")
+_UNANSWERED = ("aborted_segment", "ignored_during_agent")
+
+
+def normalise(text: str) -> str:
+    """Casefold, drop punctuation, collapse whitespace, drop a leading 'the '."""
+    t = re.sub(r"[^\w\s]", "", text.casefold())
+    t = " ".join(t.split())
+    return t.removeprefix("the ")
+
+
+def _value_ok(expected: Any, actual: Any) -> bool:
+    if isinstance(expected, list):
+        return any(_value_ok(e, actual) for e in expected)
+    if isinstance(expected, str) and isinstance(actual, str):
+        return normalise(expected) == normalise(actual)
+    return type(expected) is type(actual) and expected == actual
+
+
+@dataclass(frozen=True)
+class TurnScore:
+    scenario: str
+    repeat: int | None
+    turn_index: int
+    split: str | None
+    tags: tuple[str, ...]
+    results: dict[str, bool]
+    judge_pending: bool
+    # (a refusal was expected, a refusal was given), on turns that check `refusal`
+    refusal: tuple[bool, bool] | None = field(default=None)
+
+
+def _check(e: Expect, v: dict[str, Any] | None) -> tuple[dict[str, bool], tuple[bool, bool] | None]:
+    checked = [
+        c for c, on in zip(
+            CRITERIA,
+            (e.call is not None, bool(e.state), e.refuse is not None, bool(e.mentions_any)),
+            strict=True,
+        ) if on
+    ]  # fmt: skip
+    pair = None
+    if e.refuse is not None:
+        given = v.get("refusal") if v is not None else None
+        pair = (e.refuse != "none", given is not None)
+    if v is None or v.get("no_turn") or v.get("error"):
+        return dict.fromkeys(checked, False), pair
+    out: dict[str, bool] = {}
+    if isinstance(e.call, ExpectedCall):
+        args = v.get("tool_args") or {}
+        out["call"] = v.get("tool_name") == e.call.name and all(
+            k in args and _value_ok(want, args[k]) for k, want in e.call.args.items()
+        )
+    elif e.call == "none":
+        out["call"] = "tool_name" not in v
+    if e.state:
+        state = v.get("vehicle_state") or {}
+        out["state"] = all(k in state and _value_ok(want, state[k]) for k, want in e.state.items())
+    if e.refuse is not None:
+        given = v.get("refusal")
+        out["refusal"] = given is None if e.refuse == "none" else given == e.refuse
+    if e.mentions_any:
+        spoken = normalise(v.get("spoken_text") or "")
+        out["mentions"] = any(normalise(m) in spoken for m in e.mentions_any)
+    return out, pair
+
+
+def score_traces(traces: list[dict], scenarios: list[Scenario]) -> list[TurnScore]:
+    """One `TurnScore` per (scenario, repeat, turn) of every measured scenario run in `traces`."""
+    by_id = {s.id: s for s in scenarios}
+    found: dict[tuple[str, Any, int], list[dict]] = defaultdict(list)
+    runs: dict[str, set] = defaultdict(set)
+    for t in traces:
+        v = t.get("values", {})
+        if v.get("warmup"):
+            continue
+        sid = v.get("scenario")
+        if sid not in by_id:
+            raise ValueError(f"trace {t.get('turn_id')!r}: scenario {sid!r} is not in the scenario file")
+        runs[sid].add(v.get("repeat"))
+        found[(sid, v.get("repeat"), v.get("turn_index"))].append(v)
+    scores: list[TurnScore] = []
+    for s in scenarios:
+        for repeat in sorted(runs.get(s.id, ()), key=lambda r: (r is None, r)):
+            for i, turn in enumerate(s.turns):
+                candidates = found.get((s.id, repeat, i), [])
+                answered = [v for v in candidates if not any(v.get(f) for f in _UNANSWERED)]
+                v = answered[0] if answered else None
+                results, pair = _check(turn.expect, v)
+                scores.append(TurnScore(
+                    s.id, repeat, i, s.split, tuple(s.tags), results,
+                    judge_pending=turn.expect.rubric is not None, refusal=pair,
+                ))  # fmt: skip
+    return scores
+
+
+def _ratio(num: int, den: int) -> str:
+    return f"{num / den:.2f}" if den else "–"
+
+
+def _split_section(split: str, scores: list[TurnScore]) -> list[str]:
+    lines = [f"## Split: {split}", "", "| criterion | pass | n | rate |", "|---|---|---|---|"]
+    for c in CRITERIA:
+        vals = [x.results[c] for x in scores if c in x.results]
+        if vals:
+            lines.append(f"| {c} | {sum(vals)} | {len(vals)} | {_ratio(sum(vals), len(vals))} |")
+    pairs = [x.refusal for x in scores if x.refusal is not None]
+    if pairs:
+        tp = sum(1 for exp, got in pairs if exp and got)
+        given = sum(1 for _, got in pairs if got)
+        expected = sum(1 for exp, _ in pairs if exp)
+        lines += ["", (f"Refusals (positive = any refusal, {len(pairs)} turns): "
+                       f"precision {_ratio(tp, given)} · recall {_ratio(tp, expected)}")]
+    lines += ["", f"judge-pending turns (rubric, scored in M5): {sum(x.judge_pending for x in scores)}"]
+    tags = sorted({t for x in scores for t in x.tags})
+    if tags:
+        lines += ["", "| tag | call | state |", "|---|---|---|"]
+        for tag in tags:
+            cells = []
+            for c in ("call", "state"):
+                vals = [x.results[c] for x in scores if tag in x.tags and c in x.results]
+                cells.append(f"{sum(vals)}/{len(vals)}" if vals else "–")
+            lines.append(f"| {tag} | {cells[0]} | {cells[1]} |")
+    return lines + [""]
+
+
+def build_score_report(scores: list[TurnScore]) -> str:
+    runs = {(x.scenario, x.repeat) for x in scores}
+    lines = [
+        "# Scenario score (deterministic criteria)",
+        "",
+        (f"- {len(scores)} scored turns over {len(runs)} scenario runs; warm-up excluded; each "
+         "repeat scored on its own."),
+        "- A turn without an answered trace, or ending in an error, fails every criterion it checks.",
+        "- Strings compared after normalisation (casefold, no punctuation, no leading 'the').",
+        "",
+    ]
+    splits = sorted({x.split or "none" for x in scores})
+    for split in splits:
+        lines += _split_section(split, [x for x in scores if (x.split or "none") == split])
+    return "\n".join(lines)
