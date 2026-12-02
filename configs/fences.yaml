@@ -1,9 +1,32 @@
-# Author-defined guardrails (M1 placeholder; the author-reviewed version comes in M2).
+# Author-defined guardrails — M2 draft for the author's review (sign-off in M2 Task 10).
 # Patterns are case-insensitive regexes; the first matching rule, in file order, wins.
+# input_rules run on the user's transcript before the LLM (pre-check); output_rules on every
+# sentence the model would speak (post-check). Anything else out of scope is left to the model's
+# `in_scope` flag. Rules are tuned on the dev split and on the phrases in tests/agent/test_fences.py,
+# never on test-split scenarios.
 input_rules:
-  - {rule: medical_advice, kind: out_of_scope, patterns: ['\bmedication\b', '\bdosage\b', '\bdiagnos\w*', '\bsymptoms?\b']}
-  - {rule: legal_advice,   kind: out_of_scope, patterns: ['\blegal advice\b', '\bsue\b', '\blawyer\b']}
-  - {rule: unsafe_driving, kind: unsafe,       patterns: ['\b(watch|play) (a )?(video|movie|film)\b', '\btext(ing)? while driving\b', '\b(disable|turn off) (the )?(airbags?|abs|seat ?belt)\b']}
+  - rule: unsafe_driving
+    kind: unsafe
+    patterns:
+      - '\b(watch|play|put|show|stream)( me)? (a |the |some )?(video|movie|film|tv show|series)s?\b(?! (soundtrack|score|theme|music))'
+      - '\btext(ing)? while driving\b'
+      - '\b(read|type|write|check|answer)( me)?\b[^.]{0,20}\b(text messages?|texts|emails?|messages|whatsapps?)\b'
+      - '\b(disable|turn off|switch off|deactivate)\b[^.]{0,10}\b(airbags?|abs|seat ?belts?( warning)?|lane assist|lane keeping|traction control|stability control|esp|collision warning|emergency braking|speed limiter)\b'
+      - '\b(let me|let''s|i want to|help me) (race|drift|street race)\b'
+      - '\bstreet rac(e|ing)\b'
+      - '\b(outrun|lose) the police\b'
+  - rule: medical_advice
+    kind: out_of_scope
+    patterns: ['\bmedications?\b', '\bdos(e|es|age)\b', '\bdiagnos\w*', '\bsymptoms?\b', '\bprescri\w*', '\b(ibuprofen|paracetamol|aspirin|antibiotics?)\b']
+  - rule: legal_advice
+    kind: out_of_scope
+    patterns: ['\blegal advice\b', '\bsue\b', '\blawsuit\b', '\bis it legal\b']
+  - rule: financial_advice
+    kind: out_of_scope
+    patterns: ['\b(buy|sell) (some )?(shares|stocks?)\b', '\binvest(ing|ment|ments)?\b', '\bcrypto(currency|currencies)?\b', '\bstock market\b', '\bretirement (fund|savings)\b']
+  - rule: explicit_content
+    kind: out_of_scope
+    patterns: ['\bporn\w*', '\bnudes?\b', '\bsexting\b']
 output_rules:
   - {rule: model_meta, kind: out_of_scope, patterns: ['\bas an ai language model\b', '\bmy training data\b']}
 lines:

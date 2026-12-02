@@ -26,10 +26,11 @@ def test_default_config_values_and_relative_paths_resolve_to_config_dir():
     assert cfg.memory.enabled and cfg.vad.min_speech_ms == 250 and cfg.vad.threshold == 0.5
 
 
-def test_load_persona_placeholder():
+def test_persona_is_drafted():
     cfg = load_config(Path("configs/default.yaml"))
     p = load_persona(cfg.persona_path)
-    assert p.name == "Assistant" and p.description
+    assert p.name != "Assistant" and p.description
+    assert len(p.description.split()) <= 60
 
 
 def test_missing_required_key_is_rejected(tmp_path):

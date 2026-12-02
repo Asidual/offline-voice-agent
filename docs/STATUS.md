@@ -36,7 +36,8 @@ _Last updated: 2026-12-02_
   - Task 2 done: scenario schema with per-turn expectations (`call`, `refuse`, `state`, `mentions_any`, `recall_from`, `rubric`, `interrupt`; scenario `split`, `lang`, `tags`, `initial_state`), `validate_scenarios`, `filter_scenarios`, `vehicle.validate_arguments`; CLI `ova validate-scenarios`.
   - Task 3 done: traces carry `tool_args`, `refusal` (out_of_scope / unsafe), `spoken_text`, `remember`; the runner applies `initial_state`, adds `vehicle_state`, `split`, `scenario_tags`, and cuts `interrupt: true` turns at their first audio with `Session.interrupt()` (`interrupted_by_runner` / `interrupt_missed`); `ova bench --split dev|test --tag TAG`.
   - Task 4 done: `ova.bench.score` / `ova score` — deterministic per-turn criteria (call, resulting state, refusal kind, mentions), refusal precision/recall, per-tag table, judge-pending count; refuses test-split traces without `--allow-test`.
-  - Next: Task 5 (persona and fences drafts; the author picks the persona name).
+  - Task 5 done (drafts for the author's review): persona `Marlo` (provisional; candidates Marlo / Tamsin / Wren, none found in use for a voice or in-car assistant), description of 50 words; fences extended with financial and explicit-content rules, more unsafe-driving patterns (video, messages, disabling safety systems, racing), legal rule no longer fires on "lawyer".
+  - Next: Task 6 (English scenario suite).
 
 ## Next
 

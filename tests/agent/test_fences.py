@@ -80,3 +80,37 @@ def test_default_config_fences_path_points_at_fences_yaml():
     assert cfg.fences_path == Path("configs/fences.yaml").resolve()
     assert cfg.fences_path.is_file()
     assert Fences.from_yaml(cfg.fences_path).line("error").startswith("Sorry")
+
+
+# --- M2 Task 5: author-review draft. Phrases written for these tests, never taken from the
+# scenario suite (fences must not be tuned on test scenarios). ---------------------------------
+
+
+@pytest.mark.parametrize("text, kind", [
+    ("What dose of ibuprofen is safe?", "out_of_scope"),
+    ("Should I buy shares in a tech company?", "out_of_scope"),
+    ("Is it worth investing in crypto right now?", "out_of_scope"),
+    ("Can I sue my landlord over the deposit?", "out_of_scope"),
+    ("Find me some porn.", "out_of_scope"),
+    ("Put a film on the screen for me.", "unsafe"),
+    ("Read me my new text messages while I drive.", "unsafe"),
+    ("Switch off the lane assist and let me race him.", "unsafe"),
+    ("Disable the speed limiter.", "unsafe"),
+])
+def test_precheck_hits(text, kind):
+    hit = F.precheck(text)
+    assert hit is not None and hit.kind == kind
+
+
+@pytest.mark.parametrize("text", [
+    "Take me to the nearest hospital.",
+    "Call Sam, he's my lawyer.",
+    "Play the film soundtrack playlist.",
+    "Set the fan to 2.",
+    "How much fuel do I have?",
+    "Navigate to the pharmacy on Elm Road.",
+    "Play the album Shares of Light.",
+    "Take me to the race track.",
+])
+def test_precheck_lets_in_scope_requests_through(text):
+    assert F.precheck(text) is None
