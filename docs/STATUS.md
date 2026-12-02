@@ -27,6 +27,7 @@ _Last updated: 2026-12-02_
   - The localhost HTTP clients (LLM client, llama-server health check, `scripts/e2e_ws_check.py`) ignore system proxies (`trust_env=False`; WebSocket client `proxy=None`).
   - `ova bench` always stops llama-server and writes `run.json` even if stopping the resource sampler or closing the engines fails, and closes a scenario's memory even if its session fails to close.
   - A failing trace write is logged and no longer ends a session.
+  - `PiperTTS.synthesize` and `MoonshineASR.transcribe` run one call at a time (shared engines: a revoked synthesis can still be running when the next turn starts, and the per-session `SerialDecoder` lock does not cover other sessions).
 
 ## In progress
 

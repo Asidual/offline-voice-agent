@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+
 import numpy as np
 import sherpa_onnx
 
@@ -10,6 +12,10 @@ from ova.config import TTSCfg
 
 
 class PiperTTS:
+    """One engine is shared by every turn and session; `synthesize` runs one call at a time
+    (a turn revoked by a barge-in may still be synthesising in its worker thread when the next
+    turn starts)."""
+
     def __init__(self, cfg: TTSCfg) -> None:
         d = cfg.model_dir
         models = sorted(d.glob("*.onnx"))
@@ -30,6 +36,7 @@ class PiperTTS:
         self._tts = sherpa_onnx.OfflineTts(config)
         self._speaker_id = cfg.speaker_id
         self._speed = cfg.speed
+        self._lock = threading.Lock()
 
     @property
     def sample_rate(self) -> int:
@@ -42,5 +49,6 @@ class PiperTTS:
         if not text.strip():
             return np.zeros(0, np.float32)
         sid = self._speaker_id if speaker_id is None else speaker_id
-        audio = self._tts.generate(text, sid=sid, speed=self._speed)
+        with self._lock:
+            audio = self._tts.generate(text, sid=sid, speed=self._speed)
         return np.asarray(audio.samples, np.float32)

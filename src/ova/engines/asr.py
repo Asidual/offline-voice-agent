@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+
 import numpy as np
 import sherpa_onnx
 
@@ -12,6 +14,10 @@ MIN_SAMPLES = SAMPLE_RATE // 10  # the Moonshine front end errors out on clips s
 
 
 class MoonshineASR:
+    """`ova.runtime.Runtime` shares one engine across sessions, while each session's
+    `SerialDecoder` lock only serialises that session's decodes: `transcribe` runs one call at a
+    time."""
+
     def __init__(self, cfg: ASRCfg) -> None:
         d = cfg.model_dir
         self._recognizer = sherpa_onnx.OfflineRecognizer.from_moonshine(
@@ -23,6 +29,7 @@ class MoonshineASR:
             num_threads=ONNX_THREADS,
             debug=False,
         )
+        self._lock = threading.Lock()
 
     def transcribe(self, samples: np.ndarray) -> str:
         """Decode 16 kHz mono float32 audio; returns the stripped transcript.
@@ -31,7 +38,8 @@ class MoonshineASR:
         """
         if len(samples) < MIN_SAMPLES:
             return ""
-        stream = self._recognizer.create_stream()
-        stream.accept_waveform(SAMPLE_RATE, np.asarray(samples, np.float32))
-        self._recognizer.decode_stream(stream)
+        with self._lock:
+            stream = self._recognizer.create_stream()
+            stream.accept_waveform(SAMPLE_RATE, np.asarray(samples, np.float32))
+            self._recognizer.decode_stream(stream)
         return stream.result.text.strip()
