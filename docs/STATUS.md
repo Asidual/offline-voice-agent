@@ -40,7 +40,9 @@ _Last updated: 2026-12-02_
   - Task 6 done (draft for the author's review): `scenarios/suite-en.yaml`, 63 scenarios (20 dev / 43 test) across tool, multi_step, ambiguous, tool_error, fence_oos, fence_unsafe, near_miss, memory at 3/10/20 turns and barge_in; 15 test scenarios tagged `latency` (audio-in subset), 5 of them `e2e_recorded`.
   - Task 7 done (drafts for the author's review): `ova.bench.testsets` (read-aloud scripts, validator, `ova script-from-scenarios`); `testsets/asr/script-en.yaml` (150 utterances), `testsets/asr/script-it.yaml` (40), `testsets/tts/heldout-en.yaml` (50: 30 general + 20 in-domain), `testsets/asr/script-e2e.yaml` (the 5 `e2e_recorded` turns), `scenarios/suite-it.yaml` (10 scenarios, test split).
   - Task 8 done: `ova record` (`ova.bench.record`): console recorder (Enter start/stop; keep/redo/skip/quit; resumes; atomic writes; flags clipped/too quiet/too short takes), `flat` layout (48 kHz PCM_24) and `user_turns` layout (16 kHz + `speech_end_s`, readable by `ova bench --mode audio`), manifest with sha256; new dependency `sounddevice` 0.5.6.
-  - Next: Task 9 (noise mixing and the freeze check; the noise recording needs the author's yes before download).
+  - Task 9 done (code): `ova.bench.noise` / `ova make-noisy` (speech-active SNR, random looped noise segment, shared down-scaling instead of clipping, per-file generator from seed + SNR + id), `testsets/asr/noise.yaml` (20/10/5 dB, seed 42); `ova.bench.freeze` / `ova freeze --write|--check [--data]` (sha256 per file, CRLF-normalised for text) and `tests/test_freeze.py` (active once `testsets/FREEZE.json` exists).
+  - Waiting for the author: yes/no on downloading the noise recording (DEMAND TCAR, `TCAR_16k.zip`, 130 MB, Zenodo record 1227121; licence CC BY 4.0 in the record's metadata, CC BY-SA 3.0 in its description text).
+  - Next: Task 10 (author review, recordings, sign-off, freeze) — needs the author.
 
 ## Next
 
@@ -69,6 +71,8 @@ _Last updated: 2026-12-02_
 - `uv run ova score "<run>/*/traces.jsonl" --scenarios <file> [--out <md>]` — deterministic scores against the scenarios' expectations (dev split; test only with `--allow-test`, for reporting).
 - `uv run ova script-from-scenarios --scenarios <file> --tag <tag> --out <yaml>` — read-aloud script of the user turns of the tagged scenarios (ids `<scenario>-t<turn>`).
 - `uv run ova record --script <yaml> --out <dir> [--layout flat|user_turns] [--manifest <json>] [--notes <text>]` / `--list-devices` — record a read-aloud script with the microphone (see `docs/SETUP.md`).
+- `uv run ova make-noisy [--config testsets/asr/noise.yaml] --in <recordings> --out <dir>` — noisy versions at the configured SNRs (needs the noise asset).
+- `uv run ova freeze --check [--data]` — are the frozen test sets unchanged; `--write <files> --date <day>` only after the author's sign-off.
 - `uv run ova validate-scenarios <file>...` — check scenario files (functions, argument ranges, state fields, tags, memory distances); exit 1 on problems.
 - `uv run python scripts/split_first_line.py "results/2026-12-m1-strix-halo/traces/*/traces.jsonl"` — stage latencies split into turns whose first spoken line is model text vs a scripted line (the split table in the M1 report header).
 - `uv run ruff check .` — lint.

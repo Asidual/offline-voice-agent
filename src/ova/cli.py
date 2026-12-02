@@ -213,6 +213,38 @@ def record_cmd(args: argparse.Namespace) -> int:
     return 0
 
 
+def make_noisy_cmd(config: Path, recordings: Path, out: Path) -> int:
+    from ova.bench.noise import load_noise_config, make_noisy
+
+    cfg = load_noise_config(config)
+    if not cfg.noise_file.is_file():
+        log.error("noise file %s not found; fetch the %r asset first", cfg.noise_file, cfg.noise_asset)
+        return 2
+    make_noisy(recordings, cfg.noise_file, cfg.snr_db, cfg.seed, out)
+    log.info("noisy versions at %s dB SNR written under %s", cfg.snr_db, out)
+    return 0
+
+
+def freeze_cmd(args: argparse.Namespace) -> int:
+    from ova.bench.freeze import check_freeze, write_freeze
+
+    root = Path.cwd()
+    if args.write:
+        if not args.date:
+            log.error("--write needs --date YYYY-MM-DD (the day of the author's sign-off)")
+            return 2
+        paths = [p.as_posix() for p in _expand(args.write)]
+        out = write_freeze(root, paths, args.date)
+        print(f"{out}: {len(paths)} files frozen")
+        return 0
+    problems = check_freeze(root, include_data=args.data)
+    for p in problems:
+        print(p)
+    if not problems:
+        print("frozen files unchanged")
+    return 1 if problems else 0
+
+
 def validate_scenarios_cmd(files: list[Path]) -> int:
     from ova.bench.scenarios import load_scenarios, validate_scenarios
 
@@ -286,6 +318,17 @@ def main(argv: list[str] | None = None) -> int:
     p_rec.add_argument("--notes", default="", help="room, microphone, distance - kept in the manifest")
     p_rec.add_argument("--list-devices", action="store_true")
 
+    p_noisy = sub.add_parser("make-noisy", help="mix cabin noise into recordings at fixed SNRs")
+    p_noisy.add_argument("--config", type=Path, default=Path("testsets/asr/noise.yaml"))
+    p_noisy.add_argument("--in", dest="recordings", type=Path, required=True)
+    p_noisy.add_argument("--out", type=Path, required=True)
+
+    p_freeze = sub.add_parser("freeze", help="write or check testsets/FREEZE.json")
+    p_freeze.add_argument("--write", nargs="+", default=None, help="files or globs to freeze")
+    p_freeze.add_argument("--date", default=None, help="sign-off date for --write")
+    p_freeze.add_argument("--check", action="store_true", help="check the frozen files (default)")
+    p_freeze.add_argument("--data", action="store_true", help="also check the files under data/")
+
     p_val = sub.add_parser("validate-scenarios", help="check scenario files (functions, ranges, tags)")
     p_val.add_argument("files", nargs="+", type=Path)
 
@@ -306,6 +349,10 @@ def main(argv: list[str] | None = None) -> int:
         return script_from_scenarios_cmd(args.scenarios, args.tag, args.out)
     if args.command == "record":
         return record_cmd(args)
+    if args.command == "make-noisy":
+        return make_noisy_cmd(args.config, args.recordings, args.out)
+    if args.command == "freeze":
+        return freeze_cmd(args)
     if args.command == "validate-scenarios":
         return validate_scenarios_cmd(args.files)
     return 2
