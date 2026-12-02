@@ -426,3 +426,38 @@ scenarios:
 async def test_filter_matching_nothing_is_an_error(tmp_path):
     with pytest.raises(ValueError, match="no scenario"):
         await run_bench_with_fakes(tmp_path, split="test")  # smoke.yaml has no split
+
+
+# --- final review fixes: deterministic simulated interruptions --------------------------------
+
+BARGE_SHORT = """
+scenarios:
+  - id: en-barge-03
+    tags: [barge_in]
+    turns:
+      - user: "Navigate to the marina."
+        interrupt: true
+      - user: "Take me home instead."
+"""
+
+
+async def test_short_reply_is_always_cut_while_its_audio_plays(tmp_path):
+    scen = write_scenarios(tmp_path, BARGE_SHORT)
+    for _ in range(3):  # no race: the same path every time
+        made: list = []
+        out = factory_with([J(call=("navigate_to", {"destination": "the marina"}), say="Navigating."),
+                            J(call=("navigate_to", {"destination": "Home"}), say="Going home.")], made)
+        t0, _ = measured(await run_bench_with_fakes(tmp_path / str(len(list(tmp_path.iterdir()))),
+                                                     scenarios=scen, deps_factory=out))
+        assert t0["values"]["interrupt_path"] == "turn" and t0["values"]["barged_in"] is True
+        assert t0["values"]["tool_name"] == "navigate_to"
+        assert any(m["role"] == "assistant" and "interrupted" in m["content"] for m in made[-1].calls[-1])
+
+
+async def test_interrupt_waits_for_the_answer_not_the_latency_filler(tmp_path):
+    scen = write_scenarios(tmp_path, BARGE_SHORT)
+    out = factory_with([J(call=("navigate_to", {"destination": "the marina"}), say="Navigating."),
+                        J(say="Okay.")], first_token_delay_s=0.2, first_token_budget_ms=50)
+    t0, _ = measured(await run_bench_with_fakes(tmp_path, scenarios=scen, deps_factory=out))
+    assert t0["values"]["latency_filler"] is True and t0["values"]["interrupted_by_runner"] is True
+    assert t0["values"]["tool_name"] == "navigate_to"  # the call ran before the cut

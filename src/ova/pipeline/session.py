@@ -158,20 +158,22 @@ class Session:
             if not task.cancelled() or (current is not None and current.cancelling()):
                 raise  # we were cancelled ourselves, not the turn by a barge-in
 
-    async def interrupt(self) -> None:
+    async def interrupt(self) -> str:
         """Simulated barge-in (benchmark): the same path as a voice barge-in, without speech. A
         running turn is cancelled and stored as interrupted; a finished turn's audio is taken as
-        still playing on the client, so the stored turn is marked interrupted."""
-        if self._closed:
-            return
+        still playing on the client, so the stored turn is marked interrupted. Returns which:
+        "turn", "playback", or "idle" (nothing to interrupt)."""
         task, trace = self._turn_task, self._turn_trace
-        if task is None:
-            return  # nothing has been said yet
+        if self._closed or task is None:
+            return "idle"  # closed, or nothing has been said yet
+        path = "playback"
         if not task.done() and trace is not None:
             trace.set("simulated_barge_in", True)
+            path = "turn"
         self._speech_onset_ns = time.perf_counter_ns()
         await self._barge_in()
         self._barge = None  # no speech run belongs to this barge-in
+        return path
 
     async def close(self) -> None:
         """Stop for good (e.g. the client disconnected): cancel and await a running turn and any

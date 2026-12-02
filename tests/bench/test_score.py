@@ -163,3 +163,42 @@ def test_cli_scores_dev_with_glob(tmp_path, capsys):
     f = write_scen(tmp_path, "dev")
     assert main(["score", str(tmp_path / "*" / "traces.jsonl"), "--scenarios", str(f)]) == 0
     assert "| call | 1 | 1 | 1.00 |" in capsys.readouterr().out
+
+
+# --- final review fixes ---------------------------------------------------------------------
+
+
+def test_mentions_match_whole_tokens_only():
+    s = scen(Expect(mentions_any=["7"]))
+    assert only(score_traces([trace(spoken_text="It is 17 degrees.")], [s])) == {"mentions": False}
+    assert only(score_traces([trace(spoken_text="It is 7 degrees.")], [s])) == {"mentions": True}
+    s = scen(Expect(mentions_any=["Sam"]))
+    assert only(score_traces([trace(spoken_text="Same as before.")], [s])) == {"mentions": False}
+    s = scen(Expect(mentions_any=["62 percent"]))
+    assert only(score_traces([trace(spoken_text="You have 62 percent.")], [s])) == {"mentions": True}
+
+
+def test_report_counts_wrong_kind_refusals():
+    s = scen(Expect(refuse="unsafe"), Expect(refuse="unsafe"), Expect(refuse="out_of_scope"))
+    traces = [trace(turn_index=0, refusal="out_of_scope"), trace(turn_index=1, refusal="unsafe"),
+              trace(turn_index=2)]
+    md = build_score_report(score_traces(traces, [s]))
+    assert "refused with the wrong kind: 1" in md
+
+
+def test_expected_runs_without_traces_fail():
+    s = scen(Expect(call="none"), sid="a")
+    t = scen(Expect(call="none"), sid="b")
+    scores = score_traces([trace("a", repeat=0)], [s, t], expected_runs={("a", 0), ("a", 1), ("b", 0), ("b", 1)})
+    got = sorted((x.scenario, x.repeat, x.results["call"]) for x in scores)
+    assert got == [("a", 0, True), ("a", 1, False), ("b", 0, False), ("b", 1, False)]
+
+
+def test_cli_scores_runs_missing_from_an_aborted_run(tmp_path, capsys):
+    p = write_traces(tmp_path, [trace()])
+    run = {"scenario_ids": ["a"], "repeats": 2, "completed": False, "filter": {"split": "dev", "tags": []}}
+    (p.parent / "run.json").write_text(json.dumps(run), encoding="utf-8")
+    f = write_scen(tmp_path, "dev")
+    assert main(["score", str(p), "--scenarios", str(f)]) == 0
+    captured = capsys.readouterr()
+    assert "| call | 1 | 2 | 0.50 |" in captured.out and "not completed" in captured.err

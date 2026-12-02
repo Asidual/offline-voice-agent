@@ -33,9 +33,10 @@ VAD never ended it) is written as a trace with ``no_turn = true``.
 Scenario files (`ova.bench.scenarios`): `split` / `tags` select the scenarios run (``run.json``
 ``filter``); a scenario's ``initial_state`` is applied to its fresh `VehicleState`. Answered
 traces also get ``split``, ``scenario_tags`` and ``vehicle_state`` (the simulator state after the
-turn). A turn marked ``interrupt: true`` is cut at its first agent audio with
-`Session.interrupt` (a simulated barge-in, in both modes): ``interrupted_by_runner = true``, or
-``interrupt_missed = true`` when the turn ended without audio.
+turn). A turn marked ``interrupt: true`` is cut at its first answer audio (the latency filler does
+not count) with `Session.interrupt` (a simulated barge-in, in both modes): the sink holds that
+audio as if still playing, so the cut lands while the turn runs (``interrupt_path = "turn"``) and
+the turn is stored as interrupted; ``interrupt_missed = true`` when the turn ended without audio.
 """
 
 from __future__ import annotations
@@ -91,20 +92,38 @@ class NullSink:
     marks ``first_audio_out`` as soon as `send_audio` returns - for this sink, the moment the
     first audio is handed over (nothing is played or sent anywhere)."""
 
-    def __init__(self) -> None:
+    def __init__(self, filler_text: str | None = None) -> None:
         self.audio_s = 0.0
-        self.first_audio = asyncio.Event()  # set on the current turn's first audio; cleared per turn
+        # Set on the current turn's first answer audio (the latency filler does not count).
+        self.first_audio = asyncio.Event()
+        # `hold`: that first answer audio stays "playing" (send_audio does not return) until
+        # `release()` - a simulated interruption then always lands while the turn is running.
+        self.hold = False
+        self._released = asyncio.Event()
+        self._filler = filler_text
+        self._last_say: str | None = None
 
-    def next_turn(self) -> None:
+    def next_turn(self, hold: bool = False) -> None:
         self.audio_s = 0.0
         self.first_audio.clear()
+        self.hold = hold
+        self._released.clear()
+        self._last_say = None
+
+    def release(self) -> None:
+        self._released.set()
 
     async def send_audio(self, samples: np.ndarray, sample_rate: int) -> None:
         self.audio_s += len(samples) / sample_rate
+        if self._filler is not None and self._last_say == self._filler:
+            return
         self.first_audio.set()
+        if self.hold:
+            await self._released.wait()
 
     async def send_event(self, event: dict) -> None:
-        pass
+        if event.get("type") == "say":
+            self._last_say = event.get("text")
 
 
 class _Collector:
@@ -170,7 +189,7 @@ class _Bench:
         log.info("%s: scenario %s", "warm-up" if warmup else f"repeat {repeat}", s.id)
         deps, vad, asr = self.factory()
         deps.llm = self.clock.wrap(deps.llm)
-        sink, collector = NullSink(), _Collector()
+        sink, collector = NullSink(deps.fences.line("latency")), _Collector()
         session = Session(deps, vad, asr, self.cfg, sink, collector, mode=self.mode)
         for key, value in s.initial_state.items():
             setattr(deps.vehicle, key, value)
@@ -181,7 +200,7 @@ class _Bench:
         try:
             for i, turn in enumerate(s.turns):
                 text = turn.user
-                sink.next_turn()
+                sink.next_turn(hold=turn.interrupt)
                 tags.update(turn_index=i, user_text=text)
                 lag_ms = None
                 if self.mode == "text":
@@ -209,17 +228,19 @@ class _Bench:
 
     @staticmethod
     async def _maybe_interrupt(session: Session, sink: NullSink, turn: asyncio.Task) -> dict:
-        """Cut the agent's reply at its first audio (a simulated barge-in), if audio comes before
-        the turn ends; otherwise the interruption is recorded as missed."""
+        """Cut the agent's reply at its first answer audio (a simulated barge-in), if that audio
+        comes before the turn ends; otherwise the interruption is recorded as missed. The sink holds
+        that audio until the cut, so the cut always finds the turn running."""
         audio = asyncio.create_task(sink.first_audio.wait())
         try:
             await asyncio.wait({turn, audio}, return_when=asyncio.FIRST_COMPLETED)
+            if not sink.first_audio.is_set():
+                return {"interrupt_missed": True}
+            path = await session.interrupt()
+            return {"interrupted_by_runner": True, "interrupt_path": path}
         finally:
             audio.cancel()
-        if not sink.first_audio.is_set():
-            return {"interrupt_missed": True}
-        await session.interrupt()
-        return {"interrupted_by_runner": True}
+            sink.release()
 
     async def _feed(self, session: Session, clip: UserTurnClip) -> float:
         """Push the clip + trailing silence in real time; returns the worst push lateness (ms)."""

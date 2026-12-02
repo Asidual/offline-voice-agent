@@ -35,6 +35,7 @@ QUIET_DBFS = -45.0
 MIN_DURATION_S = 0.4
 END_FRAME_MS = 20
 END_BELOW_PEAK_DB = 35.0
+END_MIN_FRAMES = 3  # a loud run must last 60 ms: a key click or a short bump does not count
 _TURN_ID = re.compile(r"^(?P<scenario>.+)-t(?P<turn>\d+)$")
 
 
@@ -80,16 +81,23 @@ def check_take(x: np.ndarray, sr: int) -> TakeCheck:
 
 
 def estimate_speech_end(x: np.ndarray, sr: int) -> float:
-    """End of the last 20 ms frame whose RMS is within 35 dB of the loudest frame (seconds).
-
-    Relative to the take's own peak, so a microphone's noise floor does not count as speech."""
+    """End of the last run of `END_MIN_FRAMES` consecutive 20 ms frames whose RMS is within 35 dB
+    of the loudest frame (seconds). Relative to the take's own peak, so a microphone's noise floor
+    does not count; the minimum run keeps the Enter click that stops the take from counting."""
     n = sr * END_FRAME_MS // 1000
     frames = len(x) // n
     if frames == 0:
         raise ValueError("take shorter than one frame")
     rms = np.sqrt(np.mean(np.square(np.asarray(x[: frames * n], np.float64).reshape(frames, n)), 1))
-    loud = np.flatnonzero(rms >= rms.max() * 10 ** (-END_BELOW_PEAK_DB / 20))
-    return (int(loud[-1]) + 1) * END_FRAME_MS / 1000
+    loud = rms >= rms.max() * 10 ** (-END_BELOW_PEAK_DB / 20)
+    run, end = 0, None
+    for k, is_loud in enumerate(loud):
+        run = run + 1 if is_loud else 0
+        if run >= END_MIN_FRAMES:
+            end = k + 1
+    if end is None:
+        raise ValueError("no speech found in the take")
+    return end * END_FRAME_MS / 1000
 
 
 def _target(out_dir: Path, utterance_id: str, layout: Layout) -> Path:
@@ -150,6 +158,15 @@ def record_script(
             break
 
 
+def _portable(path: Path) -> str:
+    """The path relative to the working directory (the repo), never a local absolute path: the
+    manifest is committed."""
+    try:
+        return Path(path).resolve().relative_to(Path.cwd().resolve()).as_posix()
+    except ValueError:
+        return Path(path).name
+
+
 def write_manifest(
     script: Script, out_dir: Path, manifest_path: Path, session: dict[str, Any],
     layout: Layout = "flat",
@@ -165,7 +182,7 @@ def write_manifest(
         x, sr = sf.read(path, dtype="float32", always_2d=False)
         check = check_take(x, sr)
         files[u.id] = {
-            "path": path.as_posix(),
+            "path": _portable(path),
             "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
             "duration_s": round(len(x) / sr, 3),
             "sample_rate": sr,

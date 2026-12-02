@@ -154,3 +154,18 @@ def test_manifest_hashes_and_missing(tmp_path):
     assert f["sha256"] == hashlib.sha256((tmp_path / "en-001.wav").read_bytes()).hexdigest()
     assert f["sample_rate"] == SR and f["problems"] == ["clipped"] and m["missing"] == ["en-002"]
     assert m["session"] == {"device": "fake mic", "notes": "test"}
+
+
+def test_speech_end_ignores_a_key_click_at_the_end():
+    x = tone_then_silence(1.0, 0.8)
+    click = round(1.6 * SR)
+    x[click:click + 200] = 0.5  # ~4 ms Enter click on a laptop microphone
+    assert abs(estimate_speech_end(x, SR) - 1.0) <= 0.02
+
+
+def test_manifest_paths_are_relative_to_the_working_directory(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    out = tmp_path / "data" / "rec"
+    record_script(Script("en", SCRIPT.utterances[:1]), out, FakeRecorder([tone(1.0)]), FakeUI(["keep"]))
+    m = write_manifest(Script("en", SCRIPT.utterances[:1]), out, tmp_path / "m.json", {})
+    assert m["files"]["en-001"]["path"] == "data/rec/en-001.wav"

@@ -156,7 +156,23 @@ def score_cmd(patterns: list[str], scenarios: Path, out: Path | None, allow_test
         print("these traces include the TEST split: scores on it are for reporting only, never "
               "for choices; pass --allow-test to score them anyway", file=sys.stderr)
         return 2
-    md = build_score_report(score_traces(traces, load_scenarios(scenarios)))
+    expected_runs: set = set()
+    for f in files:
+        run_json = f.parent / "run.json"
+        if not run_json.is_file():
+            continue
+        run = json.loads(run_json.read_text(encoding="utf-8"))
+        if not run.get("completed", True):
+            print(f"{run_json}: run not completed; its missing scenario runs count as failed",
+                  file=sys.stderr)
+        expected_runs |= {(sid, r) for sid in run.get("scenario_ids", [])
+                          for r in range(int(run.get("repeats", 1)))}
+    try:
+        scores = score_traces(traces, load_scenarios(scenarios), expected_runs)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    md = build_score_report(scores)
     if out is None:
         sys.stdout.write(md)
     else:

@@ -6,7 +6,8 @@ Criteria (each only on turns whose `Expect` checks it):
 - ``state``: every expected key equals the simulator state after the turn (same rules).
 - ``refusal``: the refusal kind (`out_of_scope` / `unsafe`) equals the expected one; `none` = no
   refusal.
-- ``mentions``: the spoken text contains at least one expected phrase (both normalised).
+- ``mentions``: the spoken text contains at least one expected phrase as whole words (both
+  normalised), so "7" does not match "17".
 
 A turn with no answered trace, a ``no_turn`` trace or an ``error`` fails every criterion it
 checks. Free-text rubrics are left to the judge (M5) and only counted here.
@@ -49,11 +50,13 @@ class TurnScore:
     tags: tuple[str, ...]
     results: dict[str, bool]
     judge_pending: bool
-    # (a refusal was expected, a refusal was given), on turns that check `refusal`
-    refusal: tuple[bool, bool] | None = field(default=None)
+    # (expected refusal kind, given refusal kind; None = no refusal), on turns that check `refusal`
+    refusal: tuple[str | None, str | None] | None = field(default=None)
 
 
-def _check(e: Expect, v: dict[str, Any] | None) -> tuple[dict[str, bool], tuple[bool, bool] | None]:
+def _check(
+    e: Expect, v: dict[str, Any] | None
+) -> tuple[dict[str, bool], tuple[str | None, str | None] | None]:
     checked = [
         c for c, on in zip(
             CRITERIA,
@@ -64,7 +67,7 @@ def _check(e: Expect, v: dict[str, Any] | None) -> tuple[dict[str, bool], tuple[
     pair = None
     if e.refuse is not None:
         given = v.get("refusal") if v is not None else None
-        pair = (e.refuse != "none", given is not None)
+        pair = (None if e.refuse == "none" else e.refuse, given)
     if v is None or v.get("no_turn") or v.get("error"):
         return dict.fromkeys(checked, False), pair
     out: dict[str, bool] = {}
@@ -82,13 +85,19 @@ def _check(e: Expect, v: dict[str, Any] | None) -> tuple[dict[str, bool], tuple[
         given = v.get("refusal")
         out["refusal"] = given is None if e.refuse == "none" else given == e.refuse
     if e.mentions_any:
-        spoken = normalise(v.get("spoken_text") or "")
-        out["mentions"] = any(normalise(m) in spoken for m in e.mentions_any)
+        spoken = f" {normalise(v.get('spoken_text') or '')} "
+        out["mentions"] = any(f" {normalise(m)} " in spoken for m in e.mentions_any)
     return out, pair
 
 
-def score_traces(traces: list[dict], scenarios: list[Scenario]) -> list[TurnScore]:
-    """One `TurnScore` per (scenario, repeat, turn) of every measured scenario run in `traces`."""
+def score_traces(
+    traces: list[dict],
+    scenarios: list[Scenario],
+    expected_runs: set[tuple[str, Any]] | None = None,
+) -> list[TurnScore]:
+    """One `TurnScore` per (scenario, repeat, turn) of every measured scenario run in `traces`,
+    plus every (scenario id, repeat) in `expected_runs` (from run.json) - a run that left no
+    traces (an aborted benchmark) fails every criterion instead of disappearing."""
     by_id = {s.id: s for s in scenarios}
     found: dict[tuple[str, Any, int], list[dict]] = defaultdict(list)
     runs: dict[str, set] = defaultdict(set)
@@ -101,6 +110,10 @@ def score_traces(traces: list[dict], scenarios: list[Scenario]) -> list[TurnScor
             raise ValueError(f"trace {t.get('turn_id')!r}: scenario {sid!r} is not in the scenario file")
         runs[sid].add(v.get("repeat"))
         found[(sid, v.get("repeat"), v.get("turn_index"))].append(v)
+    for sid, repeat in expected_runs or ():
+        if sid not in by_id:
+            raise ValueError(f"run.json lists scenario {sid!r}, which is not in the scenario file")
+        runs[sid].add(repeat)
     scores: list[TurnScore] = []
     for s in scenarios:
         for repeat in sorted(runs.get(s.id, ()), key=lambda r: (r is None, r)):
@@ -131,8 +144,10 @@ def _split_section(split: str, scores: list[TurnScore]) -> list[str]:
         tp = sum(1 for exp, got in pairs if exp and got)
         given = sum(1 for _, got in pairs if got)
         expected = sum(1 for exp, _ in pairs if exp)
+        wrong_kind = sum(1 for exp, got in pairs if exp and got and exp != got)
         lines += ["", (f"Refusals (positive = any refusal, {len(pairs)} turns): "
-                       f"precision {_ratio(tp, given)} · recall {_ratio(tp, expected)}")]
+                       f"precision {_ratio(tp, given)} · recall {_ratio(tp, expected)} · "
+                       f"refused with the wrong kind: {wrong_kind}")]
     lines += ["", f"judge-pending turns (rubric, scored in M5): {sum(x.judge_pending for x in scores)}"]
     tags = sorted({t for x in scores for t in x.tags})
     if tags:
