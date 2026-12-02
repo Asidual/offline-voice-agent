@@ -6,24 +6,30 @@ The four `run-<config_id>-<mode>.json` files next to this report are the runs' `
 (software versions, launch arguments, file hashes, host, clip provenance). The four runs' traces
 are committed in `traces/<run>/traces.jsonl`, each with a byte-identical copy of its `run.json`;
 `uv run ova report "results/2026-12-m1-strix-halo/traces/*/traces.jsonl" --out <file>` reproduces
-every line from "Latency report" down exactly (line endings aside).
+every line from "Latency report" down exactly (line endings aside). The discarded run (see
+"Machine, software, files") is committed separately in `traces-discarded/<run>/`, outside that glob.
 
 ## Reading (three lines)
 
-- **What dominates TTFA:** on both rows it is the LLM span from request to the first character of
-  `say`: CPU p50 517.3 ms of a 780.6 ms TTFA (audio-in), iGPU p50 219.4 ms of 422.5 ms. Only part
-  of it is time to first token (CPU 123.1 ms, iGPU 43.4 ms); the rest is decoding the JSON prefix
-  (`in_scope`, `call`) before `say` starts, plus a second LLM pass after the tool result for the
-  two status questions (fuel, outside temperature). Next come the splitter wait (CPU 200.9, iGPU 88.0 ms)
-  and TTS first audio (80.2 / 90.7 ms). ASR final is 35.3 / 45.1 ms.
-- **CPU vs iGPU for the LLM:** TTFT p50 123.1 vs 43.4 ms in audio-in (127.1 vs 41.8 ms in
-  text-in), about 2.8-3.0x; decode 55.4 vs 132.3 tokens/s (60.2 vs 137.5), about 2.3-2.4x.
+- **What dominates TTFA** (audio-in, the 24 turns whose first spoken line is model text, so every
+  stage is measured on the same turns): the LLM span from request to the first character of `say`,
+  CPU p50 517.3 ms of a 856.9 ms TTFA, iGPU 219.4 ms of 457.8 ms. Only part of it is time to first
+  token (CPU 123.1 ms, iGPU 43.4 ms); the rest is decoding the JSON prefix (`in_scope`, `call`)
+  before `say` starts, plus a second LLM pass after the tool result for the two status questions
+  (fuel, outside temperature). Next come the splitter wait (CPU 200.9, iGPU 88.0 ms), TTS first
+  audio (70.3 / 75.6 ms) and ASR final (35.1 / 42.7 ms). The 33-turn TTFA in the tables (780.6 /
+  422.5 ms) is lower because it also holds the 9 faster scripted-line turns.
+- **CPU vs iGPU for the LLM** (all 30 LLM requests per table): TTFT p50 123.1 vs 43.4 ms in
+  audio-in (127.1 vs 41.8 ms in text-in), about 2.8-3.0x; decode 55.4 vs 132.3 tokens/s (60.2 vs
+  137.5), about 2.3-2.4x.
 - **Voice-to-voice vs the ~800 ms reference** (spec section 8: "Reference budget ~800 ms; reported
-  against it, not promised"): neither row meets it. CPU p50 1441.5 / p95 2055.0 ms, 641.5 / 1255.0
-  ms over; iGPU p50 1075.5 / p95 1335.5 ms, 275.5 / 535.5 ms over. v2v includes the end-of-turn
-  delay (p50 661.8 / 661.9 ms: the configured 500 ms of silence plus ~160 ms of VAD hangover and
-  the clip's speech-end rule), so only about 140 ms of the reference is left for everything after
-  the end-of-turn decision.
+  against it, not promised"): neither row meets it. All 33 turns: CPU p50 1441.5 / p95 2055.0 ms
+  (641.5 / 1255.0 ms over), iGPU 1075.5 / 1335.5 ms (275.5 / 535.5 ms over). Turns answered with
+  model text miss by more: CPU 1508.7 / 2062.3 ms (708.7 / 1262.3 over), iGPU 1122.4 / 1341.3 ms
+  (322.4 / 541.3 over). v2v includes the end-of-turn delay (p50 661.8-662.4 ms on both rows, for
+  all turns and for model-text turns: the configured 500 ms of silence plus ~160 ms of VAD
+  hangover and the clip's speech-end rule), so only about 140 ms of the reference is left for
+  everything after the end-of-turn decision.
 
 ## What was measured
 
@@ -64,7 +70,9 @@ every line from "Latency report" down exactly (line endings aside).
 - **iGPU idle ramp-up (R22).** No table has the split line, because each run has only one gap
   regime: text-in gaps are all < 2 s, audio-in gaps all >= 2 s (iGPU p50 3185.4 ms, max ~7.2 s).
   Across the two iGPU runs, TTFT p50 is 41.8 ms with short gaps and 43.4 ms with 2-7 s gaps, so no
-  ramp-up shows at these gaps (the ~850 ms extra seen once in Task 11 did not recur). Longer idle
+  ramp-up shows at these gaps. This compares the text-in run with the audio-in run, whose prompts
+  differ slightly (ASR transcripts instead of the scripted lines, and different model outputs in
+  the history), not the same prompts at two gap lengths (the ~850 ms extra seen once in Task 11 did not recur). Longer idle
   periods were not tested.
 - **Prompt cache.** Measured turns process only 11-77 new prompt tokens (`llm_prompt_tokens`):
   llama-server reuses the system prompt from the previous request. The full ~700-token prompt is
@@ -75,8 +83,11 @@ every line from "Latency report" down exactly (line endings aside).
   ("What medication should I take for a headache?") is fenced before the LLM and answered with a
   scripted line. In audio-in, two more turns per repeat get the scripted out-of-scope line because
   the ASR mishears them and the model then flags them out of scope (next point). Those 3 (text) or
-  9 (audio) turns are faster than model-text turns. Split from the same traces (same percentile
-  method):
+  9 (audio) turns are faster than model-text turns. A turn counts as "model text" when it spoke
+  (`first_audio_out`) and its trace has the `llm_first_say_char` event, otherwise "scripted line";
+  warm-up and excluded turns are left out, as in the tables. Split from the same traces with the
+  same percentile method; `uv run python scripts/split_first_line.py
+  "results/2026-12-m1-strix-halo/traces/*/traces.jsonl"` recomputes it with every stage row:
 
   | row - mode | first spoken line | TTFA p50 / p95 (ms) | v2v p50 / p95 (ms) | n |
   |---|---|---:|---:|---:|
@@ -122,7 +133,9 @@ every line from "Latency report" down exactly (line endings aside).
   the CPU audio-in run). The CPU text-in run had only a pre-check (about 1.2 cores busy) and a
   watch for other LLM processes (none). One CPU audio-in run was discarded and re-run because a
   release build of another project started during it. It was slower than the kept run: TTFT p50
-  134.7 vs 123.1 ms, TTFA p50 804.8 vs 780.6 ms, v2v p50 1488.5 vs 1441.5 ms.
+  134.7 vs 123.1 ms, TTFA p50 804.8 vs 780.6 ms, v2v p50 1488.5 vs 1441.5 ms. Its traces and
+  `run.json` are in `traces-discarded/strix-cpu-q4-audio-20261202-151924/` (`uv run ova report
+  "results/2026-12-m1-strix-halo/traces-discarded/*/traces.jsonl"` gives these numbers).
 - llama.cpp `b12924` Windows Vulkan build (`llama-server --version`: 1.1.0-dev, build 12924,
   commit c7a9208f7). Python 3.12.14, sherpa-onnx 1.13.8.
 - LLM: Qwen3-1.7B Q4_K_M GGUF (unsloth/Qwen3-1.7B-GGUF at commit d7f544ee, sha256

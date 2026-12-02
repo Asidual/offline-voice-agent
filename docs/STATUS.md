@@ -51,6 +51,7 @@ _Last updated: 2026-12-02_
 - `uv run ova synth-user-turns --scenarios scenarios/smoke.yaml --out data/user_turns/smoke` — simulated-user speech for audio-mode runs.
 - `uv run ova bench --config configs/bench/strix-igpu.yaml --scenarios scenarios/smoke.yaml --mode text|audio --repeats 3 --out results/raw/<run>` — one benchmark run (also `configs/bench/strix-cpu.yaml`); writes `<run>/<config_id>-<mode>-<time>/traces.jsonl` + `run.json`.
 - `uv run ova report "results/raw/<run>/*/traces.jsonl" --out <report.md>` — markdown latency tables.
+- `uv run python scripts/split_first_line.py "results/2026-12-m1-strix-halo/traces/*/traces.jsonl"` — stage latencies split into turns whose first spoken line is model text vs a scripted line (the split table in the M1 report header).
 - `uv run ruff check .` — lint.
 
 ## Downloaded assets
