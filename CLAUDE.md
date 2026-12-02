@@ -67,6 +67,8 @@ uv run ova report "results/raw/<run>/*/traces.jsonl" --out <report.md>     # quo
 
 (Commands become available as milestone 1 is implemented; `docs/STATUS.md` says which exist.)
 
+Published runs: `results/raw/` stays git-ignored, but a run whose numbers are published commits its run directory (`traces.jsonl` + `run.json`) under `results/<report>/traces/<run>/` next to the report, so `uv run ova report "results/<report>/traces/*/traces.jsonl"` reproduces the tables from the repo.
+
 ## Layout (target after milestone 1)
 
 `src/ova/` — `config.py`, `trace.py`, `audio.py`; `agent/` (vehicle simulator, grammar, say-stream parser, splitter, fences, memory, prompt); `engines/` (llm, vad, asr, tts); `pipeline/` (turn, session); `server/` (FastAPI + static web client); `bench/` (scenarios, synth, runner, resources, report). `configs/`, `scenarios/`, `scripts/`, `models/` (ignored except `manifest.yaml`), `bin/` (ignored), `results/`.

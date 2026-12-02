@@ -1,0 +1,200 @@
+{
+  "config_id": "strix-igpu-q4",
+  "backend_label": "Strix Halo iGPU (Vulkan) · Q4",
+  "mode": "text",
+  "repeats": 3,
+  "started": "2026-12-02T15:33:35+01:00",
+  "finished": "2026-12-02T15:33:57+01:00",
+  "completed": true,
+  "config_file": "configs/bench/strix-igpu.yaml",
+  "scenarios_file": "scenarios/smoke.yaml",
+  "scenario_ids": [
+    "s1",
+    "s2",
+    "s3",
+    "s4",
+    "s5"
+  ],
+  "warmup_scenario": "s5",
+  "disclosure_played": false,
+  "cold_start_s": 1.093,
+  "engines_load_s": 2.433,
+  "peak_rss_mb": {
+    "ova": 618.8,
+    "llama-server": 493.5
+  },
+  "resource_sampling": "psutil RSS (working set on Windows) every 100 ms; GPU memory mapped by the driver may not be included",
+  "config": {
+    "config_id": "strix-igpu-q4",
+    "backend_label": "Strix Halo iGPU (Vulkan) · Q4",
+    "audio": {
+      "sample_rate": 16000,
+      "frame_ms": 20
+    },
+    "vad": {
+      "model_path": "models/vad/silero_vad.onnx",
+      "end_of_turn_silence_ms": 500,
+      "min_speech_ms": 250,
+      "threshold": 0.5
+    },
+    "asr": {
+      "model_dir": "models/asr/moonshine",
+      "partial_interval_ms": 400
+    },
+    "llm": {
+      "server_binary": "bin/llama.cpp/llama-server.exe",
+      "model_path": "models/llm/qwen3-1.7b-q4_k_m.gguf",
+      "port": 8080,
+      "ctx": 4096,
+      "n_gpu_layers": 99,
+      "device": null,
+      "temperature": 0.2,
+      "seed": 42,
+      "max_tokens": 200,
+      "first_token_budget_ms": 1500
+    },
+    "tts": {
+      "model_dir": "models/tts/piper",
+      "speaker_id": 0,
+      "speed": 1.0
+    },
+    "tts_user": {
+      "model_dir": "models/tts/piper-users",
+      "speaker_id": 0,
+      "speed": 1.0
+    },
+    "memory": {
+      "enabled": true,
+      "db_path": "data/memory.sqlite",
+      "history_budget_tokens": 1024,
+      "facts_budget_tokens": 256
+    },
+    "splitter": {
+      "first_min_chars": 25,
+      "max_chars": 200
+    },
+    "session": {
+      "barge_in_min_speech_ms": 300
+    },
+    "server": {
+      "host": "127.0.0.1",
+      "port": 8765
+    },
+    "fences_path": "configs/fences.yaml",
+    "persona_path": "configs/persona.yaml"
+  },
+  "git": {
+    "commit": "ed177fa80fefb7e29a1dd7e0df7c992ddedc8e74",
+    "dirty": false
+  },
+  "software": {
+    "python": "3.12.14",
+    "packages": {
+      "sherpa-onnx": "1.13.8",
+      "sherpa-onnx-core": "1.13.8",
+      "onnxruntime": null,
+      "numpy": "2.5.5",
+      "scipy": "1.18.1",
+      "httpx": "0.29.0",
+      "psutil": "7.2.2"
+    },
+    "onnx_threads_per_engine": 2
+  },
+  "host": {
+    "os": "Windows-11-10.0.26300-SP0",
+    "machine": "AMD64",
+    "cpu": "AMD RYZEN AI MAX PRO 390 w/ Radeon 8050S",
+    "logical_cpus": 24,
+    "physical_cpus": 12,
+    "ram_visible_gb": 47.8,
+    "gpus": [
+      {
+        "name": "AMD Radeon(TM) 8050S Graphics",
+        "driver_version": "32.0.22018.1004"
+      }
+    ],
+    "gpu_driver_version_note": "Windows driver version (Win32_VideoController.DriverVersion), not the AMD Adrenalin package version"
+  },
+  "model_files": {
+    "files": [
+      {
+        "used_as": "llm.server_binary",
+        "path": "bin/llama.cpp/llama-server.exe",
+        "asset": "llama-cpp-vulkan-win",
+        "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12924/llama-b12924-bin-win-vulkan-x64.zip",
+        "sha256": "8fee8fd13bd7dea81a6a813c2dd99672fd8a92321fa07826dca0b67004cca945",
+        "licence": "MIT"
+      },
+      {
+        "used_as": "llm.model_path",
+        "path": "models/llm/qwen3-1.7b-q4_k_m.gguf",
+        "asset": "qwen3-1.7b-q4_k_m",
+        "url": "https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/resolve/d7f544eead698dbd1f15126ef60b45a1e1933222/Qwen3-1.7B-Q4_K_M.gguf",
+        "sha256": "b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897",
+        "licence": "Apache-2.0"
+      },
+      {
+        "used_as": "vad.model_path",
+        "path": "models/vad/silero_vad.onnx",
+        "asset": "silero-vad",
+        "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad_v5.onnx",
+        "sha256": "6b99cbfd39246b6706f98ec13c7c50c6b299181f2474fa05cbc8046acc274396",
+        "licence": "MIT"
+      },
+      {
+        "used_as": "asr.model_dir",
+        "path": "models/asr/moonshine",
+        "asset": "moonshine-base-en",
+        "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-moonshine-base-en-int8.tar.bz2",
+        "sha256": "21870cecaa2e44e4e2bf63e02d1072bed183ccd10284871353bd9d24dad14e5e",
+        "licence": "MIT"
+      },
+      {
+        "used_as": "tts.model_dir",
+        "path": "models/tts/piper",
+        "asset": "piper-agent-voice",
+        "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-ljspeech-medium.tar.bz2",
+        "sha256": "3dfb4b759d8be032a4903a9538d128b0fda2a06ab1de6cbc2d93a97e2dd83dba",
+        "licence": "MIT (Piper voices repo; LJSpeech dataset is public domain)"
+      },
+      {
+        "used_as": "tts_user.model_dir",
+        "path": "models/tts/piper-users",
+        "asset": "piper-user-voices",
+        "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-libritts_r-medium.tar.bz2",
+        "sha256": "10dc268f3e371696d721486123e2705a9fc1faa113491979fde4d88dba1f1b1c",
+        "licence": "MIT (Piper voices repo); CC BY 4.0 (LibriTTS-R dataset)"
+      }
+    ],
+    "sha256_source": "models/manifest.yaml"
+  },
+  "llama_server_log": "data/logs/llama-server-20261202-153336-712005.log",
+  "llama_cpp": {
+    "tag": "b12924",
+    "version_output": "version: 1.1.0-dev (build 12924, commit c7a9208f7)\nbuilt with Clang 22.1.8 for Windows x86_64",
+    "launch_args": [
+      "bin/llama.cpp/llama-server.exe",
+      "-m",
+      "models/llm/qwen3-1.7b-q4_k_m.gguf",
+      "--port",
+      "8080",
+      "-c",
+      "4096",
+      "-ngl",
+      "99",
+      "--host",
+      "127.0.0.1"
+    ],
+    "model_sha256": "b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897",
+    "model_sha256_matches_manifest": true
+  },
+  "turns": {
+    "warmup": 2,
+    "measured": 33,
+    "no_turn": 0,
+    "traces": 35
+  },
+  "unavailable": {
+    "software.packages.onnxruntime": "not installed as a Python package (sherpa-onnx-core ships its own onnxruntime library)"
+  }
+}

@@ -3,8 +3,10 @@
 Hand-written header (this section). Everything from "Latency report" down is the unedited output of
 `uv run ova report "results/raw/m1/*/traces.jsonl" --out results/2026-12-m1-strix-halo/report.md`.
 The four `run-<config_id>-<mode>.json` files next to this report are the runs' `run.json` metadata
-(software versions, launch arguments, file hashes, host, clip provenance). The raw traces stay in
-`results/raw/m1/` on the dev machine (git-ignored, not published).
+(software versions, launch arguments, file hashes, host, clip provenance). The four runs' traces
+are committed in `traces/<run>/traces.jsonl`, each with a byte-identical copy of its `run.json`;
+`uv run ova report "results/2026-12-m1-strix-halo/traces/*/traces.jsonl" --out <file>` reproduces
+every line from "Latency report" down exactly (line endings aside).
 
 ## Reading (three lines)
 
