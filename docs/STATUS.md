@@ -14,6 +14,7 @@ _Last updated: 2026-12-02_
 - M1 Task 4 done: `ova.agent.splitter` (`SentenceSplitter`: streaming sentence/clause/max-length chunking for the TTS; abbreviation- and number-aware; early clause flush only before the first chunk).
 - M1 Task 5 done: `ova.agent.fences` (`Fences.from_yaml`, `precheck`/`postcheck` -> `FenceHit`, `line(kind)`; validates rule kinds and required lines at load) + placeholder `configs/fences.yaml` (author-reviewed version in M2).
 - M1 Task 6 done: `ova.agent.memory` (`Memory`, `MemoryContext`) - per-session SQLite turns and facts; `context()` trims history (newest turns first, whole turns only, returned oldest-first) and facts (newest first) to their token budgets; `close()` / context manager.
+- M1 Task 7 done: `ova.engines.llm` (`LlamaClient` streaming over SSE with `TextDelta`/`LLMDone`, `count_tokens`; `LlamaServer` start/stop with health polling and a log file under `data/logs/`), `scripts/fetch_models.py` + `models/manifest.yaml`; llama.cpp b12924 (Vulkan) and Qwen3-1.7B Q4_K_M downloaded and recorded in `docs/ASSETS.md`. The Task 3 grammar is accepted by the real llama-server and the integration test gets `set_temperature(22)` through it.
 
 ## In progress
 
@@ -21,18 +22,20 @@ _Last updated: 2026-12-02_
 
 ## Next
 
-- M1 Task 7 (next task in the plan); then the rest of M1: pipeline skeleton + benchmark harness + first numbers on Strix Halo.
+- M1 Task 8 (next task in the plan); then the rest of M1: pipeline skeleton + benchmark harness + first numbers on Strix Halo.
 - Then plans for M2 (frozen test sets) … M7 (video, README, write-up), one at a time.
 
 ## Commands that work now
 
 - `uv sync` — install dependencies.
-- `uv run pytest -q` — unit tests (config, traces, vehicle simulator, grammar, say-stream parser, splitter, fences, memory); `--run-models` is accepted and enables `models`-marked tests (none yet).
+- `uv run pytest -q` — unit tests (config, traces, vehicle simulator, grammar, say-stream parser, splitter, fences, memory, LLM client/server, fetch script).
+- `uv run python scripts/fetch_models.py [--only NAME] [--record]` — download and verify assets from `models/manifest.yaml`.
+- `uv run pytest tests/engines/test_llm_integration.py --run-models -q` — real llama-server + Qwen3 (needs the fetched assets).
 - `uv run ruff check .` — lint.
 
 ## Downloaded assets
 
-None yet — see `docs/ASSETS.md`.
+llama.cpp b12924 (Vulkan, Windows x64) in `bin/llama.cpp/` and Qwen3-1.7B Q4_K_M in `models/llm/` — see `docs/ASSETS.md`.
 
 ## Open questions
 
