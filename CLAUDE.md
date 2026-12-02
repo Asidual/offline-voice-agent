@@ -1,0 +1,70 @@
+# CLAUDE.md — offline-voice-agent
+
+Guidance for coding agents (and humans) working in this repository. Keep it current: if a rule or command changes, update this file in the same commit.
+
+## What this is
+
+An offline, on-device voice agent: VAD + streaming ASR → small (1–2B) GGUF LLM with grammar-constrained function calling → sentence splitting → streaming TTS with a cloned (consented) voice. Measured per stage on several hardware back-ends. Portfolio project; the demo scenario is an offline in-car assistant.
+
+- Design spec: `docs/superpowers/specs/2026-12-02-offline-voice-agent-design.md`
+- Plans (one per milestone): `docs/superpowers/plans/`
+- Current state: `docs/STATUS.md`
+
+## Hard rules
+
+- **Repository is private** until the author says otherwise. Never change visibility.
+- **Commit only after the author's OK; never push without an explicit OK.**
+- **No employer material.** No code, data, prompts, model names, metrics or product details from the author's employer. Every model (including auxiliary ones) must be on the author-confirmed list in the spec, section 4; anything new needs the author's yes/no first.
+- **Voices:** only the author's own consented voice or voices whose licence allows it.
+- **Runtime is offline:** the only network connections at runtime go to `127.0.0.1`.
+- **No Docker on the author's machine:** never start Docker Desktop or containers locally; everything runs natively (uv + native binaries). Container files are allowed only for rented Linux GPUs.
+- **Downloads** go only through `scripts/fetch_models.py` + `models/manifest.yaml`, after asking the author (file names, sources, sizes).
+- Repository content is in **English**. The author is addressed in Italian.
+
+## Keep the docs current (portability)
+
+The project must be reproducible on another PC from the docs alone. In the same commit as the change:
+
+| When you… | Update |
+|---|---|
+| download or add a model, binary, dataset or tool | `docs/ASSETS.md` (name, source URL, version/tag, sha256, licence, size, where it lives) and `models/manifest.yaml` |
+| add a setup step, dependency, driver or environment requirement | `docs/SETUP.md` |
+| finish a task or milestone, or change direction | `docs/STATUS.md` (done / in progress / next / open questions) |
+| change a convention or command | this file |
+
+## Commits — Conventional Commits
+
+`<type>(<optional scope>): <imperative summary>` — summary ≤ 72 chars, English, lower case after the colon.
+
+| Type | Use for |
+|---|---|
+| `feat` | new functionality |
+| `fix` | bug fix |
+| `refactor` | code change with no behaviour change |
+| `perf` | performance improvement |
+| `test` | adding or fixing tests only |
+| `docs` | documentation only (including `docs(results)` for measurement write-ups) |
+| `build` | dependencies, packaging, `pyproject.toml`, fetch scripts/manifest |
+| `chore` | maintenance that fits nothing above |
+
+Body (optional): why, not what. Breaking changes: `!` after the type and a `BREAKING CHANGE:` footer.
+
+## Commands
+
+Toolchain: Windows 11, uv, Python 3.12 (see `docs/SETUP.md`).
+
+```powershell
+uv sync                              # install dependencies
+uv run pytest -q                     # unit tests (no models needed)
+uv run pytest --run-models -q        # integration tests (models + llama-server required)
+uv run python scripts/fetch_models.py --only <name> --record   # fetch an asset (ask the author first)
+uv run ova serve --config configs/default.yaml                  # web demo at http://127.0.0.1:8765
+uv run ova bench --config <cfg> --scenarios <file> --mode text|audio --repeats N --out results/raw/<run>
+uv run ova report results/raw/<run>/*/traces.jsonl --out <report.md>
+```
+
+(Commands become available as milestone 1 is implemented; `docs/STATUS.md` says which exist.)
+
+## Layout (target after milestone 1)
+
+`src/ova/` — `config.py`, `trace.py`, `audio.py`; `agent/` (vehicle simulator, grammar, say-stream parser, splitter, fences, memory, prompt); `engines/` (llm, vad, asr, tts); `pipeline/` (turn, session); `server/` (FastAPI + static web client); `bench/` (scenarios, synth, runner, resources, report). `configs/`, `scenarios/`, `scripts/`, `models/` (ignored except `manifest.yaml`), `bin/` (ignored), `results/`.

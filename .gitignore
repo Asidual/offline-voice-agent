@@ -1,0 +1,9 @@
+.superpowers/
+.venv/
+__pycache__/
+models/*
+!models/manifest.yaml
+bin/
+data/
+results/raw/
+*.sqlite
