@@ -15,8 +15,10 @@ It documents how M1's web demo was verified without a human at the microphone:
        and agent audio received;
    (b) "How much fuel do I have left?" -> a spoken line (say) mentioning 62;
    (c) a long request, then the user speaks again while the reply is playing -> stop_audio
-       arrives within BARGE_IN_BOUND_MS (600 ms) of the second utterance's onset, and no audio of
-       the interrupted turn arrives after it;
+       arrives within BARGE_IN_BOUND_MS (600 ms) of the second utterance's speech onset (the
+       first of 3 consecutive 10 ms windows above -40 dBFS RMS, see `speech_onset_ms`; the time
+       from the clip's first sample is printed too), and no audio of the interrupted turn
+       arrives after it;
    (d) psutil: the ova server process tree (python + llama-server) has no connection to a
        non-loopback address;
 4. stops the server with Ctrl+Break and checks that llama-server is gone (no orphan).
@@ -52,9 +54,17 @@ from ova.engines.tts import PiperTTS
 MIC_RATE = 48000  # what a browser AudioContext typically runs at
 BLOCK = MIC_RATE * 20 // 1000  # 20 ms
 TURN_TIMEOUT_S = 60.0
-# Task 11 Step 5(c) asks for playback to stop "within ~0.5 s"; this bound adds tolerance. The
-# onset is the first block of the clip, which includes the voice's ~85 ms of leading silence.
+# Task 11 Step 5(c) asks for playback to stop "within ~0.5 s"; this bound adds tolerance. It is
+# measured from the barge-in clip's speech onset: the synthetic voice starts each clip with
+# ~80-140 ms of near-silence, which is not user speech (R20).
 BARGE_IN_BOUND_MS = 600
+# Speech onset: the first of ONSET_MIN_WINDOWS consecutive 10 ms windows above -40 dBFS RMS. The
+# LibriTTS-R voice's noise floor at clip start is about -40 to -60 dBFS and single windows cross
+# -40 dBFS (e.g. -37 dB at 10 ms, then -41/-55) well before the speech, which rises to about
+# -30 dBFS; requiring 30 ms above the level skips those isolated windows.
+ONSET_WINDOW_MS = 10
+ONSET_DBFS = -40.0
+ONSET_MIN_WINDOWS = 3
 URL_RE = re.compile(r"""https?://[^\s"'<>)`]+""")
 STATIC_PATHS = ("/", "/app.js", "/mic-worklet.js", "/player-worklet.js", "/style.css")
 
@@ -379,14 +389,17 @@ async def conversation(base_ws: str, voice, res: Results, numbers: dict) -> None
             stray = [n for t, n in b.audio if t_stop <= t < t_tr]
             long_turn = summarize_turn(b, onset1, t_stop, "c-long")
             next_turn = summarize_turn(b, t_tr, t_m2, "c-next")
-            barge_ms = (t_stop - onset2) * 1000
+            clip_ms = (t_stop - onset2) * 1000  # from the clip's first sample
+            speech_onset = speech_onset_ms(voice(UTT_C_BARGE))
+            barge_ms = clip_ms - speech_onset  # from the first audible window (the gated value)
             numbers["c"] = {
                 "long_turn": long_turn,
                 "reply_audio_received_before_barge_s": round(queued_audio_s, 2),
                 "first_reply_audio_after_onset_ms": round((t_audio - onset1) * 1000),
                 "client_playing_when_barge_in_started": playing_at_barge,
-                "onset_to_stop_audio_ms": round(barge_ms),
-                "barge_clip_leading_silence_ms": leading_silence_ms(voice(UTT_C_BARGE)),
+                "clip_start_to_stop_audio_ms": round(clip_ms),
+                "speech_onset_to_stop_audio_ms": round(barge_ms),
+                "barge_clip_speech_onset_ms": speech_onset,
                 "onset_ns": round(onset2 * 1e9),
                 "stop_audio_received_ns": round(t_stop * 1e9),
                 "stray_audio_frames_after_stop": len(stray),
@@ -394,8 +407,9 @@ async def conversation(base_ws: str, voice, res: Results, numbers: dict) -> None
             }
             ok = playing_at_barge and not stray and barge_ms <= BARGE_IN_BOUND_MS
             res.add("(c) barge-in", ok,
-                    f"stop_audio {barge_ms:.0f} ms after the second utterance's onset "
-                    f"(bound <= {BARGE_IN_BOUND_MS} ms); "
+                    f"stop_audio {barge_ms:.0f} ms after the second utterance's speech onset "
+                    f"(bound <= {BARGE_IN_BOUND_MS} ms; {clip_ms:.0f} ms from the clip's first "
+                    f"sample, speech onset at {speech_onset} ms in the clip); "
                     f"client was playing: {playing_at_barge}; reply audio received before the "
                     f"barge-in: {queued_audio_s:.1f} s; stray audio frames after stop_audio: "
                     f"{len(stray)}; next turn transcript={next_turn['transcript']}")
@@ -411,19 +425,28 @@ def newest_trace(after: float) -> Path | None:
     return max(files, key=lambda p: p.stat().st_mtime, default=None)
 
 
-def leading_silence_ms(x: np.ndarray, level: float = 0.02) -> int:
-    """Silence the voice puts before the first audible sample (information only)."""
-    loud = np.flatnonzero(np.abs(x) > level)
-    return round((loud[0] if len(loud) else len(x)) * 1000 / MIC_RATE)
+def speech_onset_ms(x: np.ndarray) -> int:
+    """Start of the first run of ONSET_MIN_WINDOWS consecutive ONSET_WINDOW_MS windows whose RMS
+    exceeds ONSET_DBFS (re full scale 1.0), in ms from the clip's first sample; the clip length
+    if there is none."""
+    n = MIC_RATE * ONSET_WINDOW_MS // 1000
+    level = 10 ** (ONSET_DBFS / 20)
+    run = 0
+    for k, i in enumerate(range(0, len(x) - n + 1, n)):
+        loud = np.sqrt(np.mean(np.square(x[i : i + n], dtype=np.float64))) > level
+        run = run + 1 if loud else 0
+        if run == ONSET_MIN_WINDOWS:
+            return (k - ONSET_MIN_WINDOWS + 1) * ONSET_WINDOW_MS
+    return len(x) * 1000 // MIC_RATE
 
 
 def barge_timeline(rows: list[dict], numbers: dict) -> dict | None:
-    """Split (c)'s onset -> stop_audio time using the server trace of the barge-in segment.
+    """Split (c)'s speech onset -> stop_audio time using the server trace of the barge-in segment.
     perf_counter is system-wide on Windows, so client and server timestamps compare."""
     c = numbers.get("c")
     if c is None:
         return None
-    onset_ns = c["onset_ns"]
+    onset_ns = c["onset_ns"] + c["barge_clip_speech_onset_ms"] * 1_000_000  # speech onset
     # (c)'s barge-in is the first one after the second utterance's onset; an earlier one can come
     # from the user's own continuation after a pause in the long request.
     row = next((r for r in rows if r["events"].get("barge_in", 0) > onset_ns), None)
@@ -431,7 +454,7 @@ def barge_timeline(rows: list[dict], numbers: dict) -> dict | None:
         return None
     ev = row["events"]
     out = {
-        "clip_leading_silence": c["barge_clip_leading_silence_ms"],
+        "speech_onset_in_clip": c["barge_clip_speech_onset_ms"],
         "onset_to_first_counted_speech": round((ev["barge_speech_onset"] - onset_ns) / 1e6),
         "first_counted_speech_to_barge_in": round((ev["barge_in"] - ev["barge_speech_onset"]) / 1e6),
         "barge_in_to_stop_audio_received": round((c["stop_audio_received_ns"] - ev["barge_in"]) / 1e6),
@@ -456,7 +479,7 @@ def main() -> int:
         for text in (UTT_A, UTT_B, UTT_C_LONG, UTT_C_BARGE)
     }
     voice = clips.__getitem__
-    numbers["leading_silence_ms"] = {t: leading_silence_ms(x) for t, x in clips.items()}
+    numbers["speech_onset_in_clip_ms"] = {t: speech_onset_ms(x) for t, x in clips.items()}
 
     started_wall = time.time()
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
