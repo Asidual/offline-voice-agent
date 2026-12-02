@@ -10,6 +10,7 @@ _Last updated: 2026-12-02_
 - Milestone 1 plan written and approved: `docs/superpowers/plans/2026-12-02-m1-skeleton-and-harness.md`.
 - M1 Task 1 done: project scaffold (uv, `src/ova`, pytest/ruff), `ova.config` (typed YAML config), `ova.trace` (turn traces + derived latency metrics), `configs/default.yaml`, `configs/persona.yaml`.
 - M1 Task 2 done: `ova.agent.vehicle` — 8 `FUNCTIONS` specs, `VehicleState`, `CONTACTS`, `execute()` simulator (errors `out_of_range`, `unknown_contact`, `unknown_function`, `bad_arguments`; state unchanged on error).
+- M1 Task 3 done: `ova.agent.grammar` (`build_gbnf` GBNF output grammar, `parse_output` -> `AgentOutput`/`ToolCall`), `ova.agent.say_stream` (`SayStreamParser`, streaming extraction of the `say` value). Grammar validity against the real llama-server is checked in Task 7.
 
 ## In progress
 
@@ -17,13 +18,13 @@ _Last updated: 2026-12-02_
 
 ## Next
 
-- M1 Task 3 (next task in the plan); then the rest of M1: pipeline skeleton + benchmark harness + first numbers on Strix Halo.
+- M1 Task 4 (next task in the plan); then the rest of M1: pipeline skeleton + benchmark harness + first numbers on Strix Halo.
 - Then plans for M2 (frozen test sets) … M7 (video, README, write-up), one at a time.
 
 ## Commands that work now
 
 - `uv sync` — install dependencies.
-- `uv run pytest -q` — unit tests (config, traces, vehicle simulator); `--run-models` is accepted and enables `models`-marked tests (none yet).
+- `uv run pytest -q` — unit tests (config, traces, vehicle simulator, grammar, say-stream parser); `--run-models` is accepted and enables `models`-marked tests (none yet).
 - `uv run ruff check .` — lint.
 
 ## Downloaded assets
