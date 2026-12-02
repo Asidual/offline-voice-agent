@@ -20,6 +20,7 @@ dependencies = [
     "psutil",
     "soundfile",
     "websockets>=17.4",
+    "sounddevice>=0.5.6",
 ]
 
 [project.scripts]

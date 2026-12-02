@@ -176,6 +176,43 @@ def script_from_scenarios_cmd(scenarios: Path, tag: str, out: Path) -> int:
     return 0
 
 
+def record_cmd(args: argparse.Namespace) -> int:
+    from datetime import datetime
+
+    from ova.bench.record import ConsoleUI, SoundDeviceRecorder, record_script, write_manifest
+    from ova.bench.testsets import load_script
+
+    if args.list_devices:
+        import sounddevice as sd
+
+        print(sd.query_devices())
+        return 0
+    if args.script is None or args.out is None:
+        log.error("--script and --out are required (or --list-devices)")
+        return 2
+    script = load_script(args.script)
+    recorder = SoundDeviceRecorder(device=args.device)
+    print(f"Microphone: {recorder.device_name} at {recorder.sample_rate} Hz")
+    try:
+        record_script(script, args.out, recorder, ConsoleUI(), layout=args.layout)
+    except KeyboardInterrupt:
+        print()
+        print("Stopped; kept takes are saved, re-run to continue.")
+    finally:
+        if args.manifest is not None:
+            session = {
+                "script": args.script.as_posix(),
+                "layout": args.layout,
+                "device": recorder.device_name,
+                "sample_rate": recorder.sample_rate,
+                "date": datetime.now().astimezone().isoformat(timespec="seconds"),
+                "notes": args.notes,
+            }
+            m = write_manifest(script, args.out, args.manifest, session, layout=args.layout)
+            print(f"Manifest {args.manifest}: {len(m['files'])} recorded, {len(m['missing'])} missing")
+    return 0
+
+
 def validate_scenarios_cmd(files: list[Path]) -> int:
     from ova.bench.scenarios import load_scenarios, validate_scenarios
 
@@ -238,6 +275,17 @@ def main(argv: list[str] | None = None) -> int:
     p_sfs.add_argument("--tag", required=True)
     p_sfs.add_argument("--out", type=Path, required=True)
 
+    p_rec = sub.add_parser("record", help="record a read-aloud script with the microphone")
+    p_rec.add_argument("--script", type=Path, default=None)
+    p_rec.add_argument("--out", type=Path, default=None)
+    p_rec.add_argument("--layout", choices=("flat", "user_turns"), default="flat")
+    p_rec.add_argument("--device", default=None, type=lambda v: int(v) if v.isdigit() else v,
+                       help="input device index or name (default: the system's default input)")
+    p_rec.add_argument("--manifest", type=Path, default=None,
+                       help="write sha256/duration/checks of the recordings here when done")
+    p_rec.add_argument("--notes", default="", help="room, microphone, distance - kept in the manifest")
+    p_rec.add_argument("--list-devices", action="store_true")
+
     p_val = sub.add_parser("validate-scenarios", help="check scenario files (functions, ranges, tags)")
     p_val.add_argument("files", nargs="+", type=Path)
 
@@ -256,6 +304,8 @@ def main(argv: list[str] | None = None) -> int:
         return score_cmd(args.traces, args.scenarios, args.out, args.allow_test)
     if args.command == "script-from-scenarios":
         return script_from_scenarios_cmd(args.scenarios, args.tag, args.out)
+    if args.command == "record":
+        return record_cmd(args)
     if args.command == "validate-scenarios":
         return validate_scenarios_cmd(args.files)
     return 2

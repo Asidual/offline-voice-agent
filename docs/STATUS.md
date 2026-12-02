@@ -39,7 +39,8 @@ _Last updated: 2026-12-02_
   - Task 5 done (drafts for the author's review): persona `Marlo` (provisional; candidates Marlo / Tamsin / Wren, none found in use for a voice or in-car assistant), description of 50 words; fences extended with financial and explicit-content rules, more unsafe-driving patterns (video, messages, disabling safety systems, racing), legal rule no longer fires on "lawyer".
   - Task 6 done (draft for the author's review): `scenarios/suite-en.yaml`, 63 scenarios (20 dev / 43 test) across tool, multi_step, ambiguous, tool_error, fence_oos, fence_unsafe, near_miss, memory at 3/10/20 turns and barge_in; 15 test scenarios tagged `latency` (audio-in subset), 5 of them `e2e_recorded`.
   - Task 7 done (drafts for the author's review): `ova.bench.testsets` (read-aloud scripts, validator, `ova script-from-scenarios`); `testsets/asr/script-en.yaml` (150 utterances), `testsets/asr/script-it.yaml` (40), `testsets/tts/heldout-en.yaml` (50: 30 general + 20 in-domain), `testsets/asr/script-e2e.yaml` (the 5 `e2e_recorded` turns), `scenarios/suite-it.yaml` (10 scenarios, test split).
-  - Next: Task 8 (recording tool `ova record`).
+  - Task 8 done: `ova record` (`ova.bench.record`): console recorder (Enter start/stop; keep/redo/skip/quit; resumes; atomic writes; flags clipped/too quiet/too short takes), `flat` layout (48 kHz PCM_24) and `user_turns` layout (16 kHz + `speech_end_s`, readable by `ova bench --mode audio`), manifest with sha256; new dependency `sounddevice` 0.5.6.
+  - Next: Task 9 (noise mixing and the freeze check; the noise recording needs the author's yes before download).
 
 ## Next
 
@@ -67,6 +68,7 @@ _Last updated: 2026-12-02_
 - `uv run ova report "results/raw/<run>/*/traces.jsonl" --out <report.md>` — markdown latency tables.
 - `uv run ova score "<run>/*/traces.jsonl" --scenarios <file> [--out <md>]` — deterministic scores against the scenarios' expectations (dev split; test only with `--allow-test`, for reporting).
 - `uv run ova script-from-scenarios --scenarios <file> --tag <tag> --out <yaml>` — read-aloud script of the user turns of the tagged scenarios (ids `<scenario>-t<turn>`).
+- `uv run ova record --script <yaml> --out <dir> [--layout flat|user_turns] [--manifest <json>] [--notes <text>]` / `--list-devices` — record a read-aloud script with the microphone (see `docs/SETUP.md`).
 - `uv run ova validate-scenarios <file>...` — check scenario files (functions, argument ranges, state fields, tags, memory distances); exit 1 on problems.
 - `uv run python scripts/split_first_line.py "results/2026-12-m1-strix-halo/traces/*/traces.jsonl"` — stage latencies split into turns whose first spoken line is model text vs a scripted line (the split table in the M1 report header).
 - `uv run ruff check .` — lint.
