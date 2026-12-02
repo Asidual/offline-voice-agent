@@ -1,0 +1,196 @@
+import json
+import time
+from pathlib import Path
+
+import numpy as np
+import pytest
+import soundfile as sf
+from fakes import FakeASR, FakeVAD, J, make_deps
+
+from ova.bench import runner
+from ova.bench.runner import run_bench
+from ova.bench.scenarios import load_scenarios
+from ova.engines.vad import VADEvent
+from ova.trace import derive_metrics
+
+REPO = Path(__file__).resolve().parents[2]
+SMOKE = REPO / "scenarios" / "smoke.yaml"
+CFG = REPO / "configs" / "bench" / "strix-igpu.yaml"
+SAY = J(say="Okay, I have done that for you right now.")
+SR = 16000
+
+
+def read_jsonl(path: Path) -> list[dict]:
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+
+
+@pytest.fixture(autouse=True)
+def fast_bench(monkeypatch):
+    """Short trailing silence and no gap between audio turns; a fixed host description."""
+    monkeypatch.setattr(runner, "TRAILING_SILENCE_S", 0.2)
+    monkeypatch.setattr(runner, "TURN_GAP_S", 0.0)
+    monkeypatch.setattr(runner, "host_info", lambda: ({"cpu": "test-cpu"}, {}))
+
+
+def text_factory():
+    return make_deps([SAY] * 20), FakeVAD({}), FakeASR(["unused"])
+
+
+async def run_bench_with_fakes(tmp_path, mode="text", repeats=1, scenarios=SMOKE, **kw):
+    return await run_bench(CFG, scenarios, mode, repeats, tmp_path / "out",
+                           deps_factory=kw.pop("deps_factory", text_factory), **kw)
+
+
+def one_turn_audio(tmp_path, text="Set the temperature to 22 degrees.", seconds=0.3,
+                   json_text=None) -> tuple[Path, Path]:
+    """A scenario file with one one-turn scenario, and its user-turn WAV (`seconds` of noise)."""
+    scen = tmp_path / "one.yaml"
+    scen.write_text(f'scenarios:\n  - id: a\n    turns:\n      - user: "{text}"\n', encoding="utf-8")
+    turns = tmp_path / "turns"
+    (turns / "a").mkdir(parents=True)
+    rng = np.random.default_rng(0)
+    sf.write(turns / "a" / "0.wav", rng.uniform(-0.3, 0.3, round(seconds * SR)), SR, subtype="PCM_16")
+    meta = {"speech_end_s": seconds, "text": text if json_text is None else json_text}
+    (turns / "a" / "0.json").write_text(json.dumps(meta), encoding="utf-8")
+    return scen, turns
+
+
+def audio_factory(vad_script, vads=None):
+    def factory():
+        vad = FakeVAD(vad_script)
+        if vads is not None:
+            vads.append(vad)
+        return make_deps([SAY] * 5), vad, FakeASR(["set the temperature to 22"])
+    return factory
+
+
+# --- brief tests ----------------------------------------------------------------------------
+
+
+async def test_text_mode_runner_with_fakes(tmp_path):
+    traces = read_jsonl(await run_bench_with_fakes(tmp_path, mode="text", repeats=2))
+    assert sum(1 for t in traces if not t["values"].get("warmup")) == 2 * 11  # 11 turns in smoke.yaml
+    assert all("ttfa_ms" in derive_metrics(t) for t in traces)
+
+
+async def test_audio_mode_sets_true_end_and_v2v(tmp_path):
+    scen, turns = one_turn_audio(tmp_path)  # 0.3 s = 15 frames; FakeVAD ends the turn at its end
+    vad_script = {0: [VADEvent("speech_start")], 14: [VADEvent("end_of_turn")]}
+    path = await run_bench_with_fakes(tmp_path, mode="audio", scenarios=scen, user_turns_dir=turns,
+                                      deps_factory=audio_factory(vad_script))
+    t = read_jsonl(path)[-1]
+    assert not t["values"]["warmup"]
+    assert "user_speech_end_true" in t["events"]
+    assert derive_metrics(t)["v2v_ms"] >= derive_metrics(t)["ttfa_ms"]
+
+
+# --- run order, tags, run.json ----------------------------------------------------------------
+
+
+async def test_run_order_is_warmup_then_repeat_major(tmp_path):  # R21
+    traces = read_jsonl(await run_bench_with_fakes(tmp_path, repeats=2))
+    got = [(t["values"]["warmup"], t["values"]["repeat"], t["values"]["scenario"],
+            t["values"]["turn_index"]) for t in traces]
+    scenarios = load_scenarios(SMOKE)
+    warm = scenarios[-1]  # not the first measured scenario: its prompts would be cache hits
+    expected = [(True, None, warm.id, i) for i in range(len(warm.turns))]
+    for r in range(2):  # every scenario once, then every scenario again
+        expected += [(False, r, s.id, i) for s in scenarios for i in range(len(s.turns))]
+    assert got == expected
+    assert all(t["values"]["user_text"] for t in traces)
+
+
+async def test_llm_idle_gap_recorded_from_previous_llm_request(tmp_path):  # R22
+    traces = read_jsonl(await run_bench_with_fakes(tmp_path))
+    with_llm = [t for t in traces if "llm_request" in t["events"]]
+    assert with_llm[0]["values"]["warmup"]
+    assert "llm_idle_gap_ms" not in with_llm[0]["values"]  # first LLM request of the run
+    assert all(t["values"]["llm_idle_gap_ms"] >= 0 for t in with_llm[1:])
+    # a fenced turn (no LLM call) has no gap
+    medical = next(t for t in traces if t["values"]["user_text"].startswith("What medication"))
+    assert "llm_request" not in medical["events"] and "llm_idle_gap_ms" not in medical["values"]
+
+
+async def test_idle_gap_spans_the_time_without_llm_requests(tmp_path, monkeypatch):
+    slow = 0.3
+
+    def factory():
+        deps, vad, asr = text_factory()
+        orig = deps.fences.precheck
+
+        def precheck(text):  # stalls the fenced turn only, so no LLM request runs meanwhile
+            if text.startswith("What medication"):
+                time.sleep(slow)
+            return orig(text)
+        deps.fences.precheck = precheck
+        return deps, vad, asr
+
+    traces = read_jsonl(await run_bench_with_fakes(tmp_path, deps_factory=factory))
+    after = next(t for t in traces
+                 if t["values"]["user_text"].startswith("Then just turn") and not t["values"]["warmup"])
+    assert after["values"]["llm_idle_gap_ms"] >= slow * 1000
+
+
+async def test_run_json_records_reproducibility_metadata(tmp_path):
+    path = await run_bench_with_fakes(tmp_path, repeats=1)
+    assert path.name == "traces.jsonl" and path.parent.parent == tmp_path / "out"
+    info = json.loads((path.parent / "run.json").read_text(encoding="utf-8"))
+    assert info["config_id"] == "strix-igpu-q4"
+    assert info["backend_label"] == "Strix Halo iGPU (Vulkan) · Q4"
+    assert info["mode"] == "text" and info["repeats"] == 1 and info["completed"] is True
+    assert info["cold_start_s"] is None and "cold_start_s" in info["unavailable"]
+    assert info["peak_rss_mb"]["ova"] > 0
+    assert info["host"] == {"cpu": "test-cpu"}
+    assert info["software"]["python"].startswith("3.12")
+    assert "numpy" in info["software"]["packages"]
+    assert len(info["git"]["commit"]) == 40 and isinstance(info["git"]["dirty"], bool)
+    assert info["turns"] == {"warmup": 2, "measured": 11, "no_turn": 0, "traces": 13}
+    assert "C:" not in json.dumps(info["config"])  # paths are repo-relative
+
+
+# --- audio feeding --------------------------------------------------------------------------
+
+
+class _TimedVAD(FakeVAD):
+    def __init__(self, script):
+        super().__init__(script)
+        self.times: list[int] = []
+
+    def process(self, frame):
+        self.times.append(time.perf_counter_ns())
+        return super().process(frame)
+
+
+async def test_audio_frames_follow_an_absolute_real_time_schedule(tmp_path):
+    scen, turns = one_turn_audio(tmp_path, seconds=0.6)
+    vads: list[_TimedVAD] = []
+
+    def factory():
+        vad = _TimedVAD({0: [VADEvent("speech_start")], 29: [VADEvent("end_of_turn")]})
+        vads.append(vad)
+        return make_deps([SAY] * 5), vad, FakeASR(["set the temperature to 22"])
+
+    path = await run_bench_with_fakes(tmp_path, mode="audio", scenarios=scen,
+                                      user_turns_dir=turns, deps_factory=factory)
+    times = vads[-1].times
+    n = len(times)
+    assert n == round((0.6 + 0.2) * SR) // 320  # clip + trailing silence, in 20 ms frames
+    span_ms = (times[-1] - times[0]) / 1e6
+    assert (n - 1) * 20 - 2 <= span_ms <= (n - 1) * 20 + 30  # paced, no accumulated drift
+    t = read_jsonl(path)[-1]
+    assert 0 <= t["values"]["feed_max_lag_ms"] < 50
+
+
+async def test_audio_turn_without_vad_end_writes_a_no_turn_trace(tmp_path):
+    scen, turns = one_turn_audio(tmp_path)
+    path = await run_bench_with_fakes(tmp_path, mode="audio", scenarios=scen,
+                                      user_turns_dir=turns, deps_factory=audio_factory({}))
+    traces = read_jsonl(path)
+    assert [t["values"].get("no_turn") for t in traces] == [True, True]  # warm-up + run
+
+
+async def test_audio_mode_rejects_stale_user_turns(tmp_path):
+    scen, turns = one_turn_audio(tmp_path, json_text="Something else.")
+    with pytest.raises(ValueError, match="synth-user-turns"):
+        await run_bench_with_fakes(tmp_path, mode="audio", scenarios=scen, user_turns_dir=turns,
+                                   deps_factory=audio_factory({}))

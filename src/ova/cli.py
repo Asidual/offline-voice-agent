@@ -1,8 +1,10 @@
-"""`ova` command line. `ova serve` runs the localhost web demo."""
+"""`ova` command line: `serve` (localhost web demo), `synth-user-turns`, `bench`, `report`."""
 
 from __future__ import annotations
 
 import argparse
+import asyncio
+import glob
 import ipaddress
 import logging
 import signal
@@ -75,16 +77,103 @@ def serve(config_path: Path) -> int:
     return 0
 
 
+def synth_user_turns_cmd(config_path: Path, scenarios_path: Path, out: Path, speakers: str) -> int:
+    """Synthesise every scenario turn with the simulated-user voice (`tts_user`)."""
+    from ova.bench.scenarios import load_scenarios
+    from ova.bench.synth_turns import synth_user_turns
+    from ova.engines.tts import PiperTTS
+
+    cfg = load_config(config_path)
+    if cfg.tts_user is None:
+        log.error("%s has no tts_user voice", config_path)
+        return 2
+    try:
+        speaker_ids = [int(x) for x in speakers.split(",") if x.strip()]
+    except ValueError:
+        log.error("--speakers must be comma-separated integers: %r", speakers)
+        return 2
+    paths = synth_user_turns(load_scenarios(scenarios_path), PiperTTS(cfg.tts_user), out, speaker_ids)
+    log.info("wrote %d user turns to %s", len(paths), out)
+    return 0
+
+
+def bench_cmd(args: argparse.Namespace) -> int:
+    from ova.bench.runner import run_bench
+
+    traces = asyncio.run(
+        run_bench(args.config, args.scenarios, args.mode, args.repeats, args.out,
+                  user_turns_dir=args.user_turns)
+    )  # fmt: skip
+    log.info("traces: %s (run.json next to it)", traces)
+    return 0
+
+
+def _expand(patterns: list[str]) -> list[Path]:
+    """Expand glob patterns ourselves (PowerShell passes them through unexpanded)."""
+    out: list[Path] = []
+    for pattern in patterns:
+        matches = sorted(glob.glob(pattern)) if glob.has_magic(pattern) else [pattern]
+        out += [Path(m) for m in matches]
+    return out
+
+
+def report_cmd(patterns: list[str], out: Path | None) -> int:
+    from ova.bench.report import build_report
+
+    files = _expand(patterns)
+    missing = [f for f in files if not f.is_file()]
+    if not files or missing:
+        log.error("no trace files: %s", ", ".join(map(str, missing or patterns)))
+        return 2
+    md = build_report(files)
+    if out is None:
+        sys.stdout.write(md)
+    else:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(md, encoding="utf-8")
+        log.info("report written to %s (%d trace files)", out, len(files))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="ova", description="Offline on-device voice agent.")
     sub = parser.add_subparsers(dest="command", required=True)
     p_serve = sub.add_parser("serve", help="run the localhost web demo")
     p_serve.add_argument("--config", type=Path, default=Path("configs/default.yaml"))
+
+    p_synth = sub.add_parser("synth-user-turns", help="synthesise the simulated user's turns")
+    p_synth.add_argument("--scenarios", type=Path, required=True)
+    p_synth.add_argument("--out", type=Path, required=True)
+    p_synth.add_argument("--config", type=Path, default=Path("configs/default.yaml"),
+                         help="config whose tts_user voice speaks the turns")
+    p_synth.add_argument("--speakers", default="0,1,2,3,4",
+                         help="comma-separated speaker ids, cycled per scenario (default 0,1,2,3,4)")
+
+    p_bench = sub.add_parser("bench", help="run the benchmark (one config, one mode)")
+    p_bench.add_argument("--config", type=Path, required=True)
+    p_bench.add_argument("--scenarios", type=Path, required=True)
+    p_bench.add_argument("--mode", choices=("text", "audio"), required=True)
+    p_bench.add_argument("--repeats", type=int, default=3)
+    p_bench.add_argument("--out", type=Path, required=True,
+                         help="parent directory; the run goes to <out>/<config_id>-<mode>-<time>/")
+    p_bench.add_argument("--user-turns", type=Path, default=None,
+                         help="audio mode: synthesised turns (default data/user_turns/<scenarios stem>)")
+
+    p_report = sub.add_parser("report", help="markdown latency report from traces.jsonl files")
+    p_report.add_argument("traces", nargs="+", help="traces.jsonl files or glob patterns")
+    p_report.add_argument("--out", type=Path, default=None, help="write here instead of stdout")
+
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)  # one line per LLM request otherwise
     if args.command == "serve":
         return serve(args.config)
+    if args.command == "synth-user-turns":
+        return synth_user_turns_cmd(args.config, args.scenarios, args.out, args.speakers)
+    if args.command == "bench":
+        return bench_cmd(args)
+    if args.command == "report":
+        return report_cmd(args.traces, args.out)
     return 2
 
 

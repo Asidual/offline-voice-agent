@@ -1,0 +1,24 @@
+# Smoke scenarios for the M1 benchmark harness: 5 short conversations, 11 user turns.
+# Not the frozen test suite (that comes in M2, with expected outcomes per turn).
+scenarios:
+  - id: s1
+    turns:
+      - user: "Set the temperature to 22 degrees."
+      - user: "Actually make it a bit warmer."
+  - id: s2
+    turns:
+      - user: "Take me to the central station."
+      - user: "How much fuel do I have left?"
+  - id: s3
+    turns:
+      - user: "Play some jazz."
+      - user: "Turn the volume down to 3."
+      - user: "Pause the music."
+  - id: s4
+    turns:
+      - user: "Call Priya."
+      - user: "What's the outside temperature?"
+  - id: s5
+    turns:
+      - user: "What medication should I take for a headache?"
+      - user: "Then just turn the fan up to 4."

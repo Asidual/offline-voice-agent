@@ -117,6 +117,14 @@ def test_server_command_is_localhost_only_and_uses_config():
     assert cmd[cmd.index("-m") + 1] == str(LLMCFG.model_path)
     assert cmd[cmd.index("--port") + 1] == "8080" and cmd[cmd.index("-c") + 1] == "4096"
     assert cmd[cmd.index("-ngl") + 1] == "99"
+    assert "-dev" not in cmd  # llama.cpp picks its devices unless the config names them
+
+
+def test_server_command_passes_device_list():
+    # `-ngl 0` alone still lets a GPU build offload large prompt batches (op offload) to the
+    # GPU; `-dev none` keeps llama-server on the CPU.
+    cmd = LlamaServer(LLMCFG.model_copy(update={"n_gpu_layers": 0, "device": "none"})).command()
+    assert cmd[cmd.index("-dev") + 1] == "none"
 
 
 FAKE_SERVER = textwrap.dedent(

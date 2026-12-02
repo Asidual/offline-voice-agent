@@ -40,6 +40,9 @@ class LLMCfg(_Cfg):
     port: int
     ctx: int
     n_gpu_layers: int
+    # llama-server `-dev`: comma-separated devices to offload to; "none" = CPU only. Unset = all
+    # devices. `n_gpu_layers: 0` alone still lets a GPU build run large prompt batches on the GPU.
+    device: str | None = None
     temperature: float
     seed: int
     max_tokens: int

@@ -122,7 +122,7 @@ class LlamaServer:
 
     def command(self) -> list[str]:
         c = self._cfg
-        return [
+        cmd = [
             str(c.server_binary),
             "-m", str(c.model_path),
             "--port", str(c.port),
@@ -130,6 +130,9 @@ class LlamaServer:
             "-ngl", str(c.n_gpu_layers),
             "--host", _LOCALHOST,
         ]  # fmt: skip
+        if c.device is not None:
+            cmd += ["-dev", c.device]
+        return cmd
 
     def start(self, timeout_s: float = 120) -> float:
         """Launch the server and wait for GET /health == 200. Returns the startup seconds."""

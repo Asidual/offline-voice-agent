@@ -35,9 +35,12 @@ class PiperTTS:
     def sample_rate(self) -> int:
         return int(self._tts.sample_rate)
 
-    def synthesize(self, text: str) -> np.ndarray:
-        """Speak `text`; returns float32 mono samples at `sample_rate` (empty for blank text)."""
+    def synthesize(self, text: str, speaker_id: int | None = None) -> np.ndarray:
+        """Speak `text` (with the configured speaker unless `speaker_id` is given, for
+        multi-speaker voices); returns float32 mono samples at `sample_rate` (empty for blank
+        text)."""
         if not text.strip():
             return np.zeros(0, np.float32)
-        audio = self._tts.generate(text, sid=self._speaker_id, speed=self._speed)
+        sid = self._speaker_id if speaker_id is None else speaker_id
+        audio = self._tts.generate(text, sid=sid, speed=self._speed)
         return np.asarray(audio.samples, np.float32)

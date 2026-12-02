@@ -60,8 +60,9 @@ uv run pytest --run-models -q        # integration tests (models + llama-server 
 uv run python scripts/fetch_models.py --only <name> --record   # fetch an asset (ask the author first)
 uv run ova serve --config configs/default.yaml                  # web demo at http://127.0.0.1:8765
 uv run python scripts/e2e_ws_check.py                          # end-to-end check of the demo (real models)
+uv run ova synth-user-turns --scenarios <file> --out data/user_turns/<name>   # user speech for audio mode
 uv run ova bench --config <cfg> --scenarios <file> --mode text|audio --repeats N --out results/raw/<run>
-uv run ova report results/raw/<run>/*/traces.jsonl --out <report.md>
+uv run ova report "results/raw/<run>/*/traces.jsonl" --out <report.md>     # quotes: ova expands the glob
 ```
 
 (Commands become available as milestone 1 is implemented; `docs/STATUS.md` says which exist.)

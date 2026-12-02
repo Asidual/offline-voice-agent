@@ -50,6 +50,20 @@ Python must be 3.12: AMD's PyTorch-on-Windows (ROCm) builds, needed later for th
 - uvicorn needs a WebSocket library to serve `/ws`; the project depends on **`websockets`** (pure Python with an optional C speed-up; also used as the client in `scripts/e2e_ws_check.py`).
 - `uv run python scripts/e2e_ws_check.py` checks the demo end to end with the real models, without a microphone: it starts `ova serve`, streams user speech synthesised with the simulated-user voice to `/ws` at real-time pace, checks a tool call, a two-pass answer, a barge-in, that every socket of the server and llama-server is on 127.0.0.1, and that Ctrl+Break leaves no llama-server behind. Server output goes to `data/logs/e2e-serve-<timestamp>.log`. Needs ports 8080 and 8765 free.
 
+### Benchmark harness (`ova synth-user-turns`, `ova bench`, `ova report`)
+
+Nothing new to install; it uses the assets above. Needs port 8080 free (the bench starts its own llama-server; if one is left over, the start fails with a "port in use" message).
+
+1. Simulated-user speech (once per scenario file, needed for audio mode only):
+   `uv run ova synth-user-turns --scenarios scenarios/smoke.yaml --out data/user_turns/smoke`
+   writes `<scenario>/<n>.wav` (16 kHz) + `<n>.json` (`speech_end_s`, text, speaker) and `turns.json`, spoken by the `tts_user` voice of `configs/default.yaml` (Piper LibriTTS-R, CC BY 4.0, synthetic user speech only). `--speakers 0,1,2,3,4` (default) are the speaker ids, cycled per scenario. Takes a few seconds.
+2. A run (one config, one mode):
+   `uv run ova bench --config configs/bench/strix-igpu.yaml --scenarios scenarios/smoke.yaml --mode text|audio --repeats 3 --out results/raw/<run>`
+   writes `results/raw/<run>/<config_id>-<mode>-<timestamp>/traces.jsonl` (one line per user turn) and `run.json` (config, git commit and dirty flag, Python and package versions, OS/CPU/GPU and Windows GPU driver version, llama.cpp tag, `llama-server --version` and launch arguments, the GGUF's sha256 checked against the manifest, cold start, peak RSS; a field that cannot be determined is null with its reason under `unavailable`). `results/raw/` is git-ignored. Audio mode reads the clips from `data/user_turns/<scenarios file stem>` unless `--user-turns` says otherwise, and runs in real time (smoke, 1 repeat: ~1 min; text mode: ~15 s).
+3. The report: `uv run ova report "results/raw/<run>/*/traces.jsonl" --out <report.md>` (the CLI expands the glob itself, so it works from PowerShell) - one table per config x mode with p50/p95/n per stage.
+
+Bench configs: `configs/bench/strix-cpu.yaml` (LLM on the CPU: `n_gpu_layers: 0` and `device: none`, i.e. `llama-server -dev none`) and `configs/bench/strix-igpu.yaml` (LLM on the Radeon 8050S via Vulkan, `n_gpu_layers: 99`). They are full copies of `configs/default.yaml` (the config loader has no inheritance) with only `config_id`, `backend_label` and the LLM placement changed; VAD, ASR and TTS run on the CPU in both. `-dev none` matters: with `-ngl 0` alone the Vulkan build still runs large prompt batches on the iGPU (op offload, default on) - on the reference machine a 1690-token prompt was processed at 1091 tok/s with `-ngl 0` and 777 tok/s with `-ngl 0 -dev none` (one sample each).
+
 Steps 2 and 4 (`uv sync`, `uv run pytest -q`) work now and need no models; step 3 and the `--run-models` part of step 4 work for the LLM and audio engines; the rest arrives as milestone 1 is implemented (see `docs/STATUS.md`).
 
 `uv sync` installs the runtime dependencies (numpy, scipy, sherpa-onnx, httpx, FastAPI, uvicorn, websockets, pydantic v2, PyYAML, psutil, soundfile) and the dev group (pytest, pytest-asyncio, ruff) into `.venv`, and installs the project itself (import name `ova`, source in `src/ova`, console script `ova`). Python is pinned to 3.12 in `.python-version`.
