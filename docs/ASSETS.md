@@ -13,6 +13,7 @@ _Every downloaded or external asset is listed here, in the same commit that adds
 
 Notes:
 
+- Milestone 1 is complete for this list (checked 2026-12-02): the six rows above are every asset fetched in M1, one per `models/manifest.yaml` entry, each with the manifest's sha256. Data generated locally from them is not listed as an asset: the simulated-user clips (`data/user_turns/`, made with `ova synth-user-turns`, provenance and WAV sha256 in each audio-in `run.json`) and the benchmark traces (`results/raw/`), both git-ignored.
 - llama.cpp: pinned to build `b12924`, the newest build with Windows assets on 2026-12-02. The repository's "latest" release (`v1.1.0`) carries no binaries; the `bNNNN` releases are the downloadable builds. The zip's sha256 equals the digest GitHub publishes for the asset.
 - Qwen3-1.7B: the official `Qwen/Qwen3-1.7B-GGUF` repo only offers Q8_0 (no Q4_K_M), so the Q4_K_M file comes from the `unsloth/Qwen3-1.7B-GGUF` quantizer repo, pinned to a commit. The file's sha256 equals the LFS hash Hugging Face lists for it.
 - Fetch: `uv run python scripts/fetch_models.py` (reads `models/manifest.yaml`, verifies sha256). `bin/` and the contents of `models/` are git-ignored; only `models/manifest.yaml` is committed.

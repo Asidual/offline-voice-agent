@@ -20,16 +20,23 @@ _Last updated: 2026-12-02_
 - M1 Task 10 done: `ova.pipeline.session.Session` - audio in (resampled per push to 16 kHz, 20 ms frames, VAD), pending segment per `speech_start` with partial transcripts every `partial_interval_ms`, final decode on `end_of_turn` then `run_agent_turn` as a task; empty/noise transcripts end without an LLM call (`empty_transcript`); barge-in while a turn runs or the client plays (>= `barge_in_min_speech_ms` of `is_speech` frames) cancels the turn and sends `stop_audio`, shorter speech during the agent is dropped (`ignored_during_agent`); spoken AI disclosure at `start()`; `inject_text` for text mode; trace written and `metrics` event sent after each turn. ASR decodes serialised by `ova.pipeline.decoder.SerialDecoder` (R12). `FakeVAD`/`FakeASR` in `tests/fakes.py`.
 - M1 Task 11 done: localhost web demo. `ova.server.app.create_app` serves the static browser client (`src/ova/server/static/`: plain HTML/JS/CSS, mic and player AudioWorklets, nothing loaded from elsewhere, `default-src 'self'` CSP) and one `Session` per WebSocket at `/ws` (protocol in the module docstring; one client at a time, a second connection is closed with code 1013). `ova.runtime.Runtime` loads the engines once and builds fresh per-session deps (VAD, memory, vehicle) - Task 12 reuses it. `ova serve` starts llama-server, serves on 127.0.0.1:8765 and stops llama-server on Ctrl+C / Ctrl+Break; demo traces go to `data/traces/`. `Session.close()` cancels a running turn on disconnect; each turn speaks through its own sink, revoked before `stop_audio`, so a cancelled turn sends no audio after it; playback-only barge-in is marked `barge_in_playback` and every barge-in marks `barge_speech_onset` and `barge_in` events (R16). Barge-in counts `is_speech` frames from the speech's onset while the agent is active, bridging dips under 200 ms (R19), instead of waiting for the VAD's `speech_start`. Verified end to end with real models by `scripts/e2e_ws_check.py` (R18; outcomes and numbers in the task report). A human check with a real microphone in Chrome/Edge is still to do at the end of M1.
 - M1 Task 12 done: benchmark harness `ova.bench` - `scenarios` (`scenarios/smoke.yaml`: 5 scenarios, 11 turns), `synth_turns` (simulated-user WAVs with the LibriTTS-R voice, speaker cycled per scenario, `speech_end_s` per clip), `runner` (`run_bench`: starts llama-server, warm-up scenario, then repeat-major runs (R21) of fresh `Session`s in text mode (`inject_text`) or audio mode (clip + 1.5 s silence in 20 ms frames on an absolute real-time schedule, thread-paced, with the true speech end); per-turn tags incl. `llm_idle_gap_ms` (R22); `traces.jsonl` + `run.json` with the reproducibility metadata), `resources` (peak RSS per process), `report` (one p50/p95/n table per config x mode, filler and idle-gap disclosure, R14/R22). Bench configs `configs/bench/strix-cpu.yaml` (LLM `-ngl 0 -dev none`: CPU only) and `configs/bench/strix-igpu.yaml`. `LLMCfg.device` (llama-server `-dev`) added; `PiperTTS.synthesize` takes an optional `speaker_id`. Smoke run (iGPU, 1 repeat, text and audio) in the task report; not a published result.
+- M1 Task 13 done: first latency numbers on the Strix Halo dev machine, CPU row (LLM `-ngl 0 -dev none`) and iGPU row (LLM on the Radeon 8050S via Vulkan), text-in and audio-in, smoke scenarios x 3 repeats (33 measured turns per table): `results/2026-12-m1-strix-halo/report.md` (hand-written header with limits and a three-line reading) and the four `run-<config_id>-<mode>.json`. Audio-in voice-to-voice p50 / p95: CPU 1441.5 / 2055.0 ms, iGPU 1075.5 / 1335.5 ms, both above the ~800 ms reference (spec section 8), of which ~660 ms is end-of-turn delay. These are smoke scenarios, not the frozen M2 suite.
+- **Milestone 1 done** (branch `m1-skeleton`, not merged, not pushed).
 
 ## In progress
 
-- Milestone 1, executing the plan task by task on branch `m1-skeleton`.
+- Nothing. Milestone 1 is complete; the branch waits for the final review.
 
 ## Next
 
-- M1 Task 13: first numbers on Strix Halo (CPU and iGPU, text and audio, 3 repeats each) with the harness from Task 12.
-- End of M1: the author tries the demo with a real microphone (Chrome/Edge on http://127.0.0.1:8765).
-- Then plans for M2 (frozen test sets) … M7 (video, README, write-up), one at a time.
+- Final review of the `m1-skeleton` branch, including triage of the deferred minor findings recorded during M1 (the `/ws` Origin check and hello timeout first).
+- Then the M2 plan (frozen test sets), and later M3 … M7 (video, README, write-up), one plan at a time.
+
+## Open items carried out of M1
+
+- The author's check of the demo with a real microphone in Chrome/Edge (http://127.0.0.1:8765): only synthetic speech has been used so far.
+- Barge-in latency tuning (see Open questions below).
+- Deferred minor review findings recorded during M1, to triage in the final review.
 
 ## Commands that work now
 
@@ -52,6 +59,6 @@ llama.cpp b12924 (Vulkan, Windows x64) in `bin/llama.cpp/`, Qwen3-1.7B Q4_K_M in
 
 ## Open questions
 
-- Seen in the Task 12 smoke run (iGPU, 1 repeat; to watch in Task 13, not fixed): Qwen3-1.7B answered "Call Priya." with the call and an empty `say` once, so that turn had no spoken reply (the report counts such turns as "no spoken reply"); Moonshine heard "Calpria" (no call) and cut "Actually make it a bit warmer." to "... a bit war" once in audio mode.
+- Quality items seen in the M1 runs (not fixed; for the M2 test sets): on the iGPU row Qwen3-1.7B answered "Call Priya." (text-in) with the call and an empty `say` in all 3 repeats, so nothing was spoken (the CPU row spoke a reply); Moonshine heard "Call Priya." as "Call Pri" and "Then just turn the fan up to 4." as "Then just turn the flip up to" in every audio-in repeat, and the model answered both as out of scope. (The Task 12 smoke run had heard "Calpria" and cut "Actually make it a bit warmer." to "... a bit war"; in Task 13 that turn was heard correctly.)
 - Before going public: the spec names the author's employer (sections 4 and 3); decide whether to keep or neutralise that wording.
 - Barge-in latency (open, to tune in a later milestone and check with a real microphone): on synthetic speech (`scripts/e2e_ws_check.py`, simulated-user voice, "Stop, that's enough, thank you."), stop_audio reached the client 439-593 ms after the speech onset in the last 3 runs (all within the 600 ms bound), against a ~0.5 s target; in earlier runs with the same rule it reached up to ~980 ms from the clip start (2 of 3 over the bound). The server side is immediate (barge_in -> stop_audio 0 ms); the time is the VAD's `is_speech` flag being slow on short words like "Stop" (onset -> first speech frame 158-265 ms, up to ~700 ms when "Stop" is not flagged at all) plus the 300 ms `barge_in_min_speech_ms` count. Defaults stay as they are for now (R20): a lower threshold trades latency for false barge-ins from echo and noise.
