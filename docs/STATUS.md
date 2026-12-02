@@ -34,7 +34,8 @@ _Last updated: 2026-12-02_
 - M2 (freeze test sets) on branch `m2-test-sets`, executed inline (author's choice): plan `docs/superpowers/plans/2026-12-02-m2-freeze-test-sets.md`, 11 tasks.
   - Task 1 done: a playback-only barge-in marks the stored turn as interrupted (`Memory.mark_last_interrupted()`).
   - Task 2 done: scenario schema with per-turn expectations (`call`, `refuse`, `state`, `mentions_any`, `recall_from`, `rubric`, `interrupt`; scenario `split`, `lang`, `tags`, `initial_state`), `validate_scenarios`, `filter_scenarios`, `vehicle.validate_arguments`; CLI `ova validate-scenarios`.
-  - Next: Task 3 (runner and traces carry what scoring needs).
+  - Task 3 done: traces carry `tool_args`, `refusal` (out_of_scope / unsafe), `spoken_text`, `remember`; the runner applies `initial_state`, adds `vehicle_state`, `split`, `scenario_tags`, and cuts `interrupt: true` turns at their first audio with `Session.interrupt()` (`interrupted_by_runner` / `interrupt_missed`); `ova bench --split dev|test --tag TAG`.
+  - Next: Task 4 (deterministic scorer `ova score`).
 
 ## Next
 
@@ -58,7 +59,7 @@ _Last updated: 2026-12-02_
 - `uv run ova serve --config configs/default.yaml` — web demo at http://127.0.0.1:8765 (starts llama-server; Ctrl+C stops both). Only local Host headers; `/ws` only from the demo's own origin or with no Origin.
 - `uv run python scripts/e2e_ws_check.py` — end-to-end check of the demo with the real models (starts `ova serve`, talks to `/ws` with synthesised user speech, checks loopback-only sockets and a clean shutdown).
 - `uv run ova synth-user-turns --scenarios scenarios/smoke.yaml --out data/user_turns/smoke` — simulated-user speech for audio-mode runs.
-- `uv run ova bench --config configs/bench/strix-igpu.yaml --scenarios scenarios/smoke.yaml --mode text|audio --repeats 3 --out results/raw/<run>` — one benchmark run (also `configs/bench/strix-cpu.yaml`); writes `<run>/<config_id>-<mode>-<time>/traces.jsonl` + `run.json`.
+- `uv run ova bench --config configs/bench/strix-igpu.yaml --scenarios scenarios/smoke.yaml --mode text|audio --repeats 3 --out results/raw/<run>` — one benchmark run (also `configs/bench/strix-cpu.yaml`); writes `<run>/<config_id>-<mode>-<time>/traces.jsonl` + `run.json`. `--split dev|test` and `--tag TAG` (repeatable) select scenarios.
 - `uv run ova report "results/raw/<run>/*/traces.jsonl" --out <report.md>` — markdown latency tables.
 - `uv run ova validate-scenarios <file>...` — check scenario files (functions, argument ranges, state fields, tags, memory distances); exit 1 on problems.
 - `uv run python scripts/split_first_line.py "results/2026-12-m1-strix-halo/traces/*/traces.jsonl"` — stage latencies split into turns whose first spoken line is model text vs a scripted line (the split table in the M1 report header).

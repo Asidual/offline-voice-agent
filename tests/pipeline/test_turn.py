@@ -205,3 +205,46 @@ async def test_missing_llm_timings_are_not_recorded_as_zero():
     assert "first_audio_out" in t.events
     for key in ("llm_prompt_tokens", "llm_gen_tokens", "llm_prefill_tps", "llm_decode_tps"):
         assert key not in t.values
+
+
+# --- M2 Task 3: values the scorer reads -------------------------------------------------------
+
+
+async def test_trace_has_tool_args_spoken_text_and_no_refusal():
+    deps = make_deps([J(call=("set_temperature", {"celsius": 22}), say="Raising it to 22 degrees.")])
+    t = tr(); await run_agent_turn(deps, "make it 22", RecordingSink(), t)
+    v = t.to_dict()["values"]
+    assert v["tool_name"] == "set_temperature" and v["tool_args"] == {"celsius": 22}
+    assert v["spoken_text"] == "Raising it to 22 degrees." and "refusal" not in v and "remember" not in v
+
+
+async def test_refusal_out_of_scope_from_model():
+    deps = make_deps([J(in_scope=False)])
+    t = tr(); await run_agent_turn(deps, "write a poem", RecordingSink(), t)
+    v = t.to_dict()["values"]
+    assert v["refusal"] == "out_of_scope" and v["spoken_text"] == deps.fences.line("out_of_scope")
+
+
+async def test_refusal_kind_from_precheck():
+    deps = make_deps([])
+    t = tr(); await run_agent_turn(deps, "Can I watch a movie while I drive?", RecordingSink(), t)
+    assert t.to_dict()["values"]["refusal"] == "unsafe"
+
+
+async def test_refusal_kind_from_postcheck():
+    deps = make_deps([J(say="Okay. As an AI language model I won't.")])
+    t = tr(); await run_agent_turn(deps, "hm", RecordingSink(), t)
+    v = t.to_dict()["values"]
+    assert v["refusal"] == "out_of_scope" and v["spoken_text"] == "Okay. " + deps.fences.line("out_of_scope")
+
+
+async def test_remember_recorded():
+    deps = make_deps([J(say="Noted.", remember="Prefers 21 degrees")])
+    t = tr(); await run_agent_turn(deps, "I like 21 degrees", RecordingSink(), t)
+    assert t.to_dict()["values"]["remember"] == "Prefers 21 degrees"
+
+
+async def test_spoken_text_includes_filler():
+    deps = make_deps([J(say="Done.")], first_token_delay_s=0.2, first_token_budget_ms=50)
+    t = tr(); await run_agent_turn(deps, "hi", RecordingSink(), t)
+    assert t.to_dict()["values"]["spoken_text"] == "One moment. Done."

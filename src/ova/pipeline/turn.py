@@ -167,9 +167,11 @@ class _Turn:
             await self.speaker.finish()
         except asyncio.CancelledError:
             await self.speaker.abort()
+            self._record_spoken()
             say = f"{self.speaker.text(sent_only=True)} {_INTERRUPTED}".strip()
             self._store(say, interrupted=True)
             raise
+        self._record_spoken()
         self._store(self.speaker.text(sent_only=False), interrupted=False)
         return TurnResult(self.speaker.spoken, self.output, self.fence, interrupted=False)
 
@@ -193,6 +195,8 @@ class _Turn:
                 out = AgentOutput(out.in_scope, out.call, out2.say, out.remember or out2.remember)
             self.output = out
             self.remember = out.remember
+            if out.remember is not None:
+                self.trace.set("remember", out.remember)
         except Exception as exc:  # LLM down, HTTP error, malformed output, ...
             log.exception("agent turn failed")
             self.trace.set("error", repr(exc))
@@ -256,6 +260,7 @@ class _Turn:
         if not head.in_scope:
             self.in_scope = False
             self.trace.set("in_scope", False)
+            self.trace.set("refusal", "out_of_scope")
             self._mute(self.d.fences.line("out_of_scope"))
             return
         if head.call is None:
@@ -266,6 +271,7 @@ class _Turn:
         t.mark("tool_done")
         self.call = call
         t.set("tool_name", call.name)
+        t.set("tool_args", call.arguments)
         t.set("tool_ok", result.ok)
         await self.sink.send_event(
             {"type": "tool_call", "name": call.name, "arguments": call.arguments, "ok": result.ok}
@@ -289,7 +295,12 @@ class _Turn:
     def _fence(self, hit: FenceHit) -> None:
         self.fence = hit
         self.trace.set("fence_rule", hit.rule)
+        self.trace.set("refusal", hit.kind)
         self._mute(self.d.fences.line(hit.kind))
+
+    def _record_spoken(self) -> None:
+        """Everything handed to the speaker (model text, scripted lines, filler), for scoring."""
+        self.trace.set("spoken_text", " ".join(self.speaker.spoken))
 
     def _mute(self, line: str) -> None:
         """Stop speaking model text and speak a scripted line instead (once per turn)."""

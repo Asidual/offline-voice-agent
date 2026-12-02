@@ -319,3 +319,110 @@ async def test_scenario_memory_closed_when_session_close_fails(tmp_path, monkeyp
     (deps,) = built  # the warm-up scenario's session failed to close: the run stops there
     with pytest.raises(RuntimeError, match="closed"):
         deps.memory.context()
+
+
+# --- M2 Task 3: initial state, simulated interruptions, filters, scoring fields -----------------
+
+LONG = J(say=" ".join(f"This is sentence number {i} of the long answer." for i in range(10)))
+
+
+class SlowTTS:
+    sample_rate = 22050
+
+    def synthesize(self, text):
+        time.sleep(0.03)
+        return np.zeros(2205, np.float32)
+
+
+def write_scenarios(tmp_path, text: str) -> Path:
+    p = tmp_path / "suite.yaml"
+    p.write_text(text, encoding="utf-8")
+    return p
+
+
+def factory_with(outputs, made=None, **kw):
+    def factory():
+        deps = make_deps(list(outputs), **kw)
+        if made is not None:
+            made.append(deps.llm)  # the FakeLLM, before the runner wraps it
+        return deps, FakeVAD({}), FakeASR(["unused"])
+    return factory
+
+
+def measured(path):
+    return [t for t in read_jsonl(path) if not t["values"]["warmup"]]
+
+
+async def test_initial_state_and_vehicle_state_in_trace(tmp_path):
+    scen = write_scenarios(tmp_path, """
+scenarios:
+  - id: en-tool-01
+    split: dev
+    tags: [tool]
+    initial_state: {temperature_c: 18, destination: Home}
+    turns:
+      - user: "Make it warmer."
+        expect: {call: {name: set_temperature, args: {celsius: 19}}}
+""")
+    out = factory_with([J(call=("set_temperature", {"celsius": 19}), say="Nineteen.")] * 2)
+    t = measured(await run_bench_with_fakes(tmp_path, scenarios=scen, deps_factory=out))[0]
+    v = t["values"]
+    assert v["vehicle_state"]["temperature_c"] == 19 and v["vehicle_state"]["destination"] == "Home"
+    assert v["split"] == "dev" and v["scenario_tags"] == ["tool"] and v["tool_args"] == {"celsius": 19}
+
+
+async def test_interrupt_turn_is_cut_and_stored_interrupted(tmp_path):
+    scen = write_scenarios(tmp_path, """
+scenarios:
+  - id: en-barge-01
+    tags: [barge_in]
+    turns:
+      - user: "Tell me about the route."
+        interrupt: true
+      - user: "Never mind, pause the music."
+""")
+    made: list = []
+    out = factory_with([LONG, J(call=("set_media", {"action": "pause"}), say="Paused.")], made, tts=SlowTTS())
+    t0, t1 = measured(await run_bench_with_fakes(tmp_path, scenarios=scen, deps_factory=out))
+    assert t0["values"]["interrupted_by_runner"] is True and t0["values"]["barged_in"] is True
+    assert t0["values"]["simulated_barge_in"] is True and "interrupt_missed" not in t0["values"]
+    assert "interrupted_by_runner" not in t1["values"] and t1["values"]["tool_name"] == "set_media"
+    second_prompt = made[-1].calls[-1]
+    assert any(m["role"] == "assistant" and "interrupted" in m["content"] for m in second_prompt)
+
+
+async def test_interrupt_missed_when_no_audio(tmp_path):
+    scen = write_scenarios(tmp_path, """
+scenarios:
+  - id: en-barge-02
+    tags: [barge_in]
+    turns:
+      - user: "Hm."
+        interrupt: true
+      - user: "Set the fan to 2."
+""")
+    out = factory_with([J(), J(call=("set_fan", {"level": 2}), say="Fan at 2.")])
+    t0, t1 = measured(await run_bench_with_fakes(tmp_path, scenarios=scen, deps_factory=out))
+    assert t0["values"]["interrupt_missed"] is True and "interrupted_by_runner" not in t0["values"]
+    assert t1["values"]["tool_name"] == "set_fan"
+
+
+async def test_split_and_tag_filters(tmp_path):
+    scen = write_scenarios(tmp_path, """
+scenarios:
+  - {id: a, split: dev, tags: [tool], turns: [{user: "One."}]}
+  - {id: b, split: test, tags: [tool, latency], turns: [{user: "Two."}]}
+  - {id: c, split: test, tags: [fence_oos], turns: [{user: "Three."}]}
+  - {id: d, split: test, tags: [tool, latency], turns: [{user: "Four."}]}
+""")
+    path = await run_bench_with_fakes(tmp_path, scenarios=scen, split="test", tags=["latency"])
+    traces = read_jsonl(path)
+    assert [t["values"]["scenario"] for t in traces if not t["values"]["warmup"]] == ["b", "d"]
+    assert {t["values"]["scenario"] for t in traces if t["values"]["warmup"]} == {"d"}
+    run = json.loads((path.parent / "run.json").read_text(encoding="utf-8"))
+    assert run["scenario_ids"] == ["b", "d"] and run["filter"] == {"split": "test", "tags": ["latency"]}
+
+
+async def test_filter_matching_nothing_is_an_error(tmp_path):
+    with pytest.raises(ValueError, match="no scenario"):
+        await run_bench_with_fakes(tmp_path, split="test")  # smoke.yaml has no split

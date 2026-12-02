@@ -102,7 +102,7 @@ def bench_cmd(args: argparse.Namespace) -> int:
 
     traces = asyncio.run(
         run_bench(args.config, args.scenarios, args.mode, args.repeats, args.out,
-                  user_turns_dir=args.user_turns)
+                  user_turns_dir=args.user_turns, split=args.split, tags=args.tag)
     )  # fmt: skip
     log.info("traces: %s (run.json next to it)", traces)
     return 0
@@ -173,6 +173,10 @@ def main(argv: list[str] | None = None) -> int:
     p_bench.add_argument("--repeats", type=int, default=3)
     p_bench.add_argument("--out", type=Path, required=True,
                          help="parent directory; the run goes to <out>/<config_id>-<mode>-<time>/")
+    p_bench.add_argument("--split", choices=("dev", "test"), default=None,
+                         help="only scenarios of this split (tune on dev only)")
+    p_bench.add_argument("--tag", action="append", default=None,
+                         help="only scenarios carrying this tag (repeatable: all must match)")
     p_bench.add_argument("--user-turns", type=Path, default=None,
                          help="audio mode: synthesised turns (default data/user_turns/<scenarios stem>)")
 

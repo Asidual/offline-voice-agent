@@ -29,6 +29,13 @@ Trace values added per turn: ``warmup``, ``scenario``, ``repeat`` (null for the 
 ``llm_request``; absent for the first and for turns without an LLM call), ``feed_max_lag_ms``
 (audio mode: the latest frame push vs its schedule). A user turn that produced no agent turn (the
 VAD never ended it) is written as a trace with ``no_turn = true``.
+
+Scenario files (`ova.bench.scenarios`): `split` / `tags` select the scenarios run (``run.json``
+``filter``); a scenario's ``initial_state`` is applied to its fresh `VehicleState`. Answered
+traces also get ``split``, ``scenario_tags`` and ``vehicle_state`` (the simulator state after the
+turn). A turn marked ``interrupt: true`` is cut at its first agent audio with
+`Session.interrupt` (a simulated barge-in, in both modes): ``interrupted_by_runner = true``, or
+``interrupt_missed = true`` when the turn ended without audio.
 """
 
 from __future__ import annotations
@@ -41,6 +48,7 @@ import threading
 import time
 from collections.abc import AsyncGenerator, Callable
 from contextlib import AsyncExitStack
+from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -58,7 +66,7 @@ from ova.bench.runinfo import (
     rel,
     software_info,
 )
-from ova.bench.scenarios import Scenario, load_scenarios
+from ova.bench.scenarios import Scenario, filter_scenarios, load_scenarios
 from ova.bench.synth_turns import UserTurnClip, load_user_turns
 from ova.config import AppConfig, load_config
 from ova.engines.llm import LLMDone, TextDelta
@@ -85,9 +93,15 @@ class NullSink:
 
     def __init__(self) -> None:
         self.audio_s = 0.0
+        self.first_audio = asyncio.Event()  # set on the current turn's first audio; cleared per turn
+
+    def next_turn(self) -> None:
+        self.audio_s = 0.0
+        self.first_audio.clear()
 
     async def send_audio(self, samples: np.ndarray, sample_rate: int) -> None:
         self.audio_s += len(samples) / sample_rate
+        self.first_audio.set()
 
     async def send_event(self, event: dict) -> None:
         pass
@@ -158,20 +172,30 @@ class _Bench:
         deps.llm = self.clock.wrap(deps.llm)
         sink, collector = NullSink(), _Collector()
         session = Session(deps, vad, asr, self.cfg, sink, collector, mode=self.mode)
-        tags: dict[str, Any] = {"warmup": warmup, "scenario": s.id, "repeat": repeat}
+        for key, value in s.initial_state.items():
+            setattr(deps.vehicle, key, value)
+        tags: dict[str, Any] = {
+            "warmup": warmup, "scenario": s.id, "repeat": repeat, "split": s.split,
+            "scenario_tags": list(s.tags),
+        }  # fmt: skip
         try:
             for i, turn in enumerate(s.turns):
                 text = turn.user
-                sink.audio_s = 0.0
+                sink.next_turn()
                 tags.update(turn_index=i, user_text=text)
                 lag_ms = None
                 if self.mode == "text":
-                    await session.inject_text(text)
+                    task = asyncio.create_task(session.inject_text(text))
                 else:
                     assert self.clips is not None
                     lag_ms = await self._feed(session, self.clips[(s.id, i)])
+                    task = asyncio.create_task(session.wait_idle())
+                extra = await self._maybe_interrupt(session, sink, task) if turn.interrupt else {}
+                await task
+                if self.mode == "audio":
                     await session.wait_idle()
-                self._record(collector.drain(), tags, lag_ms, sink.audio_s)
+                extra["vehicle_state"] = asdict(deps.vehicle)
+                self._record(collector.drain(), tags, lag_ms, sink.audio_s, extra=extra)
                 if self.mode == "audio" and TURN_GAP_S:
                     await asyncio.sleep(TURN_GAP_S)
         finally:
@@ -182,6 +206,20 @@ class _Bench:
                     self._record(leftover, tags, None, sink.audio_s, require_turn=False)
             finally:
                 deps.memory.close()
+
+    @staticmethod
+    async def _maybe_interrupt(session: Session, sink: NullSink, turn: asyncio.Task) -> dict:
+        """Cut the agent's reply at its first audio (a simulated barge-in), if audio comes before
+        the turn ends; otherwise the interruption is recorded as missed."""
+        audio = asyncio.create_task(sink.first_audio.wait())
+        try:
+            await asyncio.wait({turn, audio}, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            audio.cancel()
+        if not sink.first_audio.is_set():
+            return {"interrupt_missed": True}
+        await session.interrupt()
+        return {"interrupted_by_runner": True}
 
     async def _feed(self, session: Session, clip: UserTurnClip) -> float:
         """Push the clip + trailing silence in real time; returns the worst push lateness (ms)."""
@@ -220,7 +258,9 @@ class _Bench:
         lag_ms: float | None,
         audio_s: float,
         require_turn: bool = True,
+        extra: dict[str, Any] | None = None,
     ) -> None:
+        """Tag and write one user turn's traces; `extra` goes on the answered trace(s) only."""
         answered = [
             t for t in traces
             if not t.values.get("aborted_segment") and not t.values.get("ignored_during_agent")
@@ -246,6 +286,8 @@ class _Bench:
                 t.set("feed_max_lag_ms", lag_ms)
             if t in answered:
                 t.set("agent_audio_ms", round(audio_s * 1000))
+                for key, value in (extra or {}).items():
+                    t.set(key, value)
             self.writer.write(t)
             self.counts["traces"] += 1
         if require_turn:
@@ -285,6 +327,8 @@ async def run_bench(
     *,
     user_turns_dir: Path | None = None,
     deps_factory: DepsFactory | None = None,
+    split: str | None = None,
+    tags: list[str] | None = None,
 ) -> Path:
     """Run the benchmark; returns the path of the run's ``traces.jsonl`` (``run.json`` sits next
     to it, in ``<out_dir>/<config_id>-<mode>-<timestamp>/``). `deps_factory` replaces the real
@@ -294,7 +338,11 @@ async def run_bench(
     if repeats < 1:
         raise ValueError("repeats must be >= 1")
     cfg = load_config(cfg_path)
-    scenarios = load_scenarios(scenarios_path)
+    scenarios = filter_scenarios(load_scenarios(scenarios_path), split, tags)
+    if not scenarios:
+        raise ValueError(f"{scenarios_path}: no scenario matches split={split!r} tags={tags!r}")
+    if split == "test":
+        log.warning("running the TEST split: report its numbers, do not tune on them")
     clips = None
     if mode == "audio":
         user_turns_dir = Path(user_turns_dir or Path("data/user_turns") / Path(scenarios_path).stem)
@@ -316,6 +364,7 @@ async def run_bench(
         "config_file": rel(cfg_path),
         "scenarios_file": rel(scenarios_path),
         "scenario_ids": [s.id for s in scenarios],
+        "filter": {"split": split or "any", "tags": list(tags or [])},
         "warmup_scenario": scenarios[-1].id,
         "disclosure_played": False,
         "cold_start_s": None,

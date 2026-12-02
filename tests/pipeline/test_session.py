@@ -371,3 +371,42 @@ async def test_playback_only_barge_in_marks_stored_turn_interrupted(tmp_path):
     assert {"type": "stop_audio"} in sink.events
     rows = deps.memory._db.execute("SELECT idx, interrupted FROM turns ORDER BY idx").fetchall()
     assert rows == [(0, 1), (1, 0)]
+
+
+# --- M2 Task 3: simulated barge-in for the benchmark -------------------------------------------
+
+
+async def test_interrupt_cancels_running_turn_like_a_barge_in(tmp_path):
+    long = J(say=" ".join(f"This is sentence number {i} of the long answer." for i in range(10)))
+    deps = make_deps([long], tts=SlowTTS())
+    sink = OrderedSink()
+    s = Session(deps, FakeVAD({}), FakeASR([""]), config(), sink, TraceWriter(tmp_path / "t.jsonl"), mode="text")
+    task = asyncio.create_task(s.inject_text("tell me a story"))
+    await sink.wait_for_audio(1)
+    await s.interrupt()
+    await task
+    t = read_jsonl(tmp_path / "t.jsonl")[0]
+    assert t["values"]["barged_in"] is True and t["values"]["simulated_barge_in"] is True
+    assert "stop_audio" in sink.log
+    rows = deps.memory._db.execute("SELECT interrupted FROM turns").fetchall()
+    assert rows == [(1,)]
+
+
+async def test_interrupt_after_turn_finished_marks_stored_turn(tmp_path):
+    deps = make_deps([J(say="Short.")])
+    sink = RecordingSink()
+    s = Session(deps, FakeVAD({}), FakeASR([""]), config(), sink, None, mode="text")
+    await s.inject_text("hi")
+    await s.interrupt()  # its audio would still be playing on a real client
+    assert {"type": "stop_audio"} in sink.events
+    assert deps.memory._db.execute("SELECT interrupted FROM turns").fetchall() == [(1,)]
+
+
+async def test_interrupt_leaves_no_barge_state_behind(tmp_path):
+    s, deps, _, _, _ = make_session(tmp_path, [J(say="Short."), SET22], ["set the temperature to 22"],
+                                       script([0], [40]))
+    await s.inject_text("hi")
+    await s.interrupt()
+    await s.push_audio(frames(50), 16000); await s.wait_idle()  # next user turn, no barge-in
+    t = read_jsonl(tmp_path / "t.jsonl")[-1]
+    assert "barge_in" not in t["events"] and deps.vehicle.temperature_c == 22
