@@ -9,7 +9,7 @@ _Last updated: 2026-12-02_
 - Model front-runners confirmed against the employer veto (spec section 4).
 - Milestone 1 plan written and approved: `docs/superpowers/plans/2026-12-02-m1-skeleton-and-harness.md`.
 - M1 Task 1 done: project scaffold (uv, `src/ova`, pytest/ruff), `ova.config` (typed YAML config), `ova.trace` (turn traces + derived latency metrics), `configs/default.yaml`, `configs/persona.yaml`.
-- M1 Task 2 done: `ova.agent.vehicle` — 8 `FUNCTIONS` specs, `VehicleState`, `CONTACTS`, `execute()` simulator (errors `out_of_range`, `unknown_contact`, `unknown_function`, `bad_arguments`; state unchanged on error).
+- M1 Task 2 done: `ova.agent.vehicle` â€” 8 `FUNCTIONS` specs, `VehicleState`, `CONTACTS`, `execute()` simulator (errors `out_of_range`, `unknown_contact`, `unknown_function`, `bad_arguments`; state unchanged on error).
 
 ## In progress
 
