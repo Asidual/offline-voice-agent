@@ -16,7 +16,7 @@ from ova.agent.vehicle import FunctionSpec, Param
 # JSON escapes \" \\ \/ \b \f \n \r \t \uXXXX.
 _COMMON_RULES = [
     'boolean ::= "true" | "false"',
-    r'integer ::= "-"? [0-9]{1,3}',
+    r'integer ::= "-"? ("0" | [1-9] [0-9]{0,2})',
     r'string ::= "\"" char* "\""',
     r'char ::= [^"\\\x00-\x1F] | "\\" (["\\/bfnrt] | "u" [0-9a-fA-F]{4})',
     'call-or-null ::= call | "null"',

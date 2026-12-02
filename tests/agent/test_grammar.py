@@ -89,7 +89,7 @@ def test_grammar_is_well_formed_gbnf():
 
 def test_grammar_fixed_pieces():
     g = build_gbnf(FUNCTIONS)
-    assert 'integer ::= "-"? [0-9]{1,3}' in g
+    assert 'integer ::= "-"? ("0" | [1-9] [0-9]{0,2})\n' in g
     assert r'\"in_scope\":' in g and r'\"call\":' in g and r'\"say\":' in g
     assert r'\"remember\":' in g
     assert "\n " not in g and "ws" not in g.replace("arguments", "")
@@ -121,3 +121,10 @@ def test_grammar_string_rule_forbids_raw_control_chars_and_allows_escapes():
     rules = _rules(build_gbnf(FUNCTIONS))
     assert r"\x00-\x1F" in rules["char"]
     assert r'["\\/bfnrt]' in rules["char"] and '"u" [0-9a-fA-F]{4}' in rules["char"]
+
+
+def test_integer_rule_disallows_leading_zeros():
+    """`007` must not be derivable: a digit sequence either is "0" or starts with 1-9."""
+    body = _rules(build_gbnf(FUNCTIONS))["integer"]
+    assert body == '"-"? ("0" | [1-9] [0-9]{0,2})'
+    assert "[0-9]{1,3}" not in body
