@@ -7,16 +7,23 @@ _Last updated: 2026-12-02_
 - Employer clearance confirmed by the author (2026-12-02).
 - Design spec approved: `docs/superpowers/specs/2026-12-02-offline-voice-agent-design.md`.
 - Model front-runners confirmed against the employer veto (spec section 4).
-- Milestone 1 plan written: `docs/superpowers/plans/2026-12-02-m1-skeleton-and-harness.md` (awaiting author review).
+- Milestone 1 plan written and approved: `docs/superpowers/plans/2026-12-02-m1-skeleton-and-harness.md`.
+- M1 Task 1 done: project scaffold (uv, `src/ova`, pytest/ruff), `ova.config` (typed YAML config), `ova.trace` (turn traces + derived latency metrics), `configs/default.yaml`, `configs/persona.yaml`.
 
 ## In progress
 
-- Author review of the M1 plan and choice of execution method.
+- Milestone 1, executing the plan task by task on branch `m1-skeleton`.
 
 ## Next
 
-- M1: pipeline skeleton + benchmark harness + first numbers on Strix Halo.
+- M1 Task 2 (next task in the plan); then the rest of M1: pipeline skeleton + benchmark harness + first numbers on Strix Halo.
 - Then plans for M2 (frozen test sets) … M7 (video, README, write-up), one at a time.
+
+## Commands that work now
+
+- `uv sync` — install dependencies.
+- `uv run pytest -q` — unit tests (config, traces); `--run-models` is accepted and enables `models`-marked tests (none yet).
+- `uv run ruff check .` — lint.
 
 ## Downloaded assets
 

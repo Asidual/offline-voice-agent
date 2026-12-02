@@ -1,0 +1,37 @@
+[project]
+name = "offline-voice-agent"
+version = "0.1.0"
+description = "Offline, on-device voice agent: VAD + streaming ASR, small GGUF LLM with grammar-constrained tool calls, streaming TTS."
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "numpy",
+    "scipy",
+    "sherpa-onnx",
+    "httpx",
+    "fastapi",
+    "uvicorn",
+    "pydantic>=2",
+    "pyyaml",
+    "psutil",
+    "soundfile",
+]
+
+[dependency-groups]
+dev = ["pytest", "pytest-asyncio", "ruff"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ova"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+markers = ["models: needs real models/binaries; runs only with --run-models"]
+
+[tool.ruff]
+line-length = 100

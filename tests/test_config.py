@@ -1,0 +1,41 @@
+from pathlib import Path
+
+import pytest
+import yaml
+
+from ova.config import load_config, load_persona
+
+
+def test_default_config_loads_and_resolves_paths():
+    cfg = load_config(Path("configs/default.yaml"))
+    assert cfg.vad.end_of_turn_silence_ms == 500 and cfg.session.barge_in_min_speech_ms == 300
+    assert cfg.memory.history_budget_tokens == 1024 and cfg.llm.first_token_budget_ms == 1500
+    assert cfg.persona_path.is_absolute()
+
+
+def test_default_config_values_and_relative_paths_resolve_to_config_dir():
+    path = Path("configs/default.yaml")
+    cfg = load_config(path)
+    base = path.resolve().parent
+    assert cfg.asr.partial_interval_ms == 400 and cfg.memory.facts_budget_tokens == 256
+    assert (cfg.llm.temperature, cfg.llm.seed, cfg.llm.max_tokens, cfg.llm.ctx) == (0.2, 42, 200, 4096)
+    assert (cfg.splitter.first_min_chars, cfg.splitter.max_chars) == (25, 200)
+    assert (cfg.server.host, cfg.server.port, cfg.llm.port) == ("127.0.0.1", 8765, 8080)
+    assert cfg.persona_path == (base / "persona.yaml").resolve()
+    assert cfg.llm.model_path.is_absolute() and cfg.vad.model_path.is_absolute()
+    assert cfg.memory.enabled and cfg.vad.min_speech_ms == 250 and cfg.vad.threshold == 0.5
+
+
+def test_load_persona_placeholder():
+    cfg = load_config(Path("configs/default.yaml"))
+    p = load_persona(cfg.persona_path)
+    assert p.name == "Assistant" and p.description
+
+
+def test_missing_required_key_is_rejected(tmp_path):
+    raw = yaml.safe_load(Path("configs/default.yaml").read_text())
+    del raw["llm"]["port"]
+    p = tmp_path / "c.yaml"
+    p.write_text(yaml.safe_dump(raw))
+    with pytest.raises(ValueError):
+        load_config(p)

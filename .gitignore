@@ -7,3 +7,6 @@ bin/
 data/
 results/raw/
 *.sqlite
+.pytest_cache/
+.ruff_cache/
+*.egg-info/

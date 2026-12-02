@@ -1,0 +1,125 @@
+"""Typed application configuration loaded from YAML; relative paths resolve against the file."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import yaml
+from pydantic import BaseModel, ConfigDict
+
+
+class _Cfg(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class AudioCfg(_Cfg):
+    sample_rate: int = 16000  # internal audio: 16 kHz mono float32
+    frame_ms: int = 20  # 20 ms = 320 samples
+
+    @property
+    def frame_samples(self) -> int:
+        return self.sample_rate * self.frame_ms // 1000
+
+
+class VADCfg(_Cfg):
+    model_path: Path
+    end_of_turn_silence_ms: int
+    min_speech_ms: int = 250
+    threshold: float = 0.5
+
+
+class ASRCfg(_Cfg):
+    model_dir: Path
+    partial_interval_ms: int
+
+
+class LLMCfg(_Cfg):
+    server_binary: Path
+    model_path: Path
+    port: int
+    ctx: int
+    n_gpu_layers: int
+    temperature: float
+    seed: int
+    max_tokens: int
+    first_token_budget_ms: int
+
+
+class TTSCfg(_Cfg):
+    model_dir: Path
+    speaker_id: int = 0
+    speed: float = 1.0
+
+
+class MemoryCfg(_Cfg):
+    enabled: bool = True
+    db_path: Path
+    history_budget_tokens: int
+    facts_budget_tokens: int
+
+
+class SplitterCfg(_Cfg):
+    first_min_chars: int
+    max_chars: int
+
+
+class SessionCfg(_Cfg):
+    barge_in_min_speech_ms: int
+
+
+class ServerCfg(_Cfg):
+    host: str
+    port: int
+
+
+class AppConfig(_Cfg):
+    config_id: str
+    backend_label: str
+    audio: AudioCfg = AudioCfg()
+    vad: VADCfg
+    asr: ASRCfg
+    llm: LLMCfg
+    tts: TTSCfg
+    memory: MemoryCfg
+    splitter: SplitterCfg
+    session: SessionCfg
+    server: ServerCfg
+    fences_path: Path
+    persona_path: Path
+
+
+class Persona(_Cfg):
+    name: str
+    description: str
+
+
+# Config keys (section, key) whose values are filesystem paths; section None = top level.
+_PATH_KEYS: tuple[tuple[str | None, str], ...] = (
+    ("vad", "model_path"),
+    ("asr", "model_dir"),
+    ("llm", "server_binary"),
+    ("llm", "model_path"),
+    ("tts", "model_dir"),
+    ("memory", "db_path"),
+    (None, "fences_path"),
+    (None, "persona_path"),
+)
+
+
+def _resolve(raw: dict[str, Any], base: Path) -> None:
+    for section, key in _PATH_KEYS:
+        holder = raw if section is None else raw.get(section)
+        if isinstance(holder, dict) and isinstance(holder.get(key), str):
+            holder[key] = str((base / holder[key]).resolve())
+
+
+def load_config(path: Path) -> AppConfig:
+    path = Path(path).resolve()
+    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    _resolve(raw, path.parent)
+    return AppConfig.model_validate(raw)
+
+
+def load_persona(path: Path) -> Persona:
+    return Persona.model_validate(yaml.safe_load(Path(path).read_text(encoding="utf-8")))
