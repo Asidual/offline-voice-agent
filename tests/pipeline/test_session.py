@@ -457,9 +457,10 @@ async def test_barge_in_during_question_keeps_pending_for_next_turn(tmp_path):
 async def test_close_cancels_answer_check(tmp_path):
     s, deps, _, _ = question_playing(tmp_path, ["Yes."], range(10), asr_delay_s=0.5)
     await s.push_audio(frames(50), 16000)
+    checks = set(s._answer_tasks)
     await s.close()
     await s.wait_idle()
-    assert s._answer_task is not None and s._answer_task.cancelled()
+    assert len(checks) == 1 and all(t.cancelled() for t in checks) and s._answer_tasks == set()
     assert deps.vehicle.temperature_c == 20 and other_tasks() == set()
 
 
@@ -486,3 +487,42 @@ async def test_yes_before_the_question_is_heard_is_ignored(tmp_path):
     assert deps.pending == ToolCall("set_temperature", {"celsius": 22}) and deps.pending_asked
     traces = read_jsonl(tmp_path / "t.jsonl")  # the ignored "Yes." is written before the proposal
     assert [t["values"].get("ignored_during_agent", False) for t in traces] == [True, False]
+
+
+async def test_short_follow_up_after_an_answer_does_not_start_a_parallel_turn(tmp_path):
+    """Review minor: "Yes." over the question, then a quick "Thanks." that starts during its decode."""
+    s, deps, _sink, _vad, _asr = make_session(
+        tmp_path, [], ["Yes.", "Thanks."], script([0, 15], [10, 25]),
+        speech_frames=[*range(5), *range(15, 20)], asr_delay_s=0.3, tts=VerySlowTTS())
+    deps.pending, deps.pending_asked = ToolCall("set_temperature", {"celsius": 22}), True
+    s.set_client_playing(True)
+    await s.push_audio(frames(16), 16000)  # the yes ends at frame 10; the follow-up starts at 15
+    await asyncio.sleep(0.5)  # the yes is decoded; its turn is speaking "Done, 22 degrees."
+    await s.push_audio(frames(12), 16000); await s.wait_idle()
+    assert deps.vehicle.temperature_c == 22 and deps.llm.calls == []
+    flags = [t["values"].get("ignored_during_agent", False) for t in read_jsonl(tmp_path / "t.jsonl")]
+    assert sorted(flags) == [False, True]
+
+
+async def test_stale_yes_does_not_approve_a_newer_proposal(tmp_path):
+    """Review minor: the yes answers the question that was playing when it was said."""
+    s, deps, _sink, _asr = question_playing(tmp_path, ["Yes."], range(10), asr_delay_s=0.3)
+    await s.push_audio(frames(50), 16000)
+    await asyncio.sleep(0.1)  # decoding the yes; meanwhile another question is asked
+    deps.pending, deps.pending_asked = ToolCall("set_fan", {"level": 4}), True
+    await s.wait_idle()
+    assert deps.vehicle.fan_level == 2 and deps.vehicle.temperature_c == 20
+    assert deps.pending == ToolCall("set_fan", {"level": 4})
+    assert read_jsonl(tmp_path / "t.jsonl")[-1]["values"]["ignored_during_agent"] is True
+
+
+async def test_close_cancels_every_answer_check(tmp_path):
+    s, deps, _, _ = question_playing(tmp_path, ["Yes.", "No."], [*range(5), *range(15, 20)], asr_delay_s=0.5)
+    s._vad.script = script([0, 15], [10, 25])
+    await s.push_audio(frames(30), 16000)
+    checks = set(s._answer_tasks)
+    assert len(checks) == 2
+    await s.close()
+    await s.wait_idle()
+    assert all(t.cancelled() for t in checks) and s._answer_tasks == set() and other_tasks() == set()
+    assert deps.vehicle.temperature_c == 20

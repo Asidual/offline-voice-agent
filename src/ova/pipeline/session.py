@@ -31,6 +31,7 @@ from typing import Literal, Protocol
 
 import numpy as np
 
+from ova.agent.grammar import ToolCall
 from ova.audio import FRAME_SAMPLES, SAMPLE_RATE, FrameChunker, resample
 from ova.config import AppConfig
 from ova.engines.vad import VADEvent
@@ -120,7 +121,7 @@ class Session:
         self._turn_task: asyncio.Task | None = None
         self._turn_trace: TurnTrace | None = None
         self._turn_sink: _TurnSink | None = None
-        self._answer_task: asyncio.Task | None = None  # a short answer over the question
+        self._answer_tasks: set[asyncio.Task] = set()  # short answers over the question
         self._playing = False
         self._closed = False
         self._speech_frames = 0  # is_speech frames of the current speech run while agent active
@@ -188,7 +189,7 @@ class Session:
             self._turn_sink.revoked = True
         task, trace = self._turn_task, self._turn_trace
         partial = self._decoder.partial_task
-        running = {t for t in (task, partial, self._answer_task) if t is not None and not t.done()}
+        running = {t for t in (task, partial, *self._answer_tasks) if t is not None and not t.done()}
         for t in running:
             t.cancel()
         if running:
@@ -201,7 +202,7 @@ class Session:
         """Wait until no turn and no partial decode is running."""
         while pending := {
             t
-            for t in (self._turn_task, self._decoder.partial_task, self._answer_task)
+            for t in (self._turn_task, self._decoder.partial_task, *self._answer_tasks)
             if t and not t.done()
         }:
             await asyncio.wait(pending)
@@ -247,17 +248,21 @@ class Session:
         if true_speech_end_ns is not None:
             trace.mark("user_speech_end_true", true_speech_end_ns)
         if self._agent_active() and not seg.barged_in:
-            if self._deps.pending is not None and self._deps.pending_asked:  # the question was heard
+            pending = self._deps.pending
+            if pending is not None and self._deps.pending_asked:  # the question was heard
                 audio = np.concatenate(seg.frames) if samples is None else samples
-                self._answer_task = asyncio.create_task(self._check_answer(trace, audio))
+                answer = asyncio.create_task(self._check_answer(trace, audio, pending))
+                self._answer_tasks.add(answer)
+                answer.add_done_callback(self._answer_tasks.discard)
                 return
             trace.set("ignored_during_agent", True)
             self._write(trace)
             return
         self._start_turn(trace, samples=np.concatenate(seg.frames) if samples is None else samples)
 
-    async def _check_answer(self, trace: TurnTrace, samples: np.ndarray) -> None:
-        """Short speech over the confirmation question: a yes or a no is the answer turn."""
+    async def _check_answer(self, trace: TurnTrace, samples: np.ndarray, pending: ToolCall) -> None:
+        """Short speech over the confirmation question: a yes or a no is the answer turn. It
+        answers `pending`, the call whose question was playing when the speech ended."""
         try:
             text = await self._decoder.decode(samples)
         except Exception as exc:
@@ -267,15 +272,21 @@ class Session:
         trace.mark("asr_final")
         trace.set("transcript", text)
         d = self._deps
-        if d.pending is None or not d.pending_asked or d.confirm.classify(text) == "other":
+        if d.pending is not pending or not d.pending_asked or d.confirm.classify(text) == "other":
             trace.set("ignored_during_agent", True)
             self._write(trace)
             return
         trace.set("answer_during_question", True)
         await self._sink.send_event({"type": "transcript", "text": text})
         self._speech_onset_ns = trace.events.get("user_speech_start", time.perf_counter_ns())
-        await self._barge_in()  # stop the question (and its turn, if still running)
+        # Stop the question (and its turn, if still running). Speech that started meanwhile is not
+        # part of this barge-in: it ends as speech during the answer turn, never as a second turn.
+        await self._barge_in(mark_segment=False)
         self._barge = None  # no speech run belongs to this barge-in
+        if d.pending is not pending:  # a newer question was asked while the old one was stopped
+            trace.set("ignored_during_agent", True)
+            self._write(trace)
+            return
         self._start_turn(trace, text=text)
 
     def _agent_active(self) -> bool:
@@ -310,11 +321,11 @@ class Session:
         if barge.playback_only:  # R16
             seg.trace.set("barge_in_playback", True)
 
-    async def _barge_in(self) -> None:
+    async def _barge_in(self, mark_segment: bool = True) -> None:
         task, trace = self._turn_task, self._turn_trace
         running = task is not None and not task.done() and trace is not None
         self._barge = _BargeIn(time.perf_counter_ns(), self._speech_onset_ns, not running)
-        if self._segment is not None:
+        if mark_segment and self._segment is not None:
             self._mark_barged_in(self._segment)
         if self._turn_sink is not None:  # before any await: nothing of the old turn follows
             self._turn_sink.revoked = True
