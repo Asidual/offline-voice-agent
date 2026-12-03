@@ -142,3 +142,24 @@ def test_load_trip_rejects_route_not_starting_at_zero(tmp_path):
     )
     with pytest.raises(ValueError, match="km 0"):
         load_trip(p)
+
+
+@pytest.mark.parametrize("state, road", [
+    (VehicleState(destination="Kestrel Park", trip_km_done=80), "Quarry Hill Road"),  # arrived, forward
+    (VehicleState(destination="Fernhill", trip_from_km=80, trip_km_done=45), "Quarry Hill Road"),  # arrived, back
+])  # fmt: skip
+def test_road_at_the_destination_is_the_last_stretch_driven(trip, state, road):
+    """Review minor: at the destination mark the road was the stretch beyond it."""
+    p = _read(trip, state, "trip_progress")
+    assert p["km_left"] == 0 and p["road"] == road
+
+
+def test_load_trip_rejects_weather_not_starting_at_midnight(tmp_path):
+    p = tmp_path / "trip.yaml"
+    p.write_text(
+        "speed_kmh: 90\ndefault_distance_km: 60\nroute: [{place: A, km: 0, road: R}]\n"
+        "weather: {default: [{from: '06:00', sky: clear, temp_c: 5}]}\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="00:00"):
+        load_trip(p)

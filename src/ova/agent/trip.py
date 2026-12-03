@@ -61,6 +61,8 @@ class TripCfg(_Cfg):
             starts = [b.start for b in bands]
             if not bands or starts != sorted(starts):
                 raise ValueError(f"weather for {place!r}: bands must be non-empty and in time order")
+            if starts[0] != "00:00":
+                raise ValueError(f"weather for {place!r}: the first band must start at 00:00")
         return self
 
 
@@ -189,10 +191,15 @@ class Trip:
         direction = self._direction(state)
         if direction == 0:
             return None
-        pos, route = self._position(state), self.cfg.route
+        pos, route, mark = self._position(state), self.cfg.route, self._dest_mark(state)
+        dest = next(i for i, w in enumerate(route) if w.km == mark)
         if direction > 0:
+            if pos >= mark:  # arrived: the stretch that ends at the destination
+                return route[dest].road
             ahead = [i for i, w in enumerate(route) if w.km > pos]
-            return route[ahead[0] if ahead else -1].road
+            return route[ahead[0]].road
+        if pos <= mark:  # arrived backwards: the stretch from the place after the destination
+            return route[dest + 1].road
         behind = [i for i, w in enumerate(route) if w.km < pos]  # the next place is behind us
         return route[behind[-1] + 1 if behind else 0].road
 
