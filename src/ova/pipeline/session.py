@@ -121,7 +121,8 @@ class Session:
         self._turn_task: asyncio.Task | None = None
         self._turn_trace: TurnTrace | None = None
         self._turn_sink: _TurnSink | None = None
-        self._answer_tasks: set[asyncio.Task] = set()  # short answers over the question
+        # Short answers over the question being checked, with their traces (written on close).
+        self._answer_tasks: dict[asyncio.Task, TurnTrace] = {}
         self._playing = False
         self._closed = False
         self._speech_frames = 0  # is_speech frames of the current speech run while agent active
@@ -189,11 +190,16 @@ class Session:
             self._turn_sink.revoked = True
         task, trace = self._turn_task, self._turn_trace
         partial = self._decoder.partial_task
-        running = {t for t in (task, partial, *self._answer_tasks) if t is not None and not t.done()}
+        answers = dict(self._answer_tasks)
+        running = {t for t in (task, partial, *answers) if t is not None and not t.done()}
         for t in running:
             t.cancel()
         if running:
             await asyncio.wait(running)
+        for answer, answer_trace in answers.items():  # a cut answer check leaves its trace
+            if answer in running and answer.cancelled():
+                answer_trace.set("session_closed", True)
+                self._write(answer_trace)
         if task in running and task.cancelled() and trace is not None:
             trace.set("session_closed", True)
             self._write(trace)
@@ -252,8 +258,8 @@ class Session:
             if pending is not None and self._deps.pending_asked:  # the question was heard
                 audio = np.concatenate(seg.frames) if samples is None else samples
                 answer = asyncio.create_task(self._check_answer(trace, audio, pending))
-                self._answer_tasks.add(answer)
-                answer.add_done_callback(self._answer_tasks.discard)
+                self._answer_tasks[answer] = trace
+                answer.add_done_callback(lambda t: self._answer_tasks.pop(t, None))
                 return
             trace.set("ignored_during_agent", True)
             self._write(trace)

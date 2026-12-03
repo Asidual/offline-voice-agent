@@ -460,7 +460,9 @@ async def test_close_cancels_answer_check(tmp_path):
     checks = set(s._answer_tasks)
     await s.close()
     await s.wait_idle()
-    assert len(checks) == 1 and all(t.cancelled() for t in checks) and s._answer_tasks == set()
+    assert len(checks) == 1 and all(t.cancelled() for t in checks) and not s._answer_tasks
+    t = read_jsonl(tmp_path / "t.jsonl")[-1]["values"]  # a cut answer check leaves its trace
+    assert t["session_closed"] is True and "answer_during_question" not in t
     assert deps.vehicle.temperature_c == 20 and other_tasks() == set()
 
 
@@ -524,5 +526,5 @@ async def test_close_cancels_every_answer_check(tmp_path):
     assert len(checks) == 2
     await s.close()
     await s.wait_idle()
-    assert all(t.cancelled() for t in checks) and s._answer_tasks == set() and other_tasks() == set()
+    assert all(t.cancelled() for t in checks) and not s._answer_tasks and other_tasks() == set()
     assert deps.vehicle.temperature_c == 20
