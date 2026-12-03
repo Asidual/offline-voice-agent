@@ -63,12 +63,12 @@ uv run python scripts/e2e_ws_check.py                          # end-to-end chec
 uv run ova synth-user-turns --scenarios <file> --out data/user_turns/<name>   # user speech for audio mode
 uv run ova bench --config <cfg> --scenarios <file> --mode text|audio --repeats N --out results/raw/<run> [--split dev] [--tag T]
 uv run ova report "results/raw/<run>/*/traces.jsonl" --out <report.md>     # quotes: ova expands the glob
-uv run ova validate-scenarios scenarios/<file>.yaml                          # check scenario expectations
+uv run ova validate-scenarios scenarios/<file>.yaml [--fences F]            # check scenario expectations (gated calls from configs/fences.yaml)
 uv run ova make-noisy --in data/recordings/asr-en --out data/asr_noisy/en       # cabin noise at 20/10/5 dB (testsets/asr/noise.yaml)
 uv run ova freeze --check [--data]                                           # frozen test sets unchanged? (--write: author sign-off only)
 uv run ova record --script <script.yaml> --out data/recordings/<set> --manifest <json> --notes "<room, mic>"   # author recordings
 uv run ova script-from-scenarios --scenarios <file> --tag <tag> --out <script.yaml>   # read-aloud script of tagged scenarios' turns
-uv run ova score "results/raw/<run>/*/traces.jsonl" --scenarios <file> [--out <md>]   # deterministic scores (dev only; --allow-test to report test)
+uv run ova score "results/raw/<run>/*/traces.jsonl" --scenarios <file> [--out <md>] [--fences F]   # deterministic scores (dev only; --allow-test to report test)
 uv run python scripts/split_first_line.py "<glob of traces.jsonl>"         # stage latencies, model-text vs scripted-line turns
 ```
 

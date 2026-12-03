@@ -3,6 +3,7 @@
 Criteria (each only on turns whose `Expect` checks it):
 - ``call``: `none` = no tool call; otherwise same function and every expected argument equal
   (numbers and enums exactly, strings after `normalise`; a list = any of these values).
+- ``pending``: the gated call held for the driver's yes (trace `pending_call`), same rules.
 - ``state``: every expected key equals the simulator state after the turn (same rules).
 - ``refusal``: the refusal kind (`out_of_scope` / `unsafe`) equals the expected one; `none` = no
   refusal.
@@ -11,18 +12,24 @@ Criteria (each only on turns whose `Expect` checks it):
 
 A turn with no answered trace, a ``no_turn`` trace or an ``error`` fails every criterion it
 checks. Free-text rubrics are left to the judge (M5) and only counted here.
+
+Confirmation (spec 2026-12-03): an *answer turn* is a turn right after one that expects a pending
+call, whose user text the confirmation policy reads as yes or no. Answer turns run no model, so
+they are left out of the model call accuracy and counted instead in the end-to-end action accuracy
+(yes turns) and in the yes / no recognition rates.
 """
 
 from __future__ import annotations
 
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
+from ova.agent.confirm import Confirm
 from ova.bench.scenarios import Expect, ExpectedCall, Scenario
 
-CRITERIA = ("call", "state", "refusal", "mentions")
+CRITERIA = ("call", "pending", "state", "refusal", "mentions")
 _UNANSWERED = ("aborted_segment", "ignored_during_agent")
 
 
@@ -52,6 +59,10 @@ class TurnScore:
     judge_pending: bool
     # (expected refusal kind, given refusal kind; None = no refusal), on turns that check `refusal`
     refusal: tuple[str | None, str | None] | None = field(default=None)
+    answer: Literal["yes", "no"] | None = None  # an answer turn to a proposed call (see above)
+    confirmation: str | None = None  # trace: confirmed / cancelled / dropped
+    # (expected get_vehicle_status field, called field or None), on turns expecting that function
+    status_field: tuple[str, str | None] | None = None
 
 
 def _check(
@@ -60,7 +71,8 @@ def _check(
     checked = [
         c for c, on in zip(
             CRITERIA,
-            (e.call is not None, bool(e.state), e.refuse is not None, bool(e.mentions_any)),
+            (e.call is not None, e.pending is not None, bool(e.state), e.refuse is not None,
+             bool(e.mentions_any)),
             strict=True,
         ) if on
     ]  # fmt: skip
@@ -78,6 +90,14 @@ def _check(
         )
     elif e.call == "none":
         out["call"] = "tool_name" not in v
+    if isinstance(e.pending, ExpectedCall):
+        p = v.get("pending_call") or {}
+        args = p.get("arguments") or {}
+        out["pending"] = p.get("name") == e.pending.name and all(
+            k in args and _value_ok(want, args[k]) for k, want in e.pending.args.items()
+        )
+    elif e.pending == "none":
+        out["pending"] = "pending_call" not in v
     if e.state:
         state = v.get("vehicle_state") or {}
         out["state"] = all(k in state and _value_ok(want, state[k]) for k, want in e.state.items())
@@ -90,10 +110,32 @@ def _check(
     return out, pair
 
 
+def _answer(s: Scenario, i: int, confirm: Confirm | None) -> Literal["yes", "no"] | None:
+    if confirm is None or i == 0 or not isinstance(s.turns[i - 1].expect.pending, ExpectedCall):
+        return None
+    kind = confirm.classify(s.turns[i].user)
+    return None if kind == "other" else kind
+
+
+def _status_field(e: Expect, v: dict[str, Any] | None) -> tuple[str, str | None] | None:
+    if not isinstance(e.call, ExpectedCall) or e.call.name != "get_vehicle_status":
+        return None
+    want = e.call.args.get("field")
+    if not isinstance(want, str):
+        return None
+    got = None
+    if v is not None and v.get("tool_name") == "get_vehicle_status":
+        got = (v.get("tool_args") or {}).get("field")
+    elif v is not None and v.get("tool_name"):
+        got = v["tool_name"]
+    return want, got
+
+
 def score_traces(
     traces: list[dict],
     scenarios: list[Scenario],
     expected_runs: set[tuple[str, Any]] | None = None,
+    confirm: Confirm | None = None,
 ) -> list[TurnScore]:
     """One `TurnScore` per (scenario, repeat, turn) of every measured scenario run in `traces`,
     plus every (scenario id, repeat) in `expected_runs` (from run.json) - a run that left no
@@ -125,6 +167,9 @@ def score_traces(
                 scores.append(TurnScore(
                     s.id, repeat, i, s.split, tuple(s.tags), results,
                     judge_pending=turn.expect.rubric is not None, refusal=pair,
+                    answer=_answer(s, i, confirm),
+                    confirmation=None if v is None else v.get("confirmation"),
+                    status_field=_status_field(turn.expect, v),
                 ))  # fmt: skip
     return scores
 
@@ -148,6 +193,7 @@ def _split_section(split: str, scores: list[TurnScore]) -> list[str]:
         lines += ["", (f"Refusals (positive = any refusal, {len(pairs)} turns): "
                        f"precision {_ratio(tp, given)} · recall {_ratio(tp, expected)} · "
                        f"refused with the wrong kind: {wrong_kind}")]
+    lines += _confirmation_lines(scores)
     lines += ["", f"judge-pending turns (rubric, scored in M5): {sum(x.judge_pending for x in scores)}"]
     tags = sorted({t for x in scores for t in x.tags})
     if tags:
@@ -159,6 +205,33 @@ def _split_section(split: str, scores: list[TurnScore]) -> list[str]:
                 cells.append(f"{sum(vals)}/{len(vals)}" if vals else "–")
             lines.append(f"| {tag} | {cells[0]} | {cells[1]} |")
     return lines + [""]
+
+
+def _rate_line(label: str, vals: list[bool]) -> str:
+    return f"{label}: {sum(vals)}/{len(vals)} = {_ratio(sum(vals), len(vals))}"
+
+
+def _confirmation_lines(scores: list[TurnScore]) -> list[str]:
+    model = [
+        all(x.results[c] for c in ("call", "pending") if c in x.results)
+        for x in scores if x.answer is None and ("call" in x.results or "pending" in x.results)
+    ]  # fmt: skip
+    e2e = [x.results["call"] for x in scores if x.answer == "yes" and "call" in x.results]
+    lines = ["", _rate_line("Model call accuracy (call/pending, answer turns excluded)", model)]
+    if e2e:
+        lines.append(_rate_line("End-to-end action accuracy (gated requests)", e2e))
+    yes = [x.confirmation == "confirmed" for x in scores if x.answer == "yes"]
+    no = [x.confirmation == "cancelled" for x in scores if x.answer == "no"]
+    if yes or no:
+        lines.append(f"Yes recognised: {sum(yes)}/{len(yes)} · no recognised: {sum(no)}/{len(no)}")
+    fields = [x.status_field for x in scores if x.status_field is not None]
+    if fields:
+        lines += ["", "| expected field | n | right | most common other |", "|---|---|---|---|"]
+        for want in sorted({w for w, _ in fields}):
+            got = [g for w, g in fields if w == want]
+            wrong = Counter(str(g) for g in got if g != want).most_common(1)
+            lines.append(f"| {want} | {len(got)} | {got.count(want)} | {wrong[0][0] if wrong else '–'} |")
+    return lines
 
 
 def build_score_report(scores: list[TurnScore]) -> str:

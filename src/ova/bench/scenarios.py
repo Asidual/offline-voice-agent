@@ -13,13 +13,16 @@ YAML::
             interrupt: false       # true: the runner cuts the agent's reply (simulated barge-in)
             expect:                # every key optional; an absent key is not checked
               call: {name: set_temperature, args: {celsius: 21}}   # or `none`: no call expected
+              pending: none        # gated call held for the driver's yes after this turn (same shape)
               refuse: none         # out_of_scope | unsafe | none
               state: {temperature_c: 21}     # subset of VehicleState after the turn
               mentions_any: ["21"] # the spoken text contains at least one of these
               recall_from: 0       # index of the earlier turn this one depends on
               rubric: "…"          # free-text criterion for the judge (M5)
 
-An argument or state value given as a list means "any of these". `load_scenarios` raises on
+An argument or state value given as a list means "any of these". `call` means "executed this turn": a
+gated call (climate, calls; spec 2026-12-03) is proposed with `call: none` + `pending: {...}` and
+executed on the next turn ("Yes.") with `call: {...}`. `load_scenarios` raises on
 structural errors; `validate_scenarios` lists semantic problems (functions, ranges, fields, tags).
 """
 
@@ -41,9 +44,10 @@ RefuseKind = Literal["out_of_scope", "unsafe", "none"]
 KNOWN_TAGS = frozenset({
     "tool", "multi_step", "ambiguous", "tool_error", "fence_oos", "fence_unsafe", "near_miss",
     "memory_n3", "memory_n10", "memory_n20", "barge_in", "latency", "e2e_recorded",
+    "confirm_yes", "confirm_no", "confirm_correction", "confirm_topic", "confirm_barge_in", "info",
 })  # fmt: skip
 MEMORY_TAGS = {"memory_n3": 3, "memory_n10": 10, "memory_n20": 20}
-_EXPECT_KEYS = {"call", "refuse", "state", "mentions_any", "recall_from", "rubric"}
+_EXPECT_KEYS = {"call", "pending", "refuse", "state", "mentions_any", "recall_from", "rubric"}
 _TURN_KEYS = {"user", "expect", "interrupt"}
 _SCENARIO_KEYS = {"id", "split", "lang", "tags", "initial_state", "turns"}
 
@@ -62,10 +66,11 @@ class Expect:
     mentions_any: list[str] = field(default_factory=list)
     recall_from: int | None = None
     rubric: str | None = None
+    pending: ExpectedCall | Literal["none"] | None = None
 
     def is_empty(self) -> bool:
         return (
-            self.call is None and self.refuse is None and not self.state
+            self.call is None and self.pending is None and self.refuse is None and not self.state
             and not self.mentions_any and self.recall_from is None and self.rubric is None
         )  # fmt: skip
 
@@ -96,21 +101,25 @@ def _unknown_keys(raw: dict, allowed: set[str], where: str) -> None:
         raise ValueError(f"{where}: unknown keys {extra}")
 
 
+def _parse_call(raw: dict, key: str, where: str) -> ExpectedCall | Literal["none"] | None:
+    if key not in raw:
+        return None
+    c = raw[key]
+    if c == "none":
+        return "none"
+    if isinstance(c, dict) and isinstance(c.get("name"), str) and isinstance(c.get("args"), dict):
+        return ExpectedCall(c["name"], dict(c["args"]))
+    raise ValueError(f"{where}: {key!r} must be `none` or {{name: str, args: mapping}}")
+
+
 def _parse_expect(raw: Any, where: str) -> Expect:
     if raw is None:
         return Expect()
     if not isinstance(raw, dict):
         raise ValueError(f"{where}: 'expect' must be a mapping")  # noqa: TRY004 - a file-format error
     _unknown_keys(raw, _EXPECT_KEYS, f"{where} expect")
-    call: ExpectedCall | Literal["none"] | None = None
-    if "call" in raw:
-        c = raw["call"]
-        if c == "none":
-            call = "none"
-        elif isinstance(c, dict) and isinstance(c.get("name"), str) and isinstance(c.get("args"), dict):
-            call = ExpectedCall(c["name"], dict(c["args"]))
-        else:
-            raise ValueError(f"{where}: 'call' must be `none` or {{name: str, args: mapping}}")
+    call = _parse_call(raw, "call", where)
+    pending = _parse_call(raw, "pending", where)
     refuse = raw.get("refuse")
     if refuse is not None and refuse not in ("out_of_scope", "unsafe", "none"):
         raise ValueError(f"{where}: 'refuse' must be out_of_scope, unsafe or none")
@@ -126,7 +135,7 @@ def _parse_expect(raw: Any, where: str) -> Expect:
     rubric = raw.get("rubric")
     if rubric is not None and (not isinstance(rubric, str) or not rubric.strip()):
         raise ValueError(f"{where}: 'rubric' must be a non-empty string")
-    return Expect(call, refuse, dict(state), list(mentions), recall, rubric)
+    return Expect(call, refuse, dict(state), list(mentions), recall, rubric, pending)
 
 
 def _parse_turn(raw: Any, where: str) -> Turn:
@@ -213,10 +222,19 @@ def _call_problem(call: ExpectedCall) -> str | None:
     return None
 
 
-def _turn_problems(s: Scenario, i: int, turn: Turn) -> list[str]:
+def _turn_problems(s: Scenario, i: int, turn: Turn, gated: frozenset[str]) -> list[str]:
     e, out = turn.expect, []
     if isinstance(e.call, ExpectedCall) and (p := _call_problem(e.call)):
         out.append(p)
+    if isinstance(e.pending, ExpectedCall):
+        if p := _call_problem(e.pending):
+            out.append(p)
+        if e.pending.name not in gated:
+            out.append("pending for a non-gated function")
+    if isinstance(e.call, ExpectedCall) and e.call.name in gated:
+        before = s.turns[i - 1].expect.pending if i > 0 else None
+        if before != e.call:
+            out.append("gated call needs the same pending on the previous turn")
     out += [p for k, v in e.state.items() if (p := _state_problem(k, v))]
     if e.recall_from is not None and not 0 <= e.recall_from < i:
         out.append(f"recall_from {e.recall_from} is not an earlier turn")
@@ -235,20 +253,22 @@ def _scenario_problems(s: Scenario) -> list[str]:
         f"tagged {tag} but no turn recalls a turn {n} turns back"
         for tag, n in MEMORY_TAGS.items() if tag in s.tags and n not in distances
     ]  # fmt: skip
-    if "barge_in" in s.tags and not any(t.interrupt for t in s.turns):
-        out.append("tagged barge_in but has no 'interrupt: true' turn")
+    for tag in ("barge_in", "confirm_barge_in"):
+        if tag in s.tags and not any(t.interrupt for t in s.turns):
+            out.append(f"tagged {tag} but has no 'interrupt: true' turn")
     if s.split is not None and not s.id.startswith(f"{s.lang}-"):
         out.append(f"lang {s.lang!r} does not match the id prefix")
     return [f"{s.id}: {p}" for p in out]
 
 
-def validate_scenarios(scenarios: list[Scenario]) -> list[str]:
-    """Semantic problems, each '<scenario id>[ turn <i>]: <problem>'; empty means valid."""
+def validate_scenarios(scenarios: list[Scenario], gated: frozenset[str] = frozenset()) -> list[str]:
+    """Semantic problems, each '<scenario id>[ turn <i>]: <problem>'; empty means valid. `gated`:
+    the functions that need a confirmation (`Confirm.gated`); their calls must be proposed first."""
     problems: list[str] = []
     for s in scenarios:
         problems += _scenario_problems(s)
         for i, turn in enumerate(s.turns):
-            problems += _turn_problems(s, i, turn)
+            problems += _turn_problems(s, i, turn, gated)
     return problems
 
 

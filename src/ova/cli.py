@@ -135,9 +135,12 @@ def report_cmd(patterns: list[str], out: Path | None) -> int:
     return 0
 
 
-def score_cmd(patterns: list[str], scenarios: Path, out: Path | None, allow_test: bool) -> int:
+def score_cmd(
+    patterns: list[str], scenarios: Path, out: Path | None, allow_test: bool, fences: Path
+) -> int:
     import json
 
+    from ova.agent.confirm import Confirm
     from ova.bench.scenarios import load_scenarios
     from ova.bench.score import build_score_report, score_traces
 
@@ -168,7 +171,7 @@ def score_cmd(patterns: list[str], scenarios: Path, out: Path | None, allow_test
         expected_runs |= {(sid, r) for sid in run.get("scenario_ids", [])
                           for r in range(int(run.get("repeats", 1)))}
     try:
-        scores = score_traces(traces, load_scenarios(scenarios), expected_runs)
+        scores = score_traces(traces, load_scenarios(scenarios), expected_runs, Confirm.from_yaml(fences))
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
         return 2
@@ -261,13 +264,15 @@ def freeze_cmd(args: argparse.Namespace) -> int:
     return 1 if problems else 0
 
 
-def validate_scenarios_cmd(files: list[Path]) -> int:
+def validate_scenarios_cmd(files: list[Path], fences: Path) -> int:
+    from ova.agent.confirm import Confirm
     from ova.bench.scenarios import load_scenarios, validate_scenarios
 
+    gated = Confirm.from_yaml(fences).gated
     bad = 0
     for f in files:
         try:
-            problems = validate_scenarios(load_scenarios(f))
+            problems = validate_scenarios(load_scenarios(f), gated)
         except (OSError, ValueError) as exc:
             problems = [str(exc)]
         for p in problems:
@@ -316,6 +321,8 @@ def main(argv: list[str] | None = None) -> int:
     p_score.add_argument("--out", type=Path, default=None, help="write here instead of stdout")
     p_score.add_argument("--allow-test", action="store_true",
                          help="also score test-split traces (reporting only)")
+    p_score.add_argument("--fences", type=Path, default=Path("configs/fences.yaml"),
+                         help="fences file whose confirm yes/no lists mark the answer turns")
 
     p_sfs = sub.add_parser("script-from-scenarios",
                            help="read-aloud script of the user turns of the scenarios with a tag")
@@ -347,6 +354,8 @@ def main(argv: list[str] | None = None) -> int:
 
     p_val = sub.add_parser("validate-scenarios", help="check scenario files (functions, ranges, tags)")
     p_val.add_argument("files", nargs="+", type=Path)
+    p_val.add_argument("--fences", type=Path, default=Path("configs/fences.yaml"),
+                       help="fences file whose confirm.gated functions must be proposed first")
 
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -360,7 +369,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "report":
         return report_cmd(args.traces, args.out)
     if args.command == "score":
-        return score_cmd(args.traces, args.scenarios, args.out, args.allow_test)
+        return score_cmd(args.traces, args.scenarios, args.out, args.allow_test, args.fences)
     if args.command == "script-from-scenarios":
         return script_from_scenarios_cmd(args.scenarios, args.tag, args.out)
     if args.command == "record":
@@ -370,7 +379,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "freeze":
         return freeze_cmd(args)
     if args.command == "validate-scenarios":
-        return validate_scenarios_cmd(args.files)
+        return validate_scenarios_cmd(args.files, args.fences)
     return 2
 
 

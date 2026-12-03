@@ -166,11 +166,77 @@ def test_known_tags_cover_the_plan():
     assert {"tool", "memory_n20", "barge_in", "latency", "e2e_recorded"} <= KNOWN_TAGS
 
 
+def ungated_fences(tmp_path: Path) -> Path:
+    """The repo's fences file with no gated functions (scenarios written before confirmations)."""
+    raw = yaml.safe_load(Path("configs/fences.yaml").read_text(encoding="utf-8"))
+    raw["confirm"]["gated"] = []
+    p = tmp_path / "fences.yaml"
+    p.write_text(yaml.safe_dump(raw), encoding="utf-8")
+    return p
+
+
 def test_validate_cli_exit_codes(tmp_path, capsys):
     good = write_yaml(tmp_path, mem10_doc(), "good.yaml")
     bad_doc = copy.deepcopy(mem10_doc())
     bad_doc["scenarios"][0]["turns"][1]["expect"]["call"]["args"]["level"] = 40
     bad = write_yaml(tmp_path, bad_doc, "bad.yaml")
-    assert main(["validate-scenarios", str(good)]) == 0
-    assert main(["validate-scenarios", str(good), str(bad)]) == 1
+    fences = ["--fences", str(ungated_fences(tmp_path))]
+    assert main(["validate-scenarios", str(good), *fences]) == 0
+    assert main(["validate-scenarios", str(good), str(bad), *fences]) == 1
     assert "out_of_range" in capsys.readouterr().out
+
+
+# --- pending expectations (spec 2026-12-03) ------------------------------------------------
+
+GATED = frozenset({"set_temperature", "set_fan", "call_contact"})
+P22 = {"name": "set_temperature", "args": {"celsius": 22}}
+
+
+def two_turns(first: dict, second: dict, **scenario) -> list[Scenario]:
+    doc = {"scenarios": [{"id": "en-confirm_yes-01", "tags": ["confirm_yes"], **scenario, "turns": [
+        {"user": "Make it 22.", "expect": first}, {"user": "Yes.", "expect": second}]}]}
+    return load_scenarios_from(doc)
+
+
+def test_pending_parsed_and_validated():
+    s = two_turns({"call": "none", "pending": P22}, {"call": P22, "pending": "none"})
+    assert s[0].turns[0].expect.pending == ExpectedCall("set_temperature", {"celsius": 22})
+    assert s[0].turns[1].expect.pending == "none"
+    assert validate_scenarios(s, GATED) == []
+    bad = two_turns({"pending": {"name": "set_temperature", "args": {"celsius": 40}}}, {"call": "none"})
+    assert any("call set_temperature: out_of_range" in p for p in validate_scenarios(bad, GATED))
+
+
+def test_pending_alone_is_not_an_empty_expect():
+    assert not one_turn({"pending": "none"}, split="dev")[0].turns[0].expect.is_empty()
+
+
+def test_gated_call_without_pending_is_a_problem():
+    s = two_turns({"call": "none"}, {"call": P22})
+    assert any("same pending on the previous turn" in p for p in validate_scenarios(s, GATED))
+    other = two_turns({"pending": {"name": "set_temperature", "args": {"celsius": 21}}}, {"call": P22})
+    assert any("same pending on the previous turn" in p for p in validate_scenarios(other, GATED))
+    assert validate_scenarios(s) == []  # nothing is gated unless the caller says so
+
+
+def test_pending_on_non_gated_function_is_a_problem():
+    s = one_turn({"pending": {"name": "set_volume", "args": {"level": 3}}})
+    assert any("pending for a non-gated function" in p for p in validate_scenarios(s, GATED))
+
+
+def test_confirm_barge_in_needs_interrupt_turn():
+    s = two_turns({"pending": P22}, {"call": P22}, tags=["confirm_barge_in"])
+    assert any("confirm_barge_in" in p and "interrupt" in p for p in validate_scenarios(s, GATED))
+
+
+def test_new_tags_known():
+    assert {"confirm_yes", "confirm_no", "confirm_correction", "confirm_topic", "confirm_barge_in",
+            "info"} <= KNOWN_TAGS
+
+
+def test_validate_cli_checks_gated_calls_with_the_fences_file(tmp_path, capsys):
+    doc = {"scenarios": [{"id": "en-tool-01", "turns": [{"user": "Make it 22.", "expect": {"call": P22}}]}]}
+    f = write_yaml(tmp_path, doc)
+    assert main(["validate-scenarios", str(f)]) == 1
+    assert "same pending on the previous turn" in capsys.readouterr().out
+    assert main(["validate-scenarios", str(f), "--fences", str(ungated_fences(tmp_path))]) == 0

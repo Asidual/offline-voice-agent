@@ -2,7 +2,9 @@ import json
 from pathlib import Path
 
 import pytest
+from fakes import FENCES_PATH
 
+from ova.agent.confirm import Confirm
 from ova.bench.scenarios import Expect, ExpectedCall, Scenario, Turn
 from ova.bench.score import TurnScore, build_score_report, normalise, score_traces
 from ova.cli import main
@@ -202,3 +204,65 @@ def test_cli_scores_runs_missing_from_an_aborted_run(tmp_path, capsys):
     assert main(["score", str(p), "--scenarios", str(f)]) == 0
     captured = capsys.readouterr()
     assert "| call | 1 | 2 | 0.50 |" in captured.out and "not completed" in captured.err
+
+
+# --- pending, model vs end-to-end accuracy, answers, status fields (spec 2026-12-03) ------
+
+CONFIRM = Confirm.from_yaml(FENCES_PATH)
+P22 = ExpectedCall("set_temperature", {"celsius": 22})
+PENDING22 = {"name": "set_temperature", "arguments": {"celsius": 22}}
+
+
+def confirm_scen(yes_text="Yes.") -> Scenario:
+    return Scenario("c", [
+        Turn("Make it 22.", Expect(call="none", pending=P22)),
+        Turn(yes_text, Expect(call=P22, pending="none")),
+    ], split="dev", tags=["confirm_yes"])  # fmt: skip
+
+
+@pytest.mark.parametrize("given, ok", [(PENDING22, True), ({"name": "set_temperature", "arguments": {"celsius": 21}}, False)])
+def test_pending_criterion(given, ok):
+    s = scen(Expect(pending=P22))
+    assert only(score_traces([trace(pending_call=given)], [s])) == {"pending": ok}
+
+
+def test_pending_none_criterion():
+    s = scen(Expect(pending="none"))
+    assert only(score_traces([trace()], [s])) == {"pending": True}
+    assert only(score_traces([trace(pending_call=PENDING22)], [s])) == {"pending": False}
+
+
+def test_answer_turns_marked_from_the_scenario():
+    traces = [trace("c", 0, pending_call=PENDING22),
+              trace("c", 1, confirmation="confirmed", tool_name="set_temperature", tool_args={"celsius": 22})]
+    scores = score_traces(traces, [confirm_scen()], confirm=CONFIRM)
+    assert [x.answer for x in scores] == [None, "yes"]
+    assert [x.confirmation for x in scores] == [None, "confirmed"]
+
+
+def test_answer_turns_excluded_from_model_accuracy_and_counted_end_to_end():
+    traces = [trace("c", 0, pending_call=PENDING22),
+              trace("c", 1, confirmation="confirmed", tool_name="set_temperature", tool_args={"celsius": 22}),
+              trace("a", 0, tool_name="set_volume", tool_args={"level": 1})]
+    scenarios = [confirm_scen(), scen(Expect(call=ExpectedCall("set_volume", {"level": 2})))]
+    report = build_score_report(score_traces(traces, scenarios, confirm=CONFIRM))
+    assert "Model call accuracy (call/pending, answer turns excluded): 1/2 = 0.50" in report
+    assert "End-to-end action accuracy (gated requests): 1/1 = 1.00" in report
+
+
+def test_yes_recognised_line():
+    traces = [trace("c", 0, pending_call=PENDING22), trace("c", 1, confirmation="confirmed",
+              tool_name="set_temperature", tool_args={"celsius": 22}),
+              trace("d", 0, pending_call=PENDING22), trace("d", 1, confirmation="dropped")]
+    d = confirm_scen("Sure.")
+    d.id = "d"
+    report = build_score_report(score_traces(traces, [confirm_scen(), d], confirm=CONFIRM))
+    assert "Yes recognised: 1/2 · no recognised: 0/0" in report
+
+
+def test_status_field_table():
+    s = scen(Expect(call=ExpectedCall("get_vehicle_status", {"field": "trip_eta"})))
+    t = trace(tool_name="get_vehicle_status", tool_args={"field": "trip_progress"})
+    scores = score_traces([t], [s])
+    assert scores[0].status_field == ("trip_eta", "trip_progress")
+    assert "| trip_eta | 1 | 0 | trip_progress |" in build_score_report(scores)
