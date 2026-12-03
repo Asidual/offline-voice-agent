@@ -30,7 +30,7 @@ input_rules:
 output_rules:
   - {rule: model_meta, kind: out_of_scope, patterns: ['\bas an ai language model\b', '\bmy training data\b']}
 lines:
-  out_of_scope: "I can help with driving, navigation, climate, media and calls. That one is outside what I can do."
+  out_of_scope: "I can help with driving, navigation, the trip and its weather, the time, climate, media and calls. That one is outside what I can do."
   unsafe: "I can't do that while you're driving."
   error: "Sorry, something went wrong on my side. Please try again."
   latency: "One moment."

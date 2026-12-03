@@ -191,6 +191,13 @@ def test_build_messages_layout():
     assert "set_temperature(celsius: integer 16-28)" in system
     assert '"pause" | "resume"' in system and "get_vehicle_status" in system
     assert '{"in_scope":' in system
+    assert ("in_scope: true for anything about driving, navigation, the current trip (progress, arrival "
+            "time), the weather here or at the destination, the time, climate, media, phone calls or the "
+            "vehicle; false for everything else") in " ".join(system.split())
+    examples = system[system.index("Examples:"):]
+    assert '"set_fan"' not in examples and '"trip_progress"' in examples
+    assert "Driver: No, 21." in examples and '"arguments":{"celsius":21}' in examples
+    assert '"trip_progress"' in system[: system.index("Examples:")]
 
 
 async def test_missing_llm_timings_are_not_recorded_as_zero():

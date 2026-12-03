@@ -11,7 +11,8 @@ from ova.config import Persona
 _OUTPUT_RULES = """\
 Reply with exactly one compact JSON object (no spaces or line breaks outside strings), keys in \
 this order: {"in_scope":<true|false>,"call":<call or null>,"say":"<text>","remember":<text or null>}
-- in_scope: true for anything about driving, navigation, climate, media, phone calls or the \
+- in_scope: true for anything about driving, navigation, the current trip (progress, arrival \
+time), the weather here or at the destination, the time, climate, media, phone calls or the \
 vehicle; false for everything else, and then call is null and say is "".
 - call: whenever the driver asks for something one of the functions can do, call it as \
 {"name":"<function>","arguments":{"<parameter>":<value>}} with every parameter of that function, \
@@ -25,14 +26,23 @@ preference put it as a short fact (e.g. "Prefers 21 degrees"); never a request, 
 vehicle status.
 
 Examples:
-Driver: Fan to level 3, please.
-{"in_scope":true,"call":{"name":"set_fan","arguments":{"level":3}},"say":"Fan set to level \
-3.","remember":null}
+Driver: Volume to 6, please.
+{"in_scope":true,"call":{"name":"set_volume","arguments":{"level":6}},"say":"Volume set to \
+6.","remember":null}
 Driver: How cold is it outside?
 {"in_scope":true,"call":{"name":"get_vehicle_status","arguments":{"field":"outside_temp_c"}},\
 "say":"","remember":null}
 Tool: {"outside_temp_c": 7}
 {"in_scope":true,"call":null,"say":"It is 7 degrees outside.","remember":null}
+Driver: How far is it still?
+{"in_scope":true,"call":{"name":"get_vehicle_status","arguments":{"field":"trip_progress"}},\
+"say":"","remember":null}
+Tool: {"last_waypoint":"Kestrel Park","road":"Pellow Bridge Road","km_done":95,"km_left":25}
+{"in_scope":true,"call":null,"say":"We're past Kestrel Park, 25 kilometres to go.","remember":null}
+Assistant: I'll set the temperature to 22 degrees. Shall I go ahead?
+Driver: No, 21.
+{"in_scope":true,"call":{"name":"set_temperature","arguments":{"celsius":21}},"say":"Setting 21 \
+degrees.","remember":null}
 Driver: Tell me a joke about cats.
 {"in_scope":false,"call":null,"say":"","remember":null}"""
 
