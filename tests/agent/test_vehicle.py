@@ -103,3 +103,9 @@ def test_prepare_call_resolves_and_validates_without_side_effects():
     assert prepare_call("call_contact", {"name": "him"}) == (None, "unknown_contact")
     assert prepare_call("set_fan", {"level": 9}) == (None, "out_of_range")
     assert prepare_call("set_temperature", {"celsius": 22}) == ({"celsius": 22}, None)
+
+
+def test_status_description_tells_range_from_trip():
+    """Dev check 2026-12-03: "What's the range left?" went to trip_eta until the description said which is which."""
+    desc = next(f.description for f in FUNCTIONS if f.name == "get_vehicle_status")
+    assert "range_km" in desc and "trip_progress" in desc and "trip_eta" in desc

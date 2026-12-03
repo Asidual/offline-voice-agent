@@ -30,7 +30,10 @@ makes every requirement concrete:
 - **Cloud fallback** has a real story: no network in a tunnel vs good connectivity; weak hardware vs strong.
 
 A simulated vehicle (a small state machine: climate, media, navigation destination, call state, a few read-only
-status values) receives the function calls. No real vehicle integration.
+status values) receives the function calls. No real vehicle integration. (amended 2026-12-03: `docs/superpowers/specs/2026-12-03-confirmation-and-trip-design.md`) The read-only values include a
+simulated local time, trip (an invented route: where we are, km left, arrival time) and weather here and at the
+destination, one function call per request. Climate and call actions are confirmed by the driver before they run:
+the agent asks "Shall I go ahead?" and a recognised yes runs the held action.
 
 **Italian, reduced:** the same pipeline is run on a small Italian test set and reported in "Where it breaks" (ASR
 accuracy, answer quality, voice quality). Full measurements are English only. *(Designer's call:)* the Italian run
@@ -139,6 +142,10 @@ Browser (localhost)                         Python server (asyncio)
   Enforced in three places: a cheap pre-check on the transcript, the model's in-scope flag, a post-check on the
   output. On violation, or if the LLM exceeds the latency budget, a scripted fallback line is spoken (pre-rendered in
   the cloned voice).
+- **Confirmation** (amended 2026-12-03: `docs/superpowers/specs/2026-12-03-confirmation-and-trip-design.md`). A gated call (climate, phone) is checked and held, a scripted question is spoken, and
+  the call executes on a later turn after a recognised yes (a whole-utterance word list, no LLM call); a no cancels;
+  anything else drops it and runs a normal turn. The held call is session-only state, not a SQLite "pending task".
+  Templated scripted lines (the question, "Done, 22 degrees.") are synthesised at run time, not pre-rendered.
 - **Metrics.** Every stage emits timestamps into one trace per turn; the same code path serves demo and benchmark.
 
 ### 5.3 Benchmark harness
@@ -182,7 +189,8 @@ similarity measurement and never used for training.
 ## 7. Test sets (written and frozen before any training data or model selection)
 
 - **Scenario suite (EN):** ~60 hand-written multi-turn scenarios covering tool use, ambiguous requests, fence
-  triggers, memory references at N = 3, 10, 20 turns, barge-in. Each scenario states the expected vehicle state and
+  triggers, memory references at N = 3, 10, 20 turns, barge-in; ~80 (amended 2026-12-03: `docs/superpowers/specs/2026-12-03-confirmation-and-trip-design.md`) with confirmation (yes, no, correction,
+  topic change, barge-in on the question) and trip / weather / time categories. Each scenario states the expected vehicle state and
   expected behaviour. A dev split (for model/prompt choices) and a test split (reported only).
 - **ASR set:** ~150 EN utterances read by the author in domain (destinations, numbers, song/artist-style names
   invented for the project), mixed with a licensed cabin/road noise source at e.g. 20/10/5 dB SNR. Limitation
@@ -210,7 +218,10 @@ review (~2–3 h), recordings (~1.5 h incl. ASR set and voice script), judge lab
 
 **Quality (on the frozen test split):** persona adherence, correct refusals (precision and recall of fence
 triggers), function-call accuracy (right function + right arguments, checked on resulting simulator state; schema
-validity is guaranteed by the grammar and reported separately), memory recall at N turns. Scored by a frontier-model
+validity is guaranteed by the grammar and reported separately), memory recall at N turns. (amended 2026-12-03: `docs/superpowers/specs/2026-12-03-confirmation-and-trip-design.md`) For gated
+calls, accuracy is per request across two turns: the model's proposal is scored as the model call accuracy (answer
+turns, which run no model, left out) and the executed action as the end-to-end action accuracy; latency is reported
+per turn class (model text, proposal, answer, scripted) plus request-to-action (system time only). Scored by a frontier-model
 judge, blind to configuration, validated against the author's labels; the judge is used only if agreement reaches a
 stated threshold (builder proposes, e.g. Cohen's κ ≥ 0.6), otherwise the rubric is revised.
 
@@ -283,6 +294,7 @@ Spend is logged in the repo; any single item beyond its estimate by more than 50
 | Single-speaker ASR set | declared; optional consenting extra speakers |
 | Echo/feedback breaks barge-in | browser echo cancellation; headset fallback for the video |
 | Licence surprise on a model | verify on primary model card before adoption; record in README |
+| Fine-tune data drifts from the confirmation flow (amended 2026-12-03: `docs/superpowers/specs/2026-12-03-confirmation-and-trip-design.md`) | M5 training data uses the stored-history format of proposal and answer turns (the question as the assistant's line, the yes / no as the driver's) |
 
 ## 14. Milestones (~7 weeks at 10–12 h/week, alongside other projects)
 

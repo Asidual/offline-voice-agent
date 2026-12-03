@@ -455,6 +455,10 @@ def test_freeze_check_skips_data_without_flag(tmp_path): ...
 
 ---
 
+> **Before Task 10:** the confirmation and trip work (`docs/superpowers/plans/2026-12-03-m2-confirmation-and-trip.md`,
+> tasks C1–C9) changes the scenario suites, the ASR scripts and `configs/fences.yaml` / `configs/trip.yaml`; the
+> author's review below covers those too.
+
 ### Task 10: Author review, recordings, sign-off and freeze
 
 This task is mostly the author's time (spec 7: review ~2–3 h, recordings ~1.5 h). The agent prepares, guides and records the outcome.

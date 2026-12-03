@@ -48,7 +48,10 @@ FUNCTIONS: list[FunctionSpec] = [
     FunctionSpec("set_volume", "Set the media volume.",
                  [Param("level", "integer", minimum=0, maximum=10)]),
     FunctionSpec("call_contact", "Call a contact by name.", [Param("name", "string")]),
-    FunctionSpec("get_vehicle_status", "Read one vehicle, trip, weather or time value.",
+    FunctionSpec("get_vehicle_status",
+                 "Read one vehicle, trip, weather or time value. The range (how far the car can "
+                 "drive on its fuel) is range_km, never a trip field; trip_progress and trip_eta are "
+                 "only about the way to the destination.",
                  [Param("field", "enum", enum=STATUS_FIELDS)], needs_result=True),
 ]
 
