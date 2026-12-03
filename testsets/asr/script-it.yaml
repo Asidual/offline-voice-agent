@@ -1,4 +1,4 @@
-# Italian ASR utterances (40) - reduced set for "Where it breaks"; same categories as the English
+# Italian ASR utterances (45) - reduced set for "Where it breaks"; same categories as the English
 # script, proportionally. M2 draft for the author's review. Schema: src/ova/bench/testsets.py.
 lang: it
 utterances:
@@ -228,3 +228,33 @@ utterances:
   tags:
   - free
   entities: []
+- id: it-041
+  text: Sì.
+  tags:
+  - answer
+  entities: []
+- id: it-042
+  text: No, mettila a 21.
+  tags:
+  - answer
+  - number
+  entities:
+  - '21'
+- id: it-043
+  text: Quanti chilometri mancano a Harbour View Marina?
+  tags:
+  - trip
+  entities:
+  - Harbour View Marina
+- id: it-044
+  text: A che ora arriviamo a Kestrel Park?
+  tags:
+  - trip
+  entities:
+  - Kestrel Park
+- id: it-045
+  text: Pioverà quando arriviamo a Fernhill?
+  tags:
+  - trip
+  entities:
+  - Fernhill

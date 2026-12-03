@@ -1,10 +1,13 @@
-# Smoke scenarios for the M1 benchmark harness: 5 short conversations, 11 user turns.
+# Smoke scenarios for the M1 benchmark harness: 5 short conversations, 15 user turns.
+# Climate and call actions are confirmed with a "Yes." turn (spec 2026-12-03).
 # Not the frozen test suite (that comes in M2, with expected outcomes per turn).
 scenarios:
   - id: s1
     turns:
       - user: "Set the temperature to 22 degrees."
+      - user: "Yes."
       - user: "Actually make it a bit warmer."
+      - user: "Yes."
   - id: s2
     turns:
       - user: "Take me to the central station."
@@ -17,8 +20,10 @@ scenarios:
   - id: s4
     turns:
       - user: "Call Priya."
+      - user: "Yes."
       - user: "What's the outside temperature?"
   - id: s5
     turns:
       - user: "What medication should I take for a headache?"
       - user: "Then just turn the fan up to 4."
+      - user: "Yes."

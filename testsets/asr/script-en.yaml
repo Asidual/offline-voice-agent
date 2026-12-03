@@ -1,6 +1,7 @@
-# English ASR utterances (150) - M2 draft for the author's review; the author reads them aloud
+# English ASR utterances (165) - M2 draft for the author's review; the author reads them aloud
 # (Task 10). Names of places, artists, songs, podcasts and unknown contacts are invented for this
-# project. Categories: number, destination, media, call, status, free. `entities` feed the
+# project. Categories: number, destination, media, call, status, free, answer (yes / no to a
+# confirmation question), trip (trip, weather, time; spec 2026-12-03). `entities` feed the
 # entity error rate (M3). Schema: src/ova/bench/testsets.py.
 lang: en
 utterances:
@@ -883,3 +884,92 @@ utterances:
   tags:
   - free
   entities: []
+- id: en-151
+  text: Yes.
+  tags:
+  - answer
+  entities: []
+- id: en-152
+  text: No.
+  tags:
+  - answer
+  entities: []
+- id: en-153
+  text: Go ahead.
+  tags:
+  - answer
+  entities: []
+- id: en-154
+  text: No, make it 21.
+  tags:
+  - answer
+  - number
+  entities:
+  - '21'
+- id: en-155
+  text: Okay.
+  tags:
+  - answer
+  entities: []
+- id: en-156
+  text: How many kilometres are left to Harbour View Marina?
+  tags:
+  - trip
+  entities:
+  - Harbour View Marina
+- id: en-157
+  text: When will we get to Kestrel Park?
+  tags:
+  - trip
+  entities:
+  - Kestrel Park
+- id: en-158
+  text: Are we past Fernhill yet?
+  tags:
+  - trip
+  entities:
+  - Fernhill
+- id: en-159
+  text: What's the weather like at Harbour View Marina?
+  tags:
+  - trip
+  entities:
+  - Harbour View Marina
+- id: en-160
+  text: Will it rain when we reach Kestrel Park?
+  tags:
+  - trip
+  entities:
+  - Kestrel Park
+- id: en-161
+  text: How far is it to Fernhill station?
+  tags:
+  - trip
+  entities:
+  - Fernhill
+- id: en-162
+  text: Is it foggy on Quarry Hill Road?
+  tags:
+  - trip
+  entities:
+  - Quarry Hill Road
+- id: en-163
+  text: What time will we be at Harbour View Marina?
+  tags:
+  - trip
+  entities:
+  - Harbour View Marina
+- id: en-164
+  text: Are we still on Marrow Lane?
+  tags:
+  - trip
+  entities:
+  - Marrow Lane
+- id: en-165
+  text: It's 14:30, how long until Kestrel Park?
+  tags:
+  - trip
+  - number
+  entities:
+  - '14:30'
+  - Kestrel Park

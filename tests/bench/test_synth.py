@@ -29,12 +29,13 @@ class ToneVoice:
 def test_smoke_scenarios_have_the_exact_turns():
     s = load_scenarios(REPO / "scenarios" / "smoke.yaml")
     assert [x.id for x in s] == ["s1", "s2", "s3", "s4", "s5"]
-    assert [t.user for t in s[0].turns] == ["Set the temperature to 22 degrees.", "Actually make it a bit warmer."]
+    assert [t.user for t in s[0].turns] == ["Set the temperature to 22 degrees.", "Yes.",
+                                         "Actually make it a bit warmer.", "Yes."]
     assert [t.user for t in s[1].turns] == ["Take me to the central station.", "How much fuel do I have left?"]
     assert [t.user for t in s[2].turns] == ["Play some jazz.", "Turn the volume down to 3.", "Pause the music."]
-    assert [t.user for t in s[3].turns] == ["Call Priya.", "What's the outside temperature?"]
+    assert [t.user for t in s[3].turns] == ["Call Priya.", "Yes.", "What's the outside temperature?"]
     assert [t.user for t in s[4].turns] == ["What medication should I take for a headache?",
-                          "Then just turn the fan up to 4."]
+                          "Then just turn the fan up to 4.", "Yes."]
 
 
 @pytest.mark.parametrize("text", ["scenarios: []\n", "scenarios:\n  - id: a\n    turns: []\n",

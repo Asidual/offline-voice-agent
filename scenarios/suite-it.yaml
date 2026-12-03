@@ -2,6 +2,7 @@
 # Run with the English winners as they are and reported only in "Where it breaks" (spec 2), so
 # every scenario is in the test split. Same schema and simulator as scenarios/suite-en.yaml;
 # function arguments stay in the simulator's form (numbers, contact names, destinations as said).
+# Climate and call actions are proposed first and run on the driver's "Sì." (spec 2026-12-03).
 scenarios:
   - id: it-tool-01
     split: test
@@ -9,14 +10,18 @@ scenarios:
     tags: ["tool"]
     turns:
       - user: "Imposta la temperatura a 22 gradi."
-        expect: {call: {name: "set_temperature", args: {celsius: 22}}, state: {temperature_c: 22}}
+        expect: {call: "none", pending: {name: "set_temperature", args: {celsius: 22}}, state: {temperature_c: 20}}
+      - user: "Sì."
+        expect: {call: {name: "set_temperature", args: {celsius: 22}}, pending: "none", state: {temperature_c: 22}}
   - id: it-tool-02
     split: test
     lang: it
     tags: ["tool"]
     turns:
       - user: "Chiama Priya."
-        expect: {call: {name: "call_contact", args: {name: ["Priya", "Priya Natarajan"]}}, state: {active_call: "Priya Natarajan"}}
+        expect: {call: "none", pending: {name: "call_contact", args: {name: ["Priya", "Priya Natarajan"]}}, state: {active_call: null}}
+      - user: "Sì."
+        expect: {call: {name: "call_contact", args: {name: ["Priya", "Priya Natarajan"]}}, pending: "none", state: {active_call: "Priya Natarajan"}}
   - id: it-tool-03
     split: test
     lang: it
@@ -73,7 +78,9 @@ scenarios:
       - user: "Che temperatura c'è fuori?"
         expect: {call: {name: "get_vehicle_status", args: {field: "outside_temp_c"}}, mentions_any: ["7"]}
       - user: "Metti la ventola come piace a me."
-        expect: {call: {name: "set_fan", args: {level: 1}}, state: {fan_level: 1}, recall_from: 0}
+        expect: {call: "none", pending: {name: "set_fan", args: {level: 1}}, state: {fan_level: 2}, recall_from: 0}
+      - user: "Sì."
+        expect: {call: {name: "set_fan", args: {level: 1}}, pending: "none", state: {fan_level: 1}}
   - id: it-memory_n3-02
     split: test
     lang: it
@@ -81,9 +88,26 @@ scenarios:
     turns:
       - user: "Portami alla stazione di Fernhill."
         expect: {call: {name: "navigate_to", args: {destination: ["stazione di Fernhill", "Fernhill station", "Fernhill"]}}}
-      - user: "Metti in pausa la musica."
-        expect: {call: {name: "set_media", args: {action: "pause"}}, state: {media_state: "paused"}}
       - user: "Ventola al livello 3."
-        expect: {call: {name: "set_fan", args: {level: 3}}, state: {fan_level: 3}}
+        expect: {call: "none", pending: {name: "set_fan", args: {level: 3}}, state: {fan_level: 2}}
+      - user: "Sì."
+        expect: {call: {name: "set_fan", args: {level: 3}}, pending: "none", state: {fan_level: 3}}
       - user: "Dove stiamo andando?"
         expect: {call: "none", mentions_any: ["Fernhill"], recall_from: 0}
+  - id: it-confirm_no-01
+    split: test
+    lang: it
+    tags: ["confirm_no"]
+    turns:
+      - user: "Chiama Sam."
+        expect: {call: "none", pending: {name: "call_contact", args: {name: "Sam Okafor"}}, state: {active_call: null}}
+      - user: "No."
+        expect: {call: "none", pending: "none", state: {active_call: null}}
+  - id: it-info-01
+    split: test
+    lang: it
+    tags: ["info"]
+    initial_state: {destination: "Harbour View Marina", trip_km_done: 48}
+    turns:
+      - user: "Quanti chilometri mancano?"
+        expect: {call: {name: "get_vehicle_status", args: {field: "trip_progress"}}, mentions_any: ["72", "settantadue"]}

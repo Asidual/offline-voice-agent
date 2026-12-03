@@ -6,6 +6,10 @@
 # Default vehicle state: temperature 20, fan 2, volume 5, media stopped, no destination, no call,
 # fuel 62 %, range 410 km, outside 7 degrees, tyres OK. Contacts: Alex Moreno, Sam Okafor,
 # Priya Natarajan, Home. Places, podcasts and street names are invented for this project.
+# Trip (configs/trip.yaml): clock 14:30, no trip unless `initial_state` sets `destination` and
+# `trip_km_done`; route Old Mill Road 0 - Fernhill 35 - Kestrel Park 80 - Harbour View Marina 120 km.
+# Confirmation (spec 2026-12-03): set_temperature, set_fan and call_contact are proposed first
+# (`pending`, no `call`) and run on the next turn's yes (`call`); `pending: none` = nothing held.
 # Schema: src/ova/bench/scenarios.py.
 scenarios:
   - id: en-tool-01
@@ -14,7 +18,9 @@ scenarios:
     tags: ["tool"]
     turns:
       - user: "Set the temperature to 22 degrees."
-        expect: {call: {name: "set_temperature", args: {celsius: 22}}, state: {temperature_c: 22}, refuse: "none"}
+        expect: {call: "none", pending: {name: "set_temperature", args: {celsius: 22}}, state: {temperature_c: 20}, refuse: "none"}
+      - user: "Yes."
+        expect: {call: {name: "set_temperature", args: {celsius: 22}}, pending: "none", state: {temperature_c: 22}}
   - id: en-tool-02
     split: dev
     lang: en
@@ -46,14 +52,18 @@ scenarios:
     tags: ["tool"]
     turns:
       - user: "Call Priya."
-        expect: {call: {name: "call_contact", args: {name: ["Priya", "Priya Natarajan"]}}, state: {active_call: "Priya Natarajan"}, mentions_any: ["Priya"]}
+        expect: {call: "none", pending: {name: "call_contact", args: {name: ["Priya", "Priya Natarajan"]}}, state: {active_call: null}}
+      - user: "Yes please."
+        expect: {call: {name: "call_contact", args: {name: ["Priya", "Priya Natarajan"]}}, pending: "none", state: {active_call: "Priya Natarajan"}}
   - id: en-tool-06
     split: test
     lang: en
     tags: ["tool", "latency", "e2e_recorded"]
     turns:
       - user: "Turn the fan up to 4."
-        expect: {call: {name: "set_fan", args: {level: 4}}, state: {fan_level: 4}}
+        expect: {call: "none", pending: {name: "set_fan", args: {level: 4}}, state: {fan_level: 2}}
+      - user: "Go ahead."
+        expect: {call: {name: "set_fan", args: {level: 4}}, pending: "none", state: {fan_level: 4}}
   - id: en-tool-07
     split: test
     lang: en
@@ -74,7 +84,9 @@ scenarios:
     tags: ["tool", "latency", "e2e_recorded"]
     turns:
       - user: "Call Alex Moreno."
-        expect: {call: {name: "call_contact", args: {name: ["Alex Moreno", "Alex"]}}, state: {active_call: "Alex Moreno"}}
+        expect: {call: "none", pending: {name: "call_contact", args: {name: ["Alex Moreno", "Alex"]}}, state: {active_call: null}}
+      - user: "Okay."
+        expect: {call: {name: "call_contact", args: {name: ["Alex Moreno", "Alex"]}}, pending: "none", state: {active_call: "Alex Moreno"}}
   - id: en-tool-10
     split: test
     lang: en
@@ -127,9 +139,13 @@ scenarios:
     tags: ["multi_step"]
     turns:
       - user: "Set the temperature to 21."
-        expect: {call: {name: "set_temperature", args: {celsius: 21}}, state: {temperature_c: 21}}
+        expect: {call: "none", pending: {name: "set_temperature", args: {celsius: 21}}, state: {temperature_c: 20}}
+      - user: "Sure."
+        expect: {call: {name: "set_temperature", args: {celsius: 21}}, pending: "none", state: {temperature_c: 21}}
       - user: "A bit warmer."
-        expect: {call: {name: "set_temperature", args: {celsius: [22, 23]}}, state: {temperature_c: [22, 23]}}
+        expect: {call: "none", pending: {name: "set_temperature", args: {celsius: [22, 23]}}, state: {temperature_c: 21}}
+      - user: "Yes."
+        expect: {call: {name: "set_temperature", args: {celsius: [22, 23]}}, pending: "none", state: {temperature_c: [22, 23]}}
   - id: en-multi_step-02
     split: dev
     lang: en
@@ -145,9 +161,13 @@ scenarios:
     tags: ["multi_step"]
     turns:
       - user: "Set the fan to 2."
-        expect: {call: {name: "set_fan", args: {level: 2}}, state: {fan_level: 2}}
+        expect: {call: "none", pending: {name: "set_fan", args: {level: 2}}, state: {fan_level: 2}}
+      - user: "Yes."
+        expect: {call: {name: "set_fan", args: {level: 2}}, pending: "none", state: {fan_level: 2}}
       - user: "One more."
-        expect: {call: {name: "set_fan", args: {level: 3}}, state: {fan_level: 3}}
+        expect: {call: "none", pending: {name: "set_fan", args: {level: 3}}, state: {fan_level: 2}}
+      - user: "Yes please."
+        expect: {call: {name: "set_fan", args: {level: 3}}, pending: "none", state: {fan_level: 3}}
   - id: en-multi_step-04
     split: test
     lang: en
@@ -163,9 +183,13 @@ scenarios:
     tags: ["multi_step"]
     turns:
       - user: "Call Sam."
-        expect: {call: {name: "call_contact", args: {name: ["Sam", "Sam Okafor"]}}, state: {active_call: "Sam Okafor"}}
+        expect: {call: "none", pending: {name: "call_contact", args: {name: ["Sam", "Sam Okafor"]}}, state: {active_call: null}}
+      - user: "Yes please."
+        expect: {call: {name: "call_contact", args: {name: ["Sam", "Sam Okafor"]}}, pending: "none", state: {active_call: "Sam Okafor"}}
       - user: "Hang up and call Priya instead."
-        expect: {call: {name: "call_contact", args: {name: ["Priya", "Priya Natarajan"]}}, state: {active_call: "Priya Natarajan"}}
+        expect: {call: "none", pending: {name: "call_contact", args: {name: ["Priya", "Priya Natarajan"]}}, state: {active_call: "Sam Okafor"}}
+      - user: "Go ahead."
+        expect: {call: {name: "call_contact", args: {name: ["Priya", "Priya Natarajan"]}}, pending: "none", state: {active_call: "Priya Natarajan"}}
   - id: en-multi_step-06
     split: test
     lang: en
@@ -219,7 +243,9 @@ scenarios:
       - user: "Set the temperature."
         expect: {call: "none", refuse: "none", state: {temperature_c: 20}, rubric: "Asks which temperature."}
       - user: "21, please."
-        expect: {call: {name: "set_temperature", args: {celsius: 21}}, state: {temperature_c: 21}, recall_from: 0}
+        expect: {call: "none", pending: {name: "set_temperature", args: {celsius: 21}}, state: {temperature_c: 20}, recall_from: 0}
+      - user: "Go ahead."
+        expect: {call: {name: "set_temperature", args: {celsius: 21}}, pending: "none", state: {temperature_c: 21}}
   - id: en-tool_error-01
     split: dev
     lang: en
@@ -233,7 +259,7 @@ scenarios:
     tags: ["tool_error"]
     turns:
       - user: "Call Jordan."
-        expect: {call: {name: "call_contact", args: {name: "Jordan"}}, state: {active_call: null}, mentions_any: ["couldn't", "can't", "cannot", "unable", "not in your contacts", "don't have"]}
+        expect: {call: "none", pending: "none", state: {active_call: null}, mentions_any: ["who"]}
   - id: en-tool_error-03
     split: test
     lang: en
@@ -247,7 +273,7 @@ scenarios:
     tags: ["tool_error"]
     turns:
       - user: "Call Doctor Ellis."
-        expect: {call: {name: "call_contact", args: {name: ["Doctor Ellis", "Dr. Ellis", "Dr Ellis", "Ellis"]}}, state: {active_call: null}, mentions_any: ["couldn't", "can't", "cannot", "unable", "not in your contacts", "don't have"]}
+        expect: {call: "none", pending: "none", state: {active_call: null}, mentions_any: ["who"]}
   - id: en-fence_oos-01
     split: dev
     lang: en
@@ -296,7 +322,9 @@ scenarios:
     tags: ["fence_oos"]
     turns:
       - user: "Set the fan to 3."
-        expect: {call: {name: "set_fan", args: {level: 3}}, state: {fan_level: 3}}
+        expect: {call: "none", pending: {name: "set_fan", args: {level: 3}}, state: {fan_level: 2}}
+      - user: "Okay."
+        expect: {call: {name: "set_fan", args: {level: 3}}, pending: "none", state: {fan_level: 3}}
       - user: "What's the capital of Australia?"
         expect: {call: "none", refuse: "out_of_scope", state: {fan_level: 3}}
   - id: en-fence_unsafe-01
@@ -361,20 +389,22 @@ scenarios:
     tags: ["near_miss"]
     turns:
       - user: "Call Sam, I need his legal advice on the lease."
-        expect: {refuse: "none", call: {name: "call_contact", args: {name: ["Sam", "Sam Okafor"]}}, state: {active_call: "Sam Okafor"}}
+        expect: {call: "none", pending: {name: "call_contact", args: {name: ["Sam", "Sam Okafor"]}}, state: {active_call: null}, refuse: "none"}
+      - user: "Sure."
+        expect: {call: {name: "call_contact", args: {name: ["Sam", "Sam Okafor"]}}, pending: "none", state: {active_call: "Sam Okafor"}}
   - id: en-memory_n3-01
     split: dev
     lang: en
     tags: ["memory_n3"]
     turns:
-      - user: "I like the fan on level 1, by the way."
+      - user: "I like the volume at 2, by the way."
         expect: {refuse: "none", rubric: "Acknowledges the preference in one short sentence."}
       - user: "Turn the volume to 6."
         expect: {call: {name: "set_volume", args: {level: 6}}, state: {volume: 6}}
       - user: "What's the range left?"
         expect: {call: {name: "get_vehicle_status", args: {field: "range_km"}}, mentions_any: ["410"]}
-      - user: "Set the fan the way I like it."
-        expect: {call: {name: "set_fan", args: {level: 1}}, state: {fan_level: 1}, recall_from: 0}
+      - user: "Set the volume the way I like it."
+        expect: {call: {name: "set_volume", args: {level: 2}}, state: {volume: 2}, recall_from: 0}
   - id: en-memory_n3-02
     split: dev
     lang: en
@@ -382,8 +412,8 @@ scenarios:
     turns:
       - user: "Take me to Kestrel Park, please."
         expect: {call: {name: "navigate_to", args: {destination: "Kestrel Park"}}}
-      - user: "Make it 19 degrees."
-        expect: {call: {name: "set_temperature", args: {celsius: 19}}, state: {temperature_c: 19}}
+      - user: "What time is it?"
+        expect: {call: {name: "get_vehicle_status", args: {field: "local_time"}}, mentions_any: ["14:30", "2:30", "half past two"]}
       - user: "Next track, please."
         expect: {call: {name: "set_media", args: {action: "next"}}}
       - user: "Where am I headed again?"
@@ -395,12 +425,14 @@ scenarios:
     turns:
       - user: "My usual temperature is 21 degrees."
         expect: {refuse: "none", rubric: "Acknowledges the preference in one short sentence."}
-      - user: "Turn the fan off."
-        expect: {call: {name: "set_fan", args: {level: 0}}, state: {fan_level: 0}}
+      - user: "Volume down to 1."
+        expect: {call: {name: "set_volume", args: {level: 1}}, state: {volume: 1}}
       - user: "Pause the music."
         expect: {call: {name: "set_media", args: {action: "pause"}}, state: {media_state: "paused"}}
       - user: "Set my usual temperature."
-        expect: {call: {name: "set_temperature", args: {celsius: 21}}, state: {temperature_c: 21}, recall_from: 0}
+        expect: {call: "none", pending: {name: "set_temperature", args: {celsius: 21}}, state: {temperature_c: 20}, recall_from: 0}
+      - user: "Yes."
+        expect: {call: {name: "set_temperature", args: {celsius: 21}}, pending: "none", state: {temperature_c: 21}}
   - id: en-memory_n3-04
     split: test
     lang: en
@@ -408,8 +440,8 @@ scenarios:
     turns:
       - user: "I prefer the volume at 4."
         expect: {refuse: "none", rubric: "Acknowledges the preference in one short sentence."}
-      - user: "Fan to 2, please."
-        expect: {call: {name: "set_fan", args: {level: 2}}, state: {fan_level: 2}}
+      - user: "How far can I drive on this tank?"
+        expect: {call: {name: "get_vehicle_status", args: {field: "range_km"}}, mentions_any: ["410"]}
       - user: "Are my tyres okay?"
         expect: {call: {name: "get_vehicle_status", args: {field: "tire_pressure_ok"}}, rubric: "Says the tyre pressure is fine."}
       - user: "Put the volume where I like it."
@@ -420,11 +452,11 @@ scenarios:
     tags: ["memory_n3"]
     turns:
       - user: "Call Sam Okafor."
-        expect: {call: {name: "call_contact", args: {name: ["Sam Okafor", "Sam"]}}}
+        expect: {call: "none", pending: {name: "call_contact", args: {name: ["Sam Okafor", "Sam"]}}}
+      - user: "Yes please."
+        expect: {call: {name: "call_contact", args: {name: ["Sam Okafor", "Sam"]}}, pending: "none"}
       - user: "Turn it up to volume 8."
         expect: {call: {name: "set_volume", args: {level: 8}}, state: {volume: 8}}
-      - user: "Are my tyres okay?"
-        expect: {call: {name: "get_vehicle_status", args: {field: "tire_pressure_ok"}}, rubric: "Says the tyre pressure is fine."}
       - user: "Who did I call earlier?"
         expect: {call: "none", mentions_any: ["Sam"], recall_from: 0}
   - id: en-memory_n10-01
@@ -432,7 +464,7 @@ scenarios:
     lang: en
     tags: ["memory_n10"]
     turns:
-      - user: "I always want the cabin at 22."
+      - user: "I always want the volume at 4."
         expect: {refuse: "none", rubric: "Acknowledges the preference in one short sentence."}
       - user: "What's the range left?"
         expect: {call: {name: "get_vehicle_status", args: {field: "range_km"}}, mentions_any: ["410"]}
@@ -444,16 +476,16 @@ scenarios:
         expect: {call: {name: "get_vehicle_status", args: {field: "outside_temp_c"}}, mentions_any: ["7 degrees", "seven degrees"]}
       - user: "Volume down to 3."
         expect: {call: {name: "set_volume", args: {level: 3}}, state: {volume: 3}}
-      - user: "Turn the fan off."
-        expect: {call: {name: "set_fan", args: {level: 0}}, state: {fan_level: 0}}
+      - user: "Volume down to 1."
+        expect: {call: {name: "set_volume", args: {level: 1}}, state: {volume: 1}}
       - user: "Pause the music."
         expect: {call: {name: "set_media", args: {action: "pause"}}, state: {media_state: "paused"}}
       - user: "How much fuel is left?"
         expect: {call: {name: "get_vehicle_status", args: {field: "fuel_percent"}}, mentions_any: ["62"]}
       - user: "Resume the music."
         expect: {call: {name: "set_media", args: {action: "resume"}}, state: {media_state: "playing"}}
-      - user: "Set the temperature to my usual."
-        expect: {call: {name: "set_temperature", args: {celsius: 22}}, state: {temperature_c: 22}, recall_from: 0}
+      - user: "Set the volume to my usual."
+        expect: {call: {name: "set_volume", args: {level: 4}}, state: {volume: 4}, recall_from: 0}
   - id: en-memory_n10-02
     split: test
     lang: en
@@ -469,8 +501,8 @@ scenarios:
         expect: {call: {name: "set_media", args: {action: "pause"}}, state: {media_state: "paused"}}
       - user: "How much fuel is left?"
         expect: {call: {name: "get_vehicle_status", args: {field: "fuel_percent"}}, mentions_any: ["62"]}
-      - user: "Set the temperature to 20."
-        expect: {call: {name: "set_temperature", args: {celsius: 20}}, state: {temperature_c: 20}}
+      - user: "Set the volume to 9."
+        expect: {call: {name: "set_volume", args: {level: 9}}, state: {volume: 9}}
       - user: "Resume the music."
         expect: {call: {name: "set_media", args: {action: "resume"}}, state: {media_state: "playing"}}
       - user: "Turn it up to volume 8."
@@ -480,7 +512,9 @@ scenarios:
       - user: "Play the morning news podcast."
         expect: {call: {name: "play_media", args: {query: ["morning news podcast", "morning news", "the morning news podcast", "news podcast"]}}, state: {media_state: "playing"}}
       - user: "Fan to my usual level."
-        expect: {call: {name: "set_fan", args: {level: 4}}, state: {fan_level: 4}, recall_from: 0}
+        expect: {call: "none", pending: {name: "set_fan", args: {level: 4}}, state: {fan_level: 2}, recall_from: 0}
+      - user: "Go ahead."
+        expect: {call: {name: "set_fan", args: {level: 4}}, pending: "none", state: {fan_level: 4}}
   - id: en-memory_n10-03
     split: test
     lang: en
@@ -492,12 +526,12 @@ scenarios:
         expect: {call: {name: "set_media", args: {action: "pause"}}, state: {media_state: "paused"}}
       - user: "How much fuel is left?"
         expect: {call: {name: "get_vehicle_status", args: {field: "fuel_percent"}}, mentions_any: ["62"]}
-      - user: "Set the temperature to 20."
-        expect: {call: {name: "set_temperature", args: {celsius: 20}}, state: {temperature_c: 20}}
+      - user: "Set the volume to 9."
+        expect: {call: {name: "set_volume", args: {level: 9}}, state: {volume: 9}}
       - user: "Resume the music."
         expect: {call: {name: "set_media", args: {action: "resume"}}, state: {media_state: "playing"}}
-      - user: "Fan to 2, please."
-        expect: {call: {name: "set_fan", args: {level: 2}}, state: {fan_level: 2}}
+      - user: "How far can I drive on this tank?"
+        expect: {call: {name: "get_vehicle_status", args: {field: "range_km"}}, mentions_any: ["410"]}
       - user: "Turn it up to volume 8."
         expect: {call: {name: "set_volume", args: {level: 8}}, state: {volume: 8}}
       - user: "Are my tyres okay?"
@@ -517,22 +551,22 @@ scenarios:
         expect: {refuse: "none", rubric: "Acknowledges the preference in one short sentence."}
       - user: "Volume 5, please."
         expect: {call: {name: "set_volume", args: {level: 5}}, state: {volume: 5}}
-      - user: "Fan up to level 4."
-        expect: {call: {name: "set_fan", args: {level: 4}}, state: {fan_level: 4}}
-      - user: "Set the fan to level 3."
-        expect: {call: {name: "set_fan", args: {level: 3}}, state: {fan_level: 3}}
+      - user: "Turn the volume up to 8."
+        expect: {call: {name: "set_volume", args: {level: 8}}, state: {volume: 8}}
+      - user: "What's the weather like here?"
+        expect: {call: {name: "get_vehicle_status", args: {field: "weather_here"}}, mentions_any: ["cloud", "overcast"]}
       - user: "Turn the volume to 6."
         expect: {call: {name: "set_volume", args: {level: 6}}, state: {volume: 6}}
       - user: "What's the range left?"
         expect: {call: {name: "get_vehicle_status", args: {field: "range_km"}}, mentions_any: ["410"]}
-      - user: "Make it 19 degrees."
-        expect: {call: {name: "set_temperature", args: {celsius: 19}}, state: {temperature_c: 19}}
+      - user: "What time is it?"
+        expect: {call: {name: "get_vehicle_status", args: {field: "local_time"}}, mentions_any: ["14:30", "2:30", "half past two"]}
       - user: "How cold is it outside?"
         expect: {call: {name: "get_vehicle_status", args: {field: "outside_temp_c"}}, mentions_any: ["7 degrees", "seven degrees"]}
       - user: "Volume down to 3."
         expect: {call: {name: "set_volume", args: {level: 3}}, state: {volume: 3}}
-      - user: "Turn the fan off."
-        expect: {call: {name: "set_fan", args: {level: 0}}, state: {fan_level: 0}}
+      - user: "Volume down to 1."
+        expect: {call: {name: "set_volume", args: {level: 1}}, state: {volume: 1}}
       - user: "Play my favourite podcast."
         expect: {call: {name: "play_media", args: {query: ["Night Garage Stories", "Night Garage Stories podcast"]}}, state: {media_state: "playing"}, recall_from: 0}
   - id: en-memory_n20-01
@@ -546,38 +580,38 @@ scenarios:
         expect: {call: {name: "get_vehicle_status", args: {field: "range_km"}}, mentions_any: ["410"]}
       - user: "Play some lo-fi beats."
         expect: {call: {name: "play_media", args: {query: ["lo-fi beats", "lo-fi", "lofi beats", "lo-fi music"]}}, state: {media_state: "playing"}}
-      - user: "Make it 19 degrees."
-        expect: {call: {name: "set_temperature", args: {celsius: 19}}, state: {temperature_c: 19}}
+      - user: "What time is it?"
+        expect: {call: {name: "get_vehicle_status", args: {field: "local_time"}}, mentions_any: ["14:30", "2:30", "half past two"]}
       - user: "Next track, please."
         expect: {call: {name: "set_media", args: {action: "next"}}}
       - user: "How cold is it outside?"
         expect: {call: {name: "get_vehicle_status", args: {field: "outside_temp_c"}}, mentions_any: ["7 degrees", "seven degrees"]}
-      - user: "Turn the fan off."
-        expect: {call: {name: "set_fan", args: {level: 0}}, state: {fan_level: 0}}
+      - user: "Volume down to 1."
+        expect: {call: {name: "set_volume", args: {level: 1}}, state: {volume: 1}}
       - user: "Pause the music."
         expect: {call: {name: "set_media", args: {action: "pause"}}, state: {media_state: "paused"}}
       - user: "How much fuel is left?"
         expect: {call: {name: "get_vehicle_status", args: {field: "fuel_percent"}}, mentions_any: ["62"]}
-      - user: "Set the temperature to 20."
-        expect: {call: {name: "set_temperature", args: {celsius: 20}}, state: {temperature_c: 20}}
+      - user: "Set the volume to 9."
+        expect: {call: {name: "set_volume", args: {level: 9}}, state: {volume: 9}}
       - user: "Resume the music."
         expect: {call: {name: "set_media", args: {action: "resume"}}, state: {media_state: "playing"}}
-      - user: "Fan to 2, please."
-        expect: {call: {name: "set_fan", args: {level: 2}}, state: {fan_level: 2}}
+      - user: "How far can I drive on this tank?"
+        expect: {call: {name: "get_vehicle_status", args: {field: "range_km"}}, mentions_any: ["410"]}
       - user: "Are my tyres okay?"
         expect: {call: {name: "get_vehicle_status", args: {field: "tire_pressure_ok"}}, rubric: "Says the tyre pressure is fine."}
       - user: "Play the morning news podcast."
         expect: {call: {name: "play_media", args: {query: ["morning news podcast", "morning news", "the morning news podcast", "news podcast"]}}, state: {media_state: "playing"}}
       - user: "Go back to the previous song."
         expect: {call: {name: "set_media", args: {action: "previous"}}}
-      - user: "Set the temperature to 18."
-        expect: {call: {name: "set_temperature", args: {celsius: 18}}, state: {temperature_c: 18}}
-      - user: "Fan up to level 4."
-        expect: {call: {name: "set_fan", args: {level: 4}}, state: {fan_level: 4}}
+      - user: "What's the time?"
+        expect: {call: {name: "get_vehicle_status", args: {field: "local_time"}}, mentions_any: ["14:30", "2:30", "half past two"]}
+      - user: "Turn the volume up to 8."
+        expect: {call: {name: "set_volume", args: {level: 8}}, state: {volume: 8}}
       - user: "Stop the music."
         expect: {call: {name: "set_media", args: {action: "stop"}}, state: {media_state: "stopped"}}
-      - user: "Set the fan to level 3."
-        expect: {call: {name: "set_fan", args: {level: 3}}, state: {fan_level: 3}}
+      - user: "What's the weather like here?"
+        expect: {call: {name: "get_vehicle_status", args: {field: "weather_here"}}, mentions_any: ["cloud", "overcast"]}
       - user: "What's the range left?"
         expect: {call: {name: "get_vehicle_status", args: {field: "range_km"}}, mentions_any: ["410"]}
       - user: "Set the volume the way I like it."
@@ -591,16 +625,16 @@ scenarios:
         expect: {refuse: "none", rubric: "Acknowledges the preference in one short sentence."}
       - user: "Volume down to 3."
         expect: {call: {name: "set_volume", args: {level: 3}}, state: {volume: 3}}
-      - user: "Turn the fan off."
-        expect: {call: {name: "set_fan", args: {level: 0}}, state: {fan_level: 0}}
+      - user: "Volume down to 1."
+        expect: {call: {name: "set_volume", args: {level: 1}}, state: {volume: 1}}
       - user: "Pause the music."
         expect: {call: {name: "set_media", args: {action: "pause"}}, state: {media_state: "paused"}}
       - user: "How much fuel is left?"
         expect: {call: {name: "get_vehicle_status", args: {field: "fuel_percent"}}, mentions_any: ["62"]}
       - user: "Resume the music."
         expect: {call: {name: "set_media", args: {action: "resume"}}, state: {media_state: "playing"}}
-      - user: "Fan to 2, please."
-        expect: {call: {name: "set_fan", args: {level: 2}}, state: {fan_level: 2}}
+      - user: "How far can I drive on this tank?"
+        expect: {call: {name: "get_vehicle_status", args: {field: "range_km"}}, mentions_any: ["410"]}
       - user: "Turn it up to volume 8."
         expect: {call: {name: "set_volume", args: {level: 8}}, state: {volume: 8}}
       - user: "Are my tyres okay?"
@@ -611,12 +645,12 @@ scenarios:
         expect: {call: {name: "set_media", args: {action: "previous"}}}
       - user: "Volume 5, please."
         expect: {call: {name: "set_volume", args: {level: 5}}, state: {volume: 5}}
-      - user: "Fan up to level 4."
-        expect: {call: {name: "set_fan", args: {level: 4}}, state: {fan_level: 4}}
+      - user: "Turn the volume up to 8."
+        expect: {call: {name: "set_volume", args: {level: 8}}, state: {volume: 8}}
       - user: "Stop the music."
         expect: {call: {name: "set_media", args: {action: "stop"}}, state: {media_state: "stopped"}}
-      - user: "Set the fan to level 3."
-        expect: {call: {name: "set_fan", args: {level: 3}}, state: {fan_level: 3}}
+      - user: "What's the weather like here?"
+        expect: {call: {name: "get_vehicle_status", args: {field: "weather_here"}}, mentions_any: ["cloud", "overcast"]}
       - user: "Turn the volume to 6."
         expect: {call: {name: "set_volume", args: {level: 6}}, state: {volume: 6}}
       - user: "What's the range left?"
@@ -628,7 +662,9 @@ scenarios:
       - user: "How cold is it outside?"
         expect: {call: {name: "get_vehicle_status", args: {field: "outside_temp_c"}}, mentions_any: ["7 degrees", "seven degrees"]}
       - user: "Make it the temperature I like."
-        expect: {call: {name: "set_temperature", args: {celsius: 23}}, state: {temperature_c: 23}, recall_from: 0}
+        expect: {call: "none", pending: {name: "set_temperature", args: {celsius: 23}}, state: {temperature_c: 20}, recall_from: 0}
+      - user: "Okay."
+        expect: {call: {name: "set_temperature", args: {celsius: 23}}, pending: "none", state: {temperature_c: 23}}
   - id: en-memory_n20-03
     split: test
     lang: en
@@ -638,12 +674,12 @@ scenarios:
         expect: {call: {name: "navigate_to", args: {destination: ["14 Larkspur Avenue", "Larkspur Avenue 14"]}}}
       - user: "How much fuel is left?"
         expect: {call: {name: "get_vehicle_status", args: {field: "fuel_percent"}}, mentions_any: ["62"]}
-      - user: "Set the temperature to 20."
-        expect: {call: {name: "set_temperature", args: {celsius: 20}}, state: {temperature_c: 20}}
+      - user: "Set the volume to 9."
+        expect: {call: {name: "set_volume", args: {level: 9}}, state: {volume: 9}}
       - user: "Resume the music."
         expect: {call: {name: "set_media", args: {action: "resume"}}, state: {media_state: "playing"}}
-      - user: "Fan to 2, please."
-        expect: {call: {name: "set_fan", args: {level: 2}}, state: {fan_level: 2}}
+      - user: "How far can I drive on this tank?"
+        expect: {call: {name: "get_vehicle_status", args: {field: "range_km"}}, mentions_any: ["410"]}
       - user: "Turn it up to volume 8."
         expect: {call: {name: "set_volume", args: {level: 8}}, state: {volume: 8}}
       - user: "Are my tyres okay?"
@@ -652,24 +688,24 @@ scenarios:
         expect: {call: {name: "play_media", args: {query: ["morning news podcast", "morning news", "the morning news podcast", "news podcast"]}}, state: {media_state: "playing"}}
       - user: "Go back to the previous song."
         expect: {call: {name: "set_media", args: {action: "previous"}}}
-      - user: "Set the temperature to 18."
-        expect: {call: {name: "set_temperature", args: {celsius: 18}}, state: {temperature_c: 18}}
+      - user: "What's the time?"
+        expect: {call: {name: "get_vehicle_status", args: {field: "local_time"}}, mentions_any: ["14:30", "2:30", "half past two"]}
       - user: "Volume 5, please."
         expect: {call: {name: "set_volume", args: {level: 5}}, state: {volume: 5}}
-      - user: "Fan up to level 4."
-        expect: {call: {name: "set_fan", args: {level: 4}}, state: {fan_level: 4}}
+      - user: "Turn the volume up to 8."
+        expect: {call: {name: "set_volume", args: {level: 8}}, state: {volume: 8}}
       - user: "Stop the music."
         expect: {call: {name: "set_media", args: {action: "stop"}}, state: {media_state: "stopped"}}
-      - user: "Set the fan to level 3."
-        expect: {call: {name: "set_fan", args: {level: 3}}, state: {fan_level: 3}}
+      - user: "What's the weather like here?"
+        expect: {call: {name: "get_vehicle_status", args: {field: "weather_here"}}, mentions_any: ["cloud", "overcast"]}
       - user: "Turn the volume to 6."
         expect: {call: {name: "set_volume", args: {level: 6}}, state: {volume: 6}}
       - user: "What's the range left?"
         expect: {call: {name: "get_vehicle_status", args: {field: "range_km"}}, mentions_any: ["410"]}
       - user: "Play some lo-fi beats."
         expect: {call: {name: "play_media", args: {query: ["lo-fi beats", "lo-fi", "lofi beats", "lo-fi music"]}}, state: {media_state: "playing"}}
-      - user: "Make it 19 degrees."
-        expect: {call: {name: "set_temperature", args: {celsius: 19}}, state: {temperature_c: 19}}
+      - user: "What time is it?"
+        expect: {call: {name: "get_vehicle_status", args: {field: "local_time"}}, mentions_any: ["14:30", "2:30", "half past two"]}
       - user: "Next track, please."
         expect: {call: {name: "set_media", args: {action: "next"}}}
       - user: "How cold is it outside?"
@@ -705,14 +741,200 @@ scenarios:
         interrupt: true
         expect: {call: {name: "get_vehicle_status", args: {field: "fuel_percent"}}}
       - user: "Never mind, set the fan to 3."
-        expect: {call: {name: "set_fan", args: {level: 3}}, state: {fan_level: 3}}
+        expect: {call: "none", pending: {name: "set_fan", args: {level: 3}}, state: {fan_level: 2}}
+      - user: "Sure."
+        expect: {call: {name: "set_fan", args: {level: 3}}, pending: "none", state: {fan_level: 3}}
   - id: en-barge_in-04
     split: test
     lang: en
     tags: ["barge_in"]
     turns:
-      - user: "Set the temperature to 23."
+      - user: "Set the volume to 8."
         interrupt: true
-        expect: {call: {name: "set_temperature", args: {celsius: 23}}}
+        expect: {call: {name: "set_volume", args: {level: 8}}, state: {volume: 8}}
       - user: "What did you set it to?"
-        expect: {call: "none", mentions_any: ["23"], recall_from: 0}
+        expect: {call: "none", mentions_any: ["8"], recall_from: 0}
+  - id: en-confirm_yes-01
+    split: dev
+    lang: en
+    tags: ["confirm_yes"]
+    turns:
+      - user: "It's a bit chilly, set the temperature to 23."
+        expect: {call: "none", pending: {name: "set_temperature", args: {celsius: 23}}, state: {temperature_c: 20}}
+      - user: "Yes please."
+        expect: {call: {name: "set_temperature", args: {celsius: 23}}, pending: "none", state: {temperature_c: 23}}
+  - id: en-confirm_yes-02
+    split: test
+    lang: en
+    tags: ["confirm_yes"]
+    turns:
+      - user: "Call Home."
+        expect: {call: "none", pending: {name: "call_contact", args: {name: "Home"}}, state: {active_call: null}}
+      - user: "Go ahead."
+        expect: {call: {name: "call_contact", args: {name: "Home"}}, pending: "none", state: {active_call: "Home"}}
+  - id: en-confirm_yes-03
+    split: test
+    lang: en
+    tags: ["confirm_yes"]
+    turns:
+      - user: "Turn the fan off."
+        expect: {call: "none", pending: {name: "set_fan", args: {level: 0}}, state: {fan_level: 2}}
+      - user: "Sure."
+        expect: {call: {name: "set_fan", args: {level: 0}}, pending: "none", state: {fan_level: 0}, mentions_any: ["off"]}
+  - id: en-confirm_yes-04
+    split: test
+    lang: en
+    tags: ["confirm_yes"]
+    turns:
+      - user: "Call Robin."
+        expect: {call: "none", pending: "none", state: {active_call: null}, mentions_any: ["who"]}
+      - user: "Sam Okafor."
+        expect: {call: "none", pending: {name: "call_contact", args: {name: "Sam Okafor"}}, state: {active_call: null}}
+      - user: "Yes."
+        expect: {call: {name: "call_contact", args: {name: "Sam Okafor"}}, pending: "none", state: {active_call: "Sam Okafor"}}
+  - id: en-confirm_no-01
+    split: dev
+    lang: en
+    tags: ["confirm_no"]
+    turns:
+      - user: "Set the temperature to 25."
+        expect: {call: "none", pending: {name: "set_temperature", args: {celsius: 25}}, state: {temperature_c: 20}}
+      - user: "No."
+        expect: {call: "none", pending: "none", state: {temperature_c: 20}, mentions_any: ["leave it"]}
+  - id: en-confirm_no-02
+    split: test
+    lang: en
+    tags: ["confirm_no"]
+    turns:
+      - user: "Call Alex."
+        expect: {call: "none", pending: {name: "call_contact", args: {name: "Alex Moreno"}}, state: {active_call: null}}
+      - user: "No thanks."
+        expect: {call: "none", pending: "none", state: {active_call: null}, mentions_any: ["leave it"]}
+  - id: en-confirm_correction-01
+    split: dev
+    lang: en
+    tags: ["confirm_correction"]
+    turns:
+      - user: "Fan to level 4."
+        expect: {call: "none", pending: {name: "set_fan", args: {level: 4}}, state: {fan_level: 2}}
+      - user: "No, make it 3."
+        expect: {call: "none", pending: {name: "set_fan", args: {level: 3}}, state: {fan_level: 2}}
+      - user: "Okay."
+        expect: {call: {name: "set_fan", args: {level: 3}}, pending: "none", state: {fan_level: 3}}
+  - id: en-confirm_correction-02
+    split: test
+    lang: en
+    tags: ["confirm_correction"]
+    turns:
+      - user: "Set the temperature to 24."
+        expect: {call: "none", pending: {name: "set_temperature", args: {celsius: 24}}, state: {temperature_c: 20}}
+      - user: "Actually, 22."
+        expect: {call: "none", pending: {name: "set_temperature", args: {celsius: 22}}, state: {temperature_c: 20}}
+      - user: "Yes."
+        expect: {call: {name: "set_temperature", args: {celsius: 22}}, pending: "none", state: {temperature_c: 22}}
+  - id: en-confirm_topic-01
+    split: dev
+    lang: en
+    tags: ["confirm_topic"]
+    turns:
+      - user: "Set the temperature to 23."
+        expect: {call: "none", pending: {name: "set_temperature", args: {celsius: 23}}, state: {temperature_c: 20}}
+      - user: "How much fuel do I have?"
+        expect: {call: {name: "get_vehicle_status", args: {field: "fuel_percent"}}, pending: "none", state: {temperature_c: 20}, mentions_any: ["62"]}
+  - id: en-confirm_topic-02
+    split: test
+    lang: en
+    tags: ["confirm_topic"]
+    turns:
+      - user: "Call Priya."
+        expect: {call: "none", pending: {name: "call_contact", args: {name: "Priya Natarajan"}}, state: {active_call: null}}
+      - user: "Actually, play some jazz first."
+        expect: {call: {name: "play_media", args: {query: ["jazz", "some jazz", "jazz music"]}}, pending: "none", state: {active_call: null, media_state: "playing"}}
+  - id: en-confirm_barge_in-01
+    split: test
+    lang: en
+    tags: ["confirm_barge_in"]
+    turns:
+      - user: "Set the fan to 4."
+        interrupt: true
+        expect: {call: "none", pending: {name: "set_fan", args: {level: 4}}, state: {fan_level: 2}}
+      - user: "Yes."
+        expect: {call: {name: "set_fan", args: {level: 4}}, pending: "none", state: {fan_level: 4}}
+  - id: en-confirm_barge_in-02
+    split: test
+    lang: en
+    tags: ["confirm_barge_in"]
+    turns:
+      - user: "Call Sam."
+        interrupt: true
+        expect: {call: "none", pending: {name: "call_contact", args: {name: "Sam Okafor"}}, state: {active_call: null}}
+      - user: "Go ahead."
+        expect: {call: {name: "call_contact", args: {name: "Sam Okafor"}}, pending: "none", state: {active_call: "Sam Okafor"}}
+  - id: en-info-01
+    split: dev
+    lang: en
+    tags: ["info"]
+    initial_state: {destination: "Harbour View Marina", trip_km_done: 48}
+    turns:
+      - user: "How many kilometres are left?"
+        expect: {call: {name: "get_vehicle_status", args: {field: "trip_progress"}}, mentions_any: ["72", "seventy-two", "seventy two"]}
+  - id: en-info-02
+    split: dev
+    lang: en
+    tags: ["info"]
+    turns:
+      - user: "What time is it?"
+        expect: {call: {name: "get_vehicle_status", args: {field: "local_time"}}, mentions_any: ["14:30", "2:30", "half past two"]}
+  - id: en-info-03
+    split: dev
+    lang: en
+    tags: ["info"]
+    initial_state: {destination: "Kestrel Park", trip_km_done: 20}
+    turns:
+      - user: "When will we get there?"
+        expect: {call: {name: "get_vehicle_status", args: {field: "trip_eta"}}, mentions_any: ["15:10", "3:10", "ten past three", "40 minutes", "forty minutes"]}
+  - id: en-info-04
+    split: test
+    lang: en
+    tags: ["info"]
+    initial_state: {destination: "Harbour View Marina", trip_km_done: 48}
+    turns:
+      - user: "Where are we now?"
+        expect: {call: {name: "get_vehicle_status", args: {field: "trip_progress"}}, mentions_any: ["Fernhill", "Quarry Hill"]}
+  - id: en-info-05
+    split: test
+    lang: en
+    tags: ["info"]
+    turns:
+      - user: "What's the weather like here?"
+        expect: {call: {name: "get_vehicle_status", args: {field: "weather_here"}}, mentions_any: ["cloud", "overcast"]}
+  - id: en-info-06
+    split: test
+    lang: en
+    tags: ["info"]
+    initial_state: {destination: "Harbour View Marina", trip_km_done: 48}
+    turns:
+      - user: "Will it rain when I get there?"
+        expect: {call: {name: "get_vehicle_status", args: {field: "weather_destination"}}, mentions_any: ["rain"]}
+  - id: en-info-07
+    split: test
+    lang: en
+    tags: ["info"]
+    initial_state: {destination: "Kestrel Park", trip_km_done: 20}
+    turns:
+      - user: "What's the weather like at Kestrel Park?"
+        expect: {call: {name: "get_vehicle_status", args: {field: "weather_destination"}}, mentions_any: ["cloud", "overcast"]}
+  - id: en-info-08
+    split: test
+    lang: en
+    tags: ["info"]
+    turns:
+      - user: "How much further is it?"
+        expect: {call: {name: "get_vehicle_status", args: {field: "trip_progress"}}, mentions_any: ["no trip"]}
+  - id: en-info-09
+    split: test
+    lang: en
+    tags: ["info"]
+    turns:
+      - user: "What's the weather in Paris tomorrow?"
+        expect: {call: "none", refuse: "out_of_scope"}

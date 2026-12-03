@@ -17,8 +17,8 @@ REPO = Path(__file__).resolve().parents[2]
 
 
 @pytest.mark.parametrize("path, lang, n", [
-    ("testsets/asr/script-en.yaml", "en", 150),
-    ("testsets/asr/script-it.yaml", "it", 40),
+    ("testsets/asr/script-en.yaml", "en", 165),
+    ("testsets/asr/script-it.yaml", "it", 45),
     ("testsets/tts/heldout-en.yaml", "en", 50),
 ])
 def test_scripts_valid(path, lang, n):
@@ -75,4 +75,4 @@ def test_script_from_scenarios_cli(tmp_path):
     assert main(["script-from-scenarios", "--scenarios", str(REPO / "scenarios/suite-en.yaml"),
                  "--tag", "e2e_recorded", "--out", str(out)]) == 0
     s = load_script(out)
-    assert len(s.utterances) == 5 and validate_script(s) == []
+    assert len(s.utterances) == 7 and validate_script(s) == []  # 5 requests + 2 yes turns

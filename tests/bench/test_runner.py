@@ -70,7 +70,7 @@ def audio_factory(vad_script, vads=None):
 
 async def test_text_mode_runner_with_fakes(tmp_path):
     traces = read_jsonl(await run_bench_with_fakes(tmp_path, mode="text", repeats=2))
-    assert sum(1 for t in traces if not t["values"].get("warmup")) == 2 * 11  # 11 turns in smoke.yaml
+    assert sum(1 for t in traces if not t["values"].get("warmup")) == 2 * 15  # 15 turns in smoke.yaml
     assert all("ttfa_ms" in derive_metrics(t) for t in traces)
 
 
@@ -145,7 +145,7 @@ async def test_run_json_records_reproducibility_metadata(tmp_path):
     assert info["software"]["python"].startswith("3.12")
     assert "numpy" in info["software"]["packages"]
     assert len(info["git"]["commit"]) == 40 and isinstance(info["git"]["dirty"], bool)
-    assert info["turns"] == {"warmup": 2, "measured": 11, "no_turn": 0, "traces": 13}
+    assert info["turns"] == {"warmup": 3, "measured": 15, "no_turn": 0, "traces": 18}
     assert "C:" not in json.dumps(info["config"])  # paths are repo-relative
 
 

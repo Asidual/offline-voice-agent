@@ -5,6 +5,11 @@ utterances:
   tags:
   - e2e_recorded
   entities: []
+- id: en-tool-06-t1
+  text: Go ahead.
+  tags:
+  - e2e_recorded
+  entities: []
 - id: en-tool-07-t0
   text: Set the volume to 7.
   tags:
@@ -17,6 +22,11 @@ utterances:
   entities: []
 - id: en-tool-09-t0
   text: Call Alex Moreno.
+  tags:
+  - e2e_recorded
+  entities: []
+- id: en-tool-09-t1
+  text: Okay.
   tags:
   - e2e_recorded
   entities: []
