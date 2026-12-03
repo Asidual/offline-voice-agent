@@ -1,0 +1,78 @@
+import pytest
+import yaml
+from fakes import FENCES_PATH
+
+from ova.agent.confirm import Confirm, normalise_answer
+from ova.agent.grammar import ToolCall
+
+
+@pytest.fixture(scope="module")
+def confirm() -> Confirm:
+    return Confirm.from_yaml(FENCES_PATH)
+
+
+@pytest.mark.parametrize("text, kind", [
+    ("Yes.", "yes"), ("Yes please.", "yes"), ("Okay!", "yes"), ("Go ahead.", "yes"), ("Sì.", "yes"),
+    ("Va bene.", "yes"), ("Yeah, go ahead.", "yes"), ("That's right.", "yes"),
+    ("No.", "no"), ("No thanks.", "no"), ("Cancel.", "no"), ("No grazie.", "no"), ("Don't.", "no"),
+    ("No, 21.", "other"), ("Yes, and turn the volume up.", "other"), ("What's the weather like?", "other"),
+    ("", "other"),
+])  # fmt: skip
+def test_classify(confirm, text, kind):
+    assert confirm.classify(text) == kind
+
+
+def test_normalise_answer_strips_punctuation_apostrophes_and_fillers():
+    assert normalise_answer("  Um, DON'T, please!  ") == "dont"
+    assert normalise_answer("Thank you, no.") == "no"
+
+
+def test_question_and_done_lines(confirm):
+    assert confirm.question(ToolCall("set_temperature", {"celsius": 22})) == (
+        "I'll set the temperature to 22 degrees. Shall I go ahead?"
+    )
+    assert confirm.question(ToolCall("set_fan", {"level": 3})) == "I'll set the fan to level 3. Shall I go ahead?"
+    assert confirm.question(ToolCall("set_fan", {"level": 0})) == "I'll turn the fan off. Shall I go ahead?"
+    assert confirm.question(ToolCall("call_contact", {"name": "Priya Natarajan"})) == (
+        "I'll call Priya Natarajan. Shall I go ahead?"
+    )
+    assert confirm.done(ToolCall("set_temperature", {"celsius": 22})) == "Done, 22 degrees."
+    assert confirm.done(ToolCall("set_fan", {"level": 0})) == "Done, the fan is off."
+    assert confirm.done(ToolCall("call_contact", {"name": "Priya Natarajan"})) == "Calling Priya Natarajan."
+    assert confirm.line("cancelled") == "OK, I'll leave it."
+    assert confirm.line("who_to_call") == "Who should I call?"
+
+
+def test_repo_fences_file_loads(confirm):
+    assert confirm.gated == {"set_temperature", "set_fan", "call_contact"}
+
+
+def _write(tmp_path, change) -> object:
+    raw = yaml.safe_load(FENCES_PATH.read_text(encoding="utf-8"))
+    change(raw["confirm"])
+    p = tmp_path / "fences.yaml"
+    p.write_text(yaml.safe_dump(raw), encoding="utf-8")
+    return p
+
+
+def test_from_yaml_rejects_missing_line(tmp_path):
+    with pytest.raises(ValueError, match="done_call"):
+        Confirm.from_yaml(_write(tmp_path, lambda c: c["lines"].pop("done_call")))
+
+
+def test_from_yaml_rejects_unknown_gated_function(tmp_path):
+    with pytest.raises(ValueError, match="open_sunroof"):
+        Confirm.from_yaml(_write(tmp_path, lambda c: c["gated"].append("open_sunroof")))
+
+
+def test_from_yaml_rejects_gated_function_without_lines(tmp_path):
+    with pytest.raises(ValueError, match="set_volume"):
+        Confirm.from_yaml(_write(tmp_path, lambda c: c["gated"].append("set_volume")))
+
+
+def test_from_yaml_rejects_unquoted_yaml_booleans(tmp_path):
+    p = tmp_path / "fences.yaml"
+    text = FENCES_PATH.read_text(encoding="utf-8").replace('  "yes": ["yes",', "  yes: [yes,")
+    p.write_text(text, encoding="utf-8")
+    with pytest.raises(ValueError, match="list of strings"):
+        Confirm.from_yaml(p)

@@ -36,3 +36,25 @@ lines:
   latency: "One moment."
   tool_error: "I couldn't do that, sorry."
   no_trip: "There's no trip set. Where would you like to go?"
+# Confirmation before acting (spec 2026-12-03): gated calls are held and run only after a yes on the
+# next answered turn. An answer counts only as a whole utterance from these lists (case, punctuation,
+# apostrophes and fillers such as "please", "thanks", "um" ignored); anything else is a new request.
+# Lines are templates filled from the call's arguments. Tuned on the dev split only.
+confirm:
+  gated: [set_temperature, set_fan, call_contact]
+  # quoted: YAML reads bare yes / no / on / off as booleans
+  "yes": ["yes", yeah, yep, yup, sure, ok, okay, go ahead, do it, yes go ahead, yeah go ahead, yes do it,
+        ok go ahead, correct, "that's right", sounds good, sì, si, va bene, certo, procedi]
+  "no": ["no", nope, nah, cancel, "don't", "don't do it", leave it, never mind, no leave it, annulla,
+       lascia stare]
+  lines:
+    confirm_temperature: "I'll set the temperature to {celsius} degrees. Shall I go ahead?"
+    confirm_fan: "I'll set the fan to level {level}. Shall I go ahead?"
+    confirm_fan_off: "I'll turn the fan off. Shall I go ahead?"
+    confirm_call: "I'll call {name}. Shall I go ahead?"
+    done_temperature: "Done, {celsius} degrees."
+    done_fan: "Done, fan at level {level}."
+    done_fan_off: "Done, the fan is off."
+    done_call: "Calling {name}."
+    cancelled: "OK, I'll leave it."
+    who_to_call: "Who should I call?"
