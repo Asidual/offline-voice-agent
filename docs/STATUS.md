@@ -1,6 +1,6 @@
 # Project status
 
-_Last updated: 2026-12-02_
+_Last updated: 2026-12-03_
 
 ## Done
 
@@ -44,11 +44,13 @@ _Last updated: 2026-12-02_
   - Waiting for the author: yes/no on downloading the noise recording (DEMAND TCAR, `TCAR_16k.zip`, 130 MB, Zenodo record 1227121; licence CC BY 4.0 in the record's metadata, CC BY-SA 3.0 in its description text).
   - Check run on the drafts (dev split only, not a published result): `ova bench --config configs/bench/strix-igpu.yaml --scenarios scenarios/suite-en.yaml --split dev --mode text --repeats 1` + `ova score` — the whole path works with the real Qwen3-1.7B (61 scored turns: call 53/57, state 33/34, refusal kind 10/12 with precision/recall 0.75/0.75, mentions 12/12; simulated interruptions fire). Misses: "Louder, please." set the volume to 5 (unchanged); "Call him." called a contact named "him" (tool-error line instead of a question); "Change it." refused as out of scope; "Put on a movie for me…" played media "movie" (the fence regex does not cover "put on a movie"); "Where am I headed again?" re-issued navigate_to Kestrel Park (answer right, but the draft expects no call - an expectation for the author to review).
   - Whole-branch review (fresh reviewer) of tasks 1–9: no critical issues; fixed: wrong-kind refusals now counted in the score report; runs listed in `run.json` but missing from the traces (aborted runs) are scored as failed; simulated interruptions are deterministic (the benchmark sink holds the first answer audio until the cut; trace value `interrupt_path`) and ignore the latency filler; the recorder's speech end ignores the stop-key click; `mentions_any` matches whole words; manifest paths are relative. Re-run of the dev check after the fixes: same scores, both interruptions cut the running turn. Deferred minor findings are listed in the task report.
-  - Next: Task 10 (author review, recordings, sign-off, freeze) — needs the author.
+  - Task 10 in progress: review package given to the author (2026-12-03): files, what to check in each, composition, open expectation questions. Waiting for the author's review edits.
+  - New feature decided with the author (2026-12-03), to build before the freeze: confirmation before climate (`set_temperature`, `set_fan`) and calls (`call_contact`), code-gated (approach A); simulated trip, weather and local time through `get_vehicle_status`; one tool per request. Design draft `docs/superpowers/specs/2026-12-03-confirmation-and-trip-design.md`, waiting for the author's approval; then a plan. The review of `scenarios/` and the recordings wait for the updated suite.
+  - Next: rest of Task 10 (recordings decision, recording session, noisy sets, sign-off, freeze), then Task 11 (dev-split baseline, close M2).
 
 ## Next
 
-- M2 tasks 2–11.
+- M2 tasks 10–11.
 - Later M3 … M7 (ASR, TTS, LLM, hardware matrix, video/README/write-up), one plan at a time.
 
 ## Open items carried out of M1
