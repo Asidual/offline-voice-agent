@@ -11,7 +11,9 @@ The count survives dips shorter than `BARGE_IN_GAP_MS` (between words) and reset
 run of non-speech. When it reaches `barge_in_min_speech_ms` the turn is cancelled and playback
 stopped; the speech then continues as the next user turn (the segment open at that moment, or the
 one the VAD opens before the speech run ends, is marked barged-in). A segment that ends while the
-agent is active without a barge-in is dropped.
+agent is active without a barge-in is dropped - except while a confirmation question is pending
+(spec 2026-12-03, 5.4): then it is transcribed, and a yes or a no stops the question and becomes
+the answer turn; anything else is dropped as usual and the pending call is kept.
 
 Each turn speaks through its own `_TurnSink`, revoked before `stop_audio` is sent (barge-in) or
 when the session closes, so a cancelled turn cannot send audio after `stop_audio`.
@@ -118,6 +120,7 @@ class Session:
         self._turn_task: asyncio.Task | None = None
         self._turn_trace: TurnTrace | None = None
         self._turn_sink: _TurnSink | None = None
+        self._answer_task: asyncio.Task | None = None  # a short answer over the question
         self._playing = False
         self._closed = False
         self._speech_frames = 0  # is_speech frames of the current speech run while agent active
@@ -185,7 +188,7 @@ class Session:
             self._turn_sink.revoked = True
         task, trace = self._turn_task, self._turn_trace
         partial = self._decoder.partial_task
-        running = {t for t in (task, partial) if t is not None and not t.done()}
+        running = {t for t in (task, partial, self._answer_task) if t is not None and not t.done()}
         for t in running:
             t.cancel()
         if running:
@@ -197,7 +200,9 @@ class Session:
     async def wait_idle(self) -> None:
         """Wait until no turn and no partial decode is running."""
         while pending := {
-            t for t in (self._turn_task, self._decoder.partial_task) if t and not t.done()
+            t
+            for t in (self._turn_task, self._decoder.partial_task, self._answer_task)
+            if t and not t.done()
         }:
             await asyncio.wait(pending)
 
@@ -242,10 +247,35 @@ class Session:
         if true_speech_end_ns is not None:
             trace.mark("user_speech_end_true", true_speech_end_ns)
         if self._agent_active() and not seg.barged_in:
+            if self._deps.pending is not None:
+                audio = np.concatenate(seg.frames) if samples is None else samples
+                self._answer_task = asyncio.create_task(self._check_answer(trace, audio))
+                return
             trace.set("ignored_during_agent", True)
             self._write(trace)
             return
         self._start_turn(trace, samples=np.concatenate(seg.frames) if samples is None else samples)
+
+    async def _check_answer(self, trace: TurnTrace, samples: np.ndarray) -> None:
+        """Short speech over the confirmation question: a yes or a no is the answer turn."""
+        try:
+            text = await self._decoder.decode(samples)
+        except Exception as exc:
+            log.exception("decoding a short answer failed")
+            trace.set("error", repr(exc))
+            text = ""
+        trace.mark("asr_final")
+        trace.set("transcript", text)
+        if self._deps.pending is None or self._deps.confirm.classify(text) == "other":
+            trace.set("ignored_during_agent", True)
+            self._write(trace)
+            return
+        trace.set("answer_during_question", True)
+        await self._sink.send_event({"type": "transcript", "text": text})
+        self._speech_onset_ns = trace.events.get("user_speech_start", time.perf_counter_ns())
+        await self._barge_in()  # stop the question (and its turn, if still running)
+        self._barge = None  # no speech run belongs to this barge-in
+        self._start_turn(trace, text=text)
 
     def _agent_active(self) -> bool:
         return self._playing or (self._turn_task is not None and not self._turn_task.done())

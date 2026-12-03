@@ -85,6 +85,11 @@ function showToolCall(ev) {
   li.lastChild.textContent = `${ev.name}(${JSON.stringify(ev.arguments)})`;
 }
 
+function showPendingCall(ev) {
+  // A climate or call action waiting for the driver's yes (nothing has run yet).
+  addLine("tool pending", "", `Awaiting confirmation: ${ev.name}(${JSON.stringify(ev.arguments)})`);
+}
+
 // --- latency ----------------------------------------------------------------------------
 
 function fmt(v) {
@@ -125,6 +130,9 @@ function onEvent(ev) {
       break;
     case "tool_call":
       showToolCall(ev);
+      break;
+    case "pending_call":
+      showPendingCall(ev);
       break;
     case "say":
       addLine("agent", "Agent", ev.text);

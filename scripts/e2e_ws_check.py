@@ -11,8 +11,9 @@ It documents how M1's web demo was verified without a human at the microphone:
    `playback` true/false from the duration of the audio it receives, and flushes on
    `stop_audio`). User speech is synthesised with the simulated-user voice (`tts_user`, Piper
    LibriTTS-R). Checks:
-   (a) "Set the temperature to 22 degrees." -> tool_call set_temperature {"celsius": 22} ok,
-       and agent audio received;
+   (a) "Set the temperature to 22 degrees." -> pending_call set_temperature {"celsius": 22} and
+       the spoken confirmation question, no tool_call yet; then "Yes." -> tool_call
+       set_temperature {"celsius": 22} ok, and agent audio received (spec 2026-12-03);
    (b) "How much fuel do I have left?" -> a spoken line (say) mentioning 62;
    (c) a long request, then the user speaks again while the reply is playing -> stop_audio
        arrives within BARGE_IN_BOUND_MS (600 ms) of the second utterance's speech onset (the
@@ -69,6 +70,7 @@ URL_RE = re.compile(r"""https?://[^\s"'<>)`]+""")
 STATIC_PATHS = ("/", "/app.js", "/mic-worklet.js", "/player-worklet.js", "/style.css")
 
 UTT_A = "Set the temperature to 22 degrees."
+UTT_A_YES = "Yes."
 UTT_B = "How much fuel do I have left?"
 UTT_C_LONG = "Tell me the full status of the car: the fuel, the range, the temperature and the music."
 UTT_C_BARGE = "Stop, that's enough, thank you."
@@ -328,6 +330,7 @@ def summarize_turn(b: BrowserEmulator, onset: float, t_end: float, label: str) -
         "label": label,
         "transcript": [e["text"] for e in evs if e["type"] == "transcript"],
         "tool_calls": [e for e in evs if e["type"] == "tool_call"],
+        "pending_calls": [e for e in evs if e["type"] == "pending_call"],
         "say": [e["text"] for e in evs if e["type"] == "say"],
         "audio_s": round(b.audio_seconds_between(onset, t_end + 1e-6), 2),
         "first_audio_after_onset_ms": None if first_audio is None else round((first_audio - onset) * 1000),
@@ -346,19 +349,30 @@ async def conversation(base_ws: str, voice, res: Results, numbers: dict) -> None
             await b.wait_player_idle()
             numbers["audio_format"] = fmt
 
-            # (a) temperature
+            # (a) temperature: confirmation question, then "Yes." runs it
             onset, end, t_m, m = await run_turn(b, voice, UTT_A)
             turn = summarize_turn(b, onset, t_m, "a")
             first_audio = next(t for t, _ in b.audio if t >= onset)
             turn["client_speech_end_to_first_audio_ms"] = round((first_audio - end) * 1000)
             turn["metrics"] = m["metrics"]
             numbers["a"] = turn
+            pend = turn["pending_calls"]
+            ok = (len(pend) == 1 and pend[0]["name"] == "set_temperature"
+                  and pend[0]["arguments"] == {"celsius": 22} and not turn["tool_calls"]
+                  and turn["audio_s"] > 0)
+            res.add("(a) temperature question", ok, f"transcript={turn['transcript']} "
+                    f"pending={pend} tool_calls={turn['tool_calls']} say={turn['say']}")
+            await b.wait_player_idle()
+            onset, end, t_m, m = await run_turn(b, voice, UTT_A_YES)
+            turn = summarize_turn(b, onset, t_m, "a-yes")
+            turn["metrics"] = m["metrics"]
+            numbers["a_yes"] = turn
             calls = turn["tool_calls"]
             ok = (len(calls) == 1 and calls[0]["name"] == "set_temperature"
                   and calls[0]["arguments"] == {"celsius": 22} and calls[0]["ok"] is True
                   and turn["audio_s"] > 0)
-            res.add("(a) temperature", ok, f"transcript={turn['transcript']} tool_calls={calls} "
-                    f"say={turn['say']} audio={turn['audio_s']} s")
+            res.add("(a) temperature after yes", ok, f"transcript={turn['transcript']} "
+                    f"tool_calls={calls} say={turn['say']} audio={turn['audio_s']} s")
             await b.wait_player_idle()
 
             # (b) fuel
@@ -476,7 +490,7 @@ def main() -> int:
     user_tts = PiperTTS(cfg.tts_user)
     clips = {  # synthesised up front, so nothing blocks the emulated browser while it streams
         text: resample(user_tts.synthesize(text), user_tts.sample_rate, MIC_RATE)
-        for text in (UTT_A, UTT_B, UTT_C_LONG, UTT_C_BARGE)
+        for text in (UTT_A, UTT_A_YES, UTT_B, UTT_C_LONG, UTT_C_BARGE)
     }
     voice = clips.__getitem__
     numbers["speech_onset_in_clip_ms"] = {t: speech_onset_ms(x) for t, x in clips.items()}

@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 from fakes import FakeASR, FakeTTS, FakeVAD, J, RecordingSink, make_deps
 
+from ova.agent.grammar import ToolCall
 from ova.config import AppConfig, load_config
 from ova.engines.vad import VADEvent
 from ova.pipeline.session import Session
@@ -411,3 +412,52 @@ async def test_interrupt_leaves_no_barge_state_behind(tmp_path):
     await s.push_audio(frames(50), 16000); await s.wait_idle()  # next user turn, no barge-in
     t = read_jsonl(tmp_path / "t.jsonl")[-1]
     assert "barge_in" not in t["events"] and deps.vehicle.volume == 7
+
+
+# --- an answer over the confirmation question (spec 2026-12-03, 5.4) ----------------------
+
+
+def other_tasks() -> set[asyncio.Task]:
+    return {t for t in asyncio.all_tasks() if t is not asyncio.current_task()}
+
+
+def question_playing(tmp_path, texts, speech_frames, **kw):
+    """The last turn proposed set_temperature 22 and its question is still playing."""
+    s, deps, sink, _vad, asr = make_session(tmp_path, [], texts, script([0], [40]),
+                                           speech_frames=speech_frames, **kw)
+    deps.pending = ToolCall("set_temperature", {"celsius": 22})
+    s.set_client_playing(True)
+    return s, deps, sink, asr
+
+
+async def test_short_yes_during_question_is_the_answer(tmp_path):
+    s, deps, sink, _ = question_playing(tmp_path, ["Yes."], range(10))  # 200 ms: no barge-in
+    await s.push_audio(frames(50), 16000); await s.wait_idle()
+    assert {"type": "stop_audio"} in sink.events and deps.vehicle.temperature_c == 22
+    assert deps.llm.calls == [] and deps.pending is None
+    t = read_jsonl(tmp_path / "t.jsonl")[-1]["values"]
+    assert t["answer_during_question"] is True and t["confirmation"] == "confirmed"
+    assert "ignored_during_agent" not in t
+
+
+async def test_short_other_during_question_is_ignored_and_pending_kept(tmp_path):
+    s, deps, sink, _ = question_playing(tmp_path, ["hm"], range(10))
+    await s.push_audio(frames(50), 16000); await s.wait_idle()
+    assert {"type": "stop_audio"} not in sink.events and deps.llm.calls == []
+    assert deps.pending == ToolCall("set_temperature", {"celsius": 22}) and deps.vehicle.temperature_c == 20
+    assert read_jsonl(tmp_path / "t.jsonl")[-1]["values"]["ignored_during_agent"] is True
+
+
+async def test_barge_in_during_question_keeps_pending_for_next_turn(tmp_path):
+    s, deps, sink, _ = question_playing(tmp_path, ["Yes."], range(20))  # 400 ms: barge-in
+    await s.push_audio(frames(50), 16000); await s.wait_idle()
+    assert sink.events.count({"type": "stop_audio"}) == 1 and deps.vehicle.temperature_c == 22
+
+
+async def test_close_cancels_answer_check(tmp_path):
+    s, deps, _, _ = question_playing(tmp_path, ["Yes."], range(10), asr_delay_s=0.5)
+    await s.push_audio(frames(50), 16000)
+    await s.close()
+    await s.wait_idle()
+    assert s._answer_task is not None and s._answer_task.cancelled()
+    assert deps.vehicle.temperature_c == 20 and other_tasks() == set()
