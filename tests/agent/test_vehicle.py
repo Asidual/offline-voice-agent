@@ -94,3 +94,12 @@ def test_every_spec_is_executable_and_status_fields_exist():
     assert TRIP_STATUS_FIELDS < set(status)
     for spec in FUNCTIONS:
         assert execute(VehicleState(), spec.name, {"bogus": 1}).error == "bad_arguments"
+
+
+def test_prepare_call_resolves_and_validates_without_side_effects():
+    from ova.agent.vehicle import prepare_call
+
+    assert prepare_call("call_contact", {"name": "sam"}) == ({"name": "Sam Okafor"}, None)
+    assert prepare_call("call_contact", {"name": "him"}) == (None, "unknown_contact")
+    assert prepare_call("set_fan", {"level": 9}) == (None, "out_of_range")
+    assert prepare_call("set_temperature", {"celsius": 22}) == ({"celsius": 22}, None)

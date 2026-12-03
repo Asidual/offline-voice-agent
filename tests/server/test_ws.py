@@ -77,9 +77,9 @@ def test_ws_handshake_disclosure_and_audio_in():
 
 
 def test_audio_turn_over_ws():
-    say = "Setting the temperature to 22 degrees."
+    say = "Setting the volume to 7."
     factory = Factory(
-        [J(call=("set_temperature", {"celsius": 22}), say=say)], ["set the temperature to 22"],
+        [J(call=("set_volume", {"level": 7}), say=say)], ["set the volume to 7"],
         {0: [VADEvent("speech_start")], 40: [VADEvent("end_of_turn")]},
     )
     with client(factory) as c, c.websocket_connect(WS) as ws:
@@ -93,7 +93,7 @@ def test_audio_turn_over_ws():
     events = [e for e in events if e["type"] != "partial"]  # partials depend on decode timing
     kinds = [e["type"] for e in events]
     assert kinds == ["transcript", "tool_call", "say", "metrics"]
-    assert events[1] == {"type": "tool_call", "name": "set_temperature", "arguments": {"celsius": 22}, "ok": True}
+    assert events[1] == {"type": "tool_call", "name": "set_volume", "arguments": {"level": 7}, "ok": True}
     assert events[3]["backend"] == "vulkan-igpu" and "ttfa_ms" in events[3]["metrics"]
 
 

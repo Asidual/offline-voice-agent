@@ -359,16 +359,16 @@ scenarios:
   - id: en-tool-01
     split: dev
     tags: [tool]
-    initial_state: {temperature_c: 18, destination: Home}
+    initial_state: {volume: 3, destination: Home}
     turns:
-      - user: "Make it warmer."
-        expect: {call: {name: set_temperature, args: {celsius: 19}}}
+      - user: "Make it louder."
+        expect: {call: {name: set_volume, args: {level: 4}}}
 """)
-    out = factory_with([J(call=("set_temperature", {"celsius": 19}), say="Nineteen.")] * 2)
+    out = factory_with([J(call=("set_volume", {"level": 4}), say="Four.")] * 2)
     t = measured(await run_bench_with_fakes(tmp_path, scenarios=scen, deps_factory=out))[0]
     v = t["values"]
-    assert v["vehicle_state"]["temperature_c"] == 19 and v["vehicle_state"]["destination"] == "Home"
-    assert v["split"] == "dev" and v["scenario_tags"] == ["tool"] and v["tool_args"] == {"celsius": 19}
+    assert v["vehicle_state"]["volume"] == 4 and v["vehicle_state"]["destination"] == "Home"
+    assert v["split"] == "dev" and v["scenario_tags"] == ["tool"] and v["tool_args"] == {"level": 4}
 
 
 async def test_interrupt_turn_is_cut_and_stored_interrupted(tmp_path):
@@ -399,12 +399,12 @@ scenarios:
     turns:
       - user: "Hm."
         interrupt: true
-      - user: "Set the fan to 2."
+      - user: "Set the volume to 2."
 """)
-    out = factory_with([J(), J(call=("set_fan", {"level": 2}), say="Fan at 2.")])
+    out = factory_with([J(), J(call=("set_volume", {"level": 2}), say="Volume at 2.")])
     t0, t1 = measured(await run_bench_with_fakes(tmp_path, scenarios=scen, deps_factory=out))
     assert t0["values"]["interrupt_missed"] is True and "interrupted_by_runner" not in t0["values"]
-    assert t1["values"]["tool_name"] == "set_fan"
+    assert t1["values"]["tool_name"] == "set_volume"
 
 
 async def test_split_and_tag_filters(tmp_path):

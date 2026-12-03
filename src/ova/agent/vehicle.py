@@ -149,12 +149,18 @@ def _set_volume(state: VehicleState, a: dict) -> ToolResult:
     return _set(state, volume=a["level"])
 
 
-def _call_contact(state: VehicleState, a: dict) -> ToolResult:
-    wanted = a["name"].strip().casefold()
+def _resolve_contact(name: str) -> str | None:
+    """The contact a spoken name means (full name or first name, any case), or None."""
+    wanted = name.strip().casefold()
     for contact in CONTACTS:
         if wanted in (contact.casefold(), contact.split()[0].casefold()):
-            return _set(state, active_call=contact)
-    return _err("unknown_contact")
+            return contact
+    return None
+
+
+def _call_contact(state: VehicleState, a: dict) -> ToolResult:
+    contact = _resolve_contact(a["name"])
+    return _err("unknown_contact") if contact is None else _set(state, active_call=contact)
 
 
 def _get_vehicle_status(state: VehicleState, a: dict) -> ToolResult:
@@ -181,6 +187,18 @@ def validate_arguments(name: str, arguments: dict) -> str | None:
     if spec is None:
         return "unknown_function"
     return _validate(spec, arguments)
+
+
+def prepare_call(name: str, arguments: dict) -> tuple[dict | None, str | None]:
+    """Check a call without running it: (arguments to run it with, None) or (None, error code).
+    A contact name is resolved to the full contact, so a confirmation names who will be called."""
+    error = validate_arguments(name, arguments)
+    if error:
+        return None, error
+    if name == "call_contact":
+        contact = _resolve_contact(arguments["name"])
+        return (None, "unknown_contact") if contact is None else ({"name": contact}, None)
+    return dict(arguments), None
 
 
 def execute(

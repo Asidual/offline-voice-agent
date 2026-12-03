@@ -5,6 +5,7 @@ import httpx
 import pytest
 from fakes import J, RecordingSink, make_deps, tr
 
+from ova.agent.grammar import ToolCall
 from ova.agent.memory import MemoryContext
 from ova.agent.prompt import build_messages
 from ova.agent.vehicle import FUNCTIONS
@@ -24,11 +25,11 @@ async def test_precheck_skips_llm():
 
 
 async def test_set_call_executes_before_first_audio():
-    deps = make_deps([J(call=("set_temperature", {"celsius": 22}), say="Raising it to 22 degrees.")])
-    t = tr(); r = await run_agent_turn(deps, "make it 22", RecordingSink(), t)
+    deps = make_deps([J(call=("set_volume", {"level": 7}), say="Raising the volume to 7.")])
+    t = tr(); r = await run_agent_turn(deps, "volume 7", RecordingSink(), t)
     ev = t.to_dict()["events"]
-    assert deps.vehicle.temperature_c == 22 and ev["tool_done"] < ev["first_audio_out"]
-    assert r.spoken == ["Raising it to 22 degrees."]
+    assert deps.vehicle.volume == 7 and ev["tool_done"] < ev["first_audio_out"]
+    assert r.spoken == ["Raising the volume to 7."]
 
 
 async def test_read_call_runs_second_pass_with_tool_message():
@@ -84,26 +85,26 @@ async def test_remember_is_stored_as_fact():
 
 
 async def test_sink_events_trace_values_and_stored_turn():
-    out = J(call=("set_fan", {"level": 3}), say="Fan to three. Anything else?")
+    out = J(call=("set_volume", {"level": 3}), say="Volume to three. Anything else?")
     deps = make_deps([out])
     sink = RecordingSink(); t = tr()
-    r = await run_agent_turn(deps, "fan 3", sink, t)
+    r = await run_agent_turn(deps, "volume 3", sink, t)
     assert sink.events == [
-        {"type": "tool_call", "name": "set_fan", "arguments": {"level": 3}, "ok": True},
-        {"type": "say", "text": "Fan to three."},
+        {"type": "tool_call", "name": "set_volume", "arguments": {"level": 3}, "ok": True},
+        {"type": "say", "text": "Volume to three."},
         {"type": "say", "text": "Anything else?"},
     ]
     assert [sr for _, sr in sink.audio_calls] == [22050, 22050]
     v = t.to_dict()["values"]
-    assert v["tool_name"] == "set_fan" and v["tool_ok"] is True
+    assert v["tool_name"] == "set_volume" and v["tool_ok"] is True
     assert v["llm_prompt_tokens"] == 100 and v["llm_decode_tps"] == 50.0
     ev = t.to_dict()["events"]
     order = ["llm_request", "llm_first_token", "tool_start", "tool_done", "llm_first_say_char",
              "first_sentence_ready", "tts_start", "tts_first_audio", "first_audio_out"]
     assert [ev[k] for k in order] == sorted(ev[k] for k in order)
-    assert r.output is not None and r.output.say == "Fan to three. Anything else?"
+    assert r.output is not None and r.output.say == "Volume to three. Anything else?"
     assert deps.memory.context().history == [
-        {"role": "user", "content": "fan 3"}, {"role": "assistant", "content": out}
+        {"role": "user", "content": "volume 3"}, {"role": "assistant", "content": out}
     ]
 
 
@@ -212,11 +213,11 @@ async def test_missing_llm_timings_are_not_recorded_as_zero():
 
 
 async def test_trace_has_tool_args_spoken_text_and_no_refusal():
-    deps = make_deps([J(call=("set_temperature", {"celsius": 22}), say="Raising it to 22 degrees.")])
-    t = tr(); await run_agent_turn(deps, "make it 22", RecordingSink(), t)
+    deps = make_deps([J(call=("set_volume", {"level": 7}), say="Raising the volume to 7.")])
+    t = tr(); await run_agent_turn(deps, "volume 7", RecordingSink(), t)
     v = t.to_dict()["values"]
-    assert v["tool_name"] == "set_temperature" and v["tool_args"] == {"celsius": 22}
-    assert v["spoken_text"] == "Raising it to 22 degrees." and "refusal" not in v and "remember" not in v
+    assert v["tool_name"] == "set_volume" and v["tool_args"] == {"level": 7}
+    assert v["spoken_text"] == "Raising the volume to 7." and "refusal" not in v and "remember" not in v
 
 
 async def test_refusal_out_of_scope_from_model():
@@ -266,3 +267,132 @@ async def test_trip_read_goes_through_the_trip_simulator():
     await run_agent_turn(deps, "When do we get there?", RecordingSink(), tr())
     tool_msg = json.loads(deps.llm.calls[1][-1]["content"])
     assert tool_msg == {"destination": "Harbour View Marina", "eta": "15:18", "km_left": 72, "minutes_left": 48}
+
+
+# --- confirmation before climate and calls (spec 2026-12-03) -------------------------------
+
+Q22 = "I'll set the temperature to 22 degrees. Shall I go ahead?"
+
+
+def pending22(outputs: list[str] | None = None, **kw):
+    deps = make_deps(outputs or [], **kw)
+    deps.pending = ToolCall("set_temperature", {"celsius": 22})
+    return deps
+
+
+async def test_gated_call_is_held_and_question_spoken():
+    deps = make_deps([J(call=("set_temperature", {"celsius": 22}), say="Setting 22.")])
+    sink = RecordingSink(); t = tr()
+    r = await run_agent_turn(deps, "make it 22", sink, t)
+    assert deps.vehicle.temperature_c == 20 and deps.pending == ToolCall("set_temperature", {"celsius": 22})
+    assert r.spoken == [Q22]
+    assert t.values["pending_call"] == {"name": "set_temperature", "arguments": {"celsius": 22}}
+    assert "tool_name" not in t.values and "confirmation" not in t.values
+    assert sink.events[0] == {"type": "pending_call", "name": "set_temperature", "arguments": {"celsius": 22}}
+
+
+async def test_yes_executes_pending_without_llm():
+    deps = pending22(); sink = RecordingSink(); t = tr()
+    r = await run_agent_turn(deps, "Yes.", sink, t)
+    assert deps.llm.calls == [] and deps.vehicle.temperature_c == 22 and r.spoken == ["Done, 22 degrees."]
+    assert t.values["confirmation"] == "confirmed" and t.values["tool_name"] == "set_temperature"
+    assert t.values["tool_args"] == {"celsius": 22} and t.values["tool_ok"] is True
+    assert deps.pending is None and "llm_request" not in t.events
+    assert {"type": "tool_call", "name": "set_temperature", "arguments": {"celsius": 22}, "ok": True} in sink.events
+
+
+async def test_no_cancels_pending():
+    deps = pending22(); t = tr()
+    r = await run_agent_turn(deps, "No thanks.", RecordingSink(), t)
+    assert deps.llm.calls == [] and r.spoken == ["OK, I'll leave it."] and deps.vehicle.temperature_c == 20
+    assert t.values["confirmation"] == "cancelled" and deps.pending is None and "tool_name" not in t.values
+
+
+async def test_correction_drops_and_proposes_again():
+    deps = pending22([J(call=("set_temperature", {"celsius": 21}), say="Setting 21.")]); t = tr()
+    r = await run_agent_turn(deps, "No, 21.", RecordingSink(), t)
+    assert t.values["confirmation"] == "dropped" and deps.vehicle.temperature_c == 20
+    assert deps.pending == ToolCall("set_temperature", {"celsius": 21})
+    assert r.spoken == ["I'll set the temperature to 21 degrees. Shall I go ahead?"]
+
+
+async def test_yes_without_pending_runs_model():
+    deps = make_deps([J(say="Sure, what can I do?")]); t = tr()
+    await run_agent_turn(deps, "Yes.", RecordingSink(), t)
+    assert len(deps.llm.calls) == 1 and "confirmation" not in t.values
+
+
+async def test_second_yes_does_not_replay_the_action():
+    deps = pending22([J(say="Anything else?")])
+    await run_agent_turn(deps, "Yes.", RecordingSink(), tr())
+    deps.vehicle.temperature_c = 19
+    t = tr(); await run_agent_turn(deps, "Yes.", RecordingSink(), t)
+    assert deps.vehicle.temperature_c == 19 and len(deps.llm.calls) == 1 and "confirmation" not in t.values
+
+
+async def test_precheck_hit_drops_pending():
+    deps = pending22(); t = tr()
+    r = await run_agent_turn(deps, "What dosage should I take?", RecordingSink(), t)
+    assert deps.pending is None and t.values["confirmation"] == "dropped"
+    assert r.spoken == [deps.fences.line("out_of_scope")] and deps.vehicle.temperature_c == 20
+
+
+async def test_unknown_contact_asks_who():
+    deps = make_deps([J(call=("call_contact", {"name": "him"}), say="Calling him.")])
+    r = await run_agent_turn(deps, "Call him.", RecordingSink(), tr())
+    assert r.spoken == ["Who should I call?"] and deps.pending is None and deps.vehicle.active_call is None
+
+
+async def test_contact_resolved_in_question():
+    deps = make_deps([J(call=("call_contact", {"name": "priya"}), say="Calling.")])
+    r = await run_agent_turn(deps, "Call Priya.", RecordingSink(), tr())
+    assert deps.pending == ToolCall("call_contact", {"name": "Priya Natarajan"})
+    assert r.spoken == ["I'll call Priya Natarajan. Shall I go ahead?"]
+    t = tr(); r = await run_agent_turn(deps, "Go ahead.", RecordingSink(), t)
+    assert deps.vehicle.active_call == "Priya Natarajan" and r.spoken == ["Calling Priya Natarajan."]
+
+
+async def test_out_of_range_gated_call_speaks_tool_error():
+    deps = make_deps([J(call=("set_temperature", {"celsius": 40}), say="Done.")]); t = tr()
+    r = await run_agent_turn(deps, "make it 40", RecordingSink(), t)
+    assert r.spoken == [deps.fences.line("tool_error")] and deps.pending is None
+    assert t.values["tool_error"] == "out_of_range"
+
+
+async def test_fan_off_is_gated():
+    deps = make_deps([J(call=("set_fan", {"level": 0}), say="Fan off.")])
+    r = await run_agent_turn(deps, "Turn the fan off.", RecordingSink(), tr())
+    assert r.spoken == ["I'll turn the fan off. Shall I go ahead?"] and deps.vehicle.fan_level == 2
+
+
+async def test_non_gated_call_executes_at_once():
+    deps = make_deps([J(call=("set_volume", {"level": 7}), say="Volume 7.")])
+    r = await run_agent_turn(deps, "Volume 7.", RecordingSink(), tr())
+    assert deps.vehicle.volume == 7 and deps.pending is None and r.spoken == ["Volume 7."]
+
+
+async def test_pending_survives_cancel_after_header():
+    out = J(call=("set_temperature", {"celsius": 22}), say="Setting it now. " * 30)
+    deps = make_deps([out], chunk_delay_s=0.01)
+    sink = RecordingSink(); task = asyncio.create_task(run_agent_turn(deps, "make it 22", sink, tr()))
+    await sink.wait_for_audio(1); task.cancel()
+    with pytest.raises(asyncio.CancelledError): await task
+    assert deps.pending == ToolCall("set_temperature", {"celsius": 22}) and deps.vehicle.temperature_c == 20
+
+
+async def test_proposal_and_answer_stored_in_history():
+    deps = make_deps([J(call=("set_temperature", {"celsius": 22}), say="Setting 22.")])
+    await run_agent_turn(deps, "make it 22", RecordingSink(), tr())
+    await run_agent_turn(deps, "Yes.", RecordingSink(), tr())
+    h = deps.memory.context().history
+    assert h[1]["content"] == J(call=("set_temperature", {"celsius": 22}), say=Q22)
+    assert h[2:] == [
+        {"role": "user", "content": "Yes."},
+        {"role": "assistant", "content": J(call=("set_temperature", {"celsius": 22}), say="Done, 22 degrees.")},
+    ]
+
+
+async def test_cancelled_answer_stored_without_call():
+    deps = pending22()
+    await run_agent_turn(deps, "No.", RecordingSink(), tr())
+    assert deps.memory.context().history[-1]["content"] == J(say="OK, I'll leave it.")

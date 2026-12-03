@@ -4,6 +4,12 @@ Data flow: user text -> fences pre-check -> LLM stream (GBNF) -> the tool call r
 `call` value is complete -> `say` characters -> sentence splitter -> fences post-check -> a
 consumer task synthesizes each sentence in a thread and sends it to the audio sink, so speech
 overlaps generation.
+
+Confirmation (spec 2026-12-03): a call to a gated function (`deps.confirm.gated`) is not run. It
+is checked without side effects, held in `deps.pending` and a scripted question replaces the
+model's `say`. The pending lives for one answered turn: a whole-utterance yes runs exactly that
+call and a no drops it, both with a scripted line and no LLM call; anything else drops it and is a
+normal turn (a correction is proposed again).
 """
 
 from __future__ import annotations
@@ -17,6 +23,7 @@ from typing import Protocol
 
 import numpy as np
 
+from ova.agent.confirm import Confirm
 from ova.agent.fences import FenceHit, Fences
 from ova.agent.grammar import AgentOutput, ToolCall, parse_output
 from ova.agent.memory import Memory
@@ -24,7 +31,7 @@ from ova.agent.prompt import build_messages
 from ova.agent.say_stream import SayStreamParser
 from ova.agent.splitter import SentenceSplitter
 from ova.agent.trip import Trip
-from ova.agent.vehicle import FunctionSpec, VehicleState, execute
+from ova.agent.vehicle import FunctionSpec, ToolResult, VehicleState, execute, prepare_call
 from ova.config import Persona, SplitterCfg
 from ova.engines.llm import LLMDone, TextDelta
 from ova.trace import TurnTrace
@@ -66,6 +73,8 @@ class AgentDeps:
     splitter_cfg: SplitterCfg
     first_token_budget_ms: int
     trip: Trip
+    confirm: Confirm
+    pending: ToolCall | None = None  # a gated call awaiting the driver's yes (this session only)
 
 
 @dataclass
@@ -156,7 +165,8 @@ class _Turn:
         self.speaker = _Speaker(deps.tts, sink, trace)
         # What actually happened, for memory: the executed call, the spoken text.
         self.in_scope = True
-        self.call: ToolCall | None = None
+        self.call: ToolCall | None = None  # executed this turn
+        self.stored_call: ToolCall | None = None  # what history records: executed or proposed
         self.tool_data: dict | None = None  # set while a successful call awaits pass 2
         self.remember: str | None = None
         self.output: AgentOutput | None = None
@@ -179,11 +189,25 @@ class _Turn:
 
     async def _converse(self) -> None:
         d = self.d
+        pending, d.pending = d.pending, None  # a pending lives for one answered turn
         hit = d.fences.precheck(self.user_text)
         if hit is not None:
+            if pending is not None:
+                self.trace.set("confirmation", "dropped")
             self.in_scope = hit.kind != "out_of_scope"
             self._fence(hit)
             return
+        if pending is not None:
+            answer = d.confirm.classify(self.user_text)
+            if answer == "yes":
+                self.trace.set("confirmation", "confirmed")
+                await self._run_confirmed(pending)
+                return
+            if answer == "no":
+                self.trace.set("confirmation", "cancelled")
+                self._mute(d.confirm.line("cancelled"))
+                return
+            self.trace.set("confirmation", "dropped")
         try:
             messages = build_messages(d.persona, d.functions, d.memory.context(), self.user_text)
             out, raw = await self._pass(messages, 1)
@@ -267,11 +291,22 @@ class _Turn:
             return
         if head.call is None:
             return
-        call, t = head.call, self.trace
+        call = head.call
+        if call.name in self.d.confirm.gated:
+            await self._propose(call)
+            return
+        result = await self._run_tool(call)
+        if result.ok and any(f.name == call.name and f.needs_result for f in self.d.functions):
+            # Pass 1 cannot know the result, so its `say` is not spoken; pass 2 answers.
+            self.tool_data = result.data
+
+    async def _run_tool(self, call: ToolCall) -> ToolResult:
+        """Execute `call`; on failure speak the tool-error (or no-trip) line instead of model text."""
+        t = self.trace
         t.mark("tool_start")
         result = execute(self.d.vehicle, call.name, call.arguments, self.d.trip)
         t.mark("tool_done")
-        self.call = call
+        self.call = self.stored_call = call
         t.set("tool_name", call.name)
         t.set("tool_args", call.arguments)
         t.set("tool_ok", result.ok)
@@ -282,9 +317,30 @@ class _Turn:
             t.set("tool_error", result.error)
             kind = "no_trip" if result.error == "no_trip" else "tool_error"
             self._mute(self.d.fences.line(kind))  # R2: the model's `say` is discarded
-        elif any(f.name == call.name and f.needs_result for f in self.d.functions):
-            # Pass 1 cannot know the result, so its `say` is not spoken; pass 2 answers.
-            self.tool_data = result.data
+        return result
+
+    async def _propose(self, call: ToolCall) -> None:
+        """A gated call: check it, hold it and ask; the model's `say` is not spoken."""
+        d, t = self.d, self.trace
+        arguments, error = prepare_call(call.name, call.arguments)
+        if error is not None:
+            t.set("tool_error", error)
+            line = d.confirm.line("who_to_call") if error == "unknown_contact" else d.fences.line("tool_error")
+            self._mute(line)
+            return
+        pending = ToolCall(call.name, arguments)
+        d.pending = self.stored_call = pending
+        t.set("pending_call", {"name": pending.name, "arguments": pending.arguments})
+        await self.sink.send_event(
+            {"type": "pending_call", "name": pending.name, "arguments": pending.arguments}
+        )
+        self._mute(d.confirm.question(pending))
+
+    async def _run_confirmed(self, pending: ToolCall) -> None:
+        """The driver said yes: run exactly the proposed call; no LLM call."""
+        result = await self._run_tool(pending)
+        if result.ok:
+            self._mute(self.d.confirm.done(pending))
 
     def _on_sentence(self, sentence: str) -> None:
         if self.muted or self.tool_data is not None:
@@ -315,7 +371,7 @@ class _Turn:
     def _store(self, say: str, interrupted: bool) -> None:
         """Memory runs on the event-loop thread only (R10); its failure never fails the turn."""
         try:
-            assistant = _compact(self.in_scope, self.call, say, self.remember)
+            assistant = _compact(self.in_scope, self.stored_call, say, self.remember)
             self.d.memory.add_turn(self.user_text, assistant, interrupted)
             if self.remember is not None and not interrupted:
                 self.d.memory.add_fact(self.remember)

@@ -12,6 +12,7 @@ from typing import Any
 
 import numpy as np
 
+from ova.agent.confirm import Confirm
 from ova.agent.fences import Fences
 from ova.agent.grammar import build_gbnf
 from ova.agent.memory import Memory
@@ -184,6 +185,7 @@ def make_deps(outputs: list[str], **overrides: Any) -> AgentDeps:
         "splitter_cfg": SplitterCfg(first_min_chars=25, max_chars=200),
         "first_token_budget_ms": 1500,
         "trip": Trip(load_trip(TRIP_PATH)),
+        "confirm": Confirm.from_yaml(FENCES_PATH),
     }
     fields.update(overrides)
     return AgentDeps(**fields)

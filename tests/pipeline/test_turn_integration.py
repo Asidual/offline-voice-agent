@@ -29,9 +29,11 @@ def server(llm_cfg):
         yield srv
 
 
-async def _turn(llm_cfg, text: str):
+async def _turn(llm_cfg, text: str, deps=None):
     client = LlamaClient(f"http://127.0.0.1:{llm_cfg.port}", llm_cfg)
-    deps = make_deps([], llm=client, first_token_budget_ms=llm_cfg.first_token_budget_ms)
+    if deps is None:
+        deps = make_deps([], llm=client, first_token_budget_ms=llm_cfg.first_token_budget_ms)
+    deps.llm = client
     trace = tr()
     try:
         result = await run_agent_turn(deps, text, RecordingSink(), trace)
@@ -42,11 +44,23 @@ async def _turn(llm_cfg, text: str):
     return deps, result, trace
 
 
-async def test_set_temperature_turn(server, llm_cfg):
+async def test_set_temperature_is_confirmed_then_run(server, llm_cfg):
     deps, result, trace = await _turn(llm_cfg, "Set the temperature to 22 degrees.")
+    assert trace.values["pending_call"] == {"name": "set_temperature", "arguments": {"celsius": 22}}
+    assert deps.vehicle.temperature_c == 20
+    assert result.spoken == ["I'll set the temperature to 22 degrees. Shall I go ahead?"]
+    deps, result, trace = await _turn(llm_cfg, "Yes.", deps)
     assert deps.vehicle.temperature_c == 22 and trace.values["tool_ok"] is True
-    assert result.spoken and all(s.strip() for s in result.spoken)
-    assert result.spoken != [deps.fences.line("error")]
+    assert trace.values["confirmation"] == "confirmed" and result.spoken == ["Done, 22 degrees."]
+
+
+async def test_trip_question_reads_the_trip(server, llm_cfg):
+    deps = make_deps([], first_token_budget_ms=llm_cfg.first_token_budget_ms)
+    deps.vehicle.destination, deps.vehicle.trip_km_done = "Harbour View Marina", 48
+    _deps, result, trace = await _turn(llm_cfg, "How many kilometres are left?", deps)
+    assert trace.values["tool_name"] == "get_vehicle_status"
+    assert trace.values["tool_args"] == {"field": "trip_progress"} or trace.values["tool_args"] == {"field": "trip_eta"}
+    assert "72" in " ".join(result.spoken)
 
 
 async def test_fuel_question_uses_second_pass(server, llm_cfg):

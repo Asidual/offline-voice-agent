@@ -10,6 +10,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Callable
 
+from ova.agent.confirm import Confirm
 from ova.agent.fences import Fences
 from ova.agent.grammar import build_gbnf
 from ova.agent.memory import Memory
@@ -35,6 +36,7 @@ class Runtime:
         self.asr = MoonshineASR(cfg.asr)
         self.tts = PiperTTS(cfg.tts)
         self.fences = Fences.from_yaml(cfg.fences_path)
+        self.confirm = Confirm.from_yaml(cfg.fences_path)
         self.persona = load_persona(cfg.persona_path)
         self.grammar = build_gbnf(FUNCTIONS)
         self.trip_cfg = load_trip(cfg.trip_path)
@@ -56,6 +58,7 @@ class Runtime:
             splitter_cfg=cfg.splitter,
             first_token_budget_ms=cfg.llm.first_token_budget_ms,
             trip=Trip(self.trip_cfg, live=cfg.trip_live),
+            confirm=self.confirm,
         )
         deps.trip.start_session(deps.vehicle)
         return deps, SileroVAD(cfg.vad), self.asr

@@ -13,7 +13,8 @@ from ova.trace import TraceWriter
 
 CONFIG = Path(__file__).resolve().parents[2] / "configs" / "default.yaml"
 FRAME = 320
-SET22 = J(call=("set_temperature", {"celsius": 22}), say="Setting the temperature to 22 degrees.")
+# A non-gated call (climate and calls need a confirmation, tested in test_turn.py).
+SET22 = J(call=("set_volume", {"level": 7}), say="Setting the volume to 7.")
 NO_PARTIALS = 100000  # R4: tests not about partials keep FakeASR's texts for final decodes
 
 
@@ -56,7 +57,7 @@ async def test_full_audio_turn_writes_trace(tmp_path):
     await s.push_audio(frames(60), 16000); await s.wait_idle()
     t = read_jsonl(tmp_path / "t.jsonl")[0]
     ev = t["events"]
-    assert {"vad_end_of_turn", "asr_final", "first_audio_out"} <= ev.keys() and deps.vehicle.temperature_c == 22
+    assert {"vad_end_of_turn", "asr_final", "first_audio_out"} <= ev.keys() and deps.vehicle.volume == 7
     assert t["mode"] == "audio" and t["config_id"] == "default"
     assert {"type": "transcript", "text": "set the temperature to 22"} in sink.events
     metrics = [e for e in sink.events if e["type"] == "metrics"]
@@ -85,7 +86,7 @@ async def test_barge_in_during_thinking_cancels_and_stops_audio(tmp_path):
     assert {"type": "stop_audio"} in sink.events and any(t["values"].get("barged_in") for t in traces)
     first, second = traces
     assert first["values"]["barged_in"] is True and "llm_request" in first["events"]
-    assert "first_audio_out" not in first["events"] and deps.vehicle.temperature_c == 20
+    assert "first_audio_out" not in first["events"] and deps.vehicle.volume == 5
     # The barge-in speech continued as the next user turn.
     assert len(deps.llm.calls) == 2 and "first_audio_out" in second["events"]
     assert deps.llm.calls[1][-1] == {"role": "user", "content": "never mind"}
@@ -104,7 +105,7 @@ async def test_short_noise_does_not_barge_in_and_is_dropped(tmp_path):
     traces = read_jsonl(tmp_path / "t.jsonl")
     assert {"type": "stop_audio"} not in sink.events
     assert len(deps.llm.calls) == 1 and any(t["values"].get("ignored_during_agent") for t in traces)
-    assert deps.vehicle.temperature_c == 22 and len(asr.calls) == 1  # the dropped segment is not decoded
+    assert deps.vehicle.volume == 7 and len(asr.calls) == 1  # the dropped segment is not decoded
 
 
 async def test_start_sends_exact_disclosure(tmp_path):
@@ -184,7 +185,7 @@ async def test_barge_in_while_client_is_playing(tmp_path):
     s.set_client_playing(True)
     await s.push_audio(frames(50), 16000); await s.wait_idle()
     assert sink.events.count({"type": "stop_audio"}) == 1
-    assert len(deps.llm.calls) == 1 and deps.vehicle.temperature_c == 22
+    assert len(deps.llm.calls) == 1 and deps.vehicle.volume == 7
 
 
 async def test_speech_while_client_is_playing_without_barge_in_is_dropped(tmp_path):
@@ -201,7 +202,7 @@ async def test_inject_text_runs_turn_and_sends_metrics(tmp_path):
     s, deps, sink, _, _ = make_session(tmp_path, [SET22], [""], {}, mode="text")
     await s.inject_text("set the temperature to 22")
     t = read_jsonl(tmp_path / "t.jsonl")[0]
-    assert deps.vehicle.temperature_c == 22 and t["mode"] == "text"
+    assert deps.vehicle.volume == 7 and t["mode"] == "text"
     assert "text_injected" in t["events"] and "first_audio_out" in t["events"]
     m = next(e for e in sink.events if e["type"] == "metrics")
     assert m["turn_id"] == t["turn_id"] and m["metrics"]["ttfa_ms"] >= 0
@@ -235,7 +236,7 @@ async def test_close_cancels_running_turn_and_writes_its_trace(tmp_path):
     await s.close()
     await asyncio.wait_for(s.wait_idle(), 0.01)  # nothing left running
     await asyncio.sleep(0.35)  # past the moment the LLM would have answered
-    assert deps.tts.texts == [] and sink.audio_calls == [] and deps.vehicle.temperature_c == 20
+    assert deps.tts.texts == [] and sink.audio_calls == [] and deps.vehicle.volume == 5
     t = read_jsonl(tmp_path / "t.jsonl")[0]
     assert t["values"]["session_closed"] is True and "first_audio_out" not in t["events"]
     assert not any(e["type"] == "metrics" for e in sink.events)
@@ -306,7 +307,7 @@ async def test_barge_in_counts_speech_from_onset_before_speech_start(tmp_path):
     assert {"type": "stop_audio"} in sink.events
     await s.push_audio(frames(65), 16000); await s.wait_idle()
     first, second = read_jsonl(tmp_path / "t.jsonl")
-    assert first["values"]["barged_in"] is True and deps.vehicle.temperature_c == 20
+    assert first["values"]["barged_in"] is True and deps.vehicle.volume == 5
     # The speech still continues as the next user turn, and its trace carries the barge-in time.
     assert deps.llm.calls[1][-1] == {"role": "user", "content": "never mind"}
     ev = second["events"]
@@ -323,7 +324,7 @@ async def test_barge_in_speech_count_resets_after_a_gap(tmp_path):
     await s.push_audio(frames(60), 16000)
     await asyncio.sleep(0.05)
     await s.push_audio(frames(40), 16000); await s.wait_idle()
-    assert {"type": "stop_audio"} not in sink.events and deps.vehicle.temperature_c == 22
+    assert {"type": "stop_audio"} not in sink.events and deps.vehicle.volume == 7
 
 
 async def test_barge_in_speech_count_bridges_short_gaps(tmp_path):
@@ -355,8 +356,8 @@ async def test_trace_write_failure_does_not_end_the_session(tmp_path):
     await s.push_audio(frames(60), 16000)  # writes the aborted segment's trace (R11) in push_audio
     await s.wait_idle()
     await s.inject_text("never mind")  # the next turn still runs
-    assert writer.attempts == 3 and len(deps.llm.calls) == 2 and deps.vehicle.temperature_c == 22
-    assert deps.tts.texts == ["Setting the temperature to 22 degrees.", "Okay."]
+    assert writer.attempts == 3 and len(deps.llm.calls) == 2 and deps.vehicle.volume == 7
+    assert deps.tts.texts == ["Setting the volume to 7.", "Okay."]
     assert [e["type"] for e in sink.events].count("metrics") == 2
 
 
@@ -409,4 +410,4 @@ async def test_interrupt_leaves_no_barge_state_behind(tmp_path):
     await s.interrupt()
     await s.push_audio(frames(50), 16000); await s.wait_idle()  # next user turn, no barge-in
     t = read_jsonl(tmp_path / "t.jsonl")[-1]
-    assert "barge_in" not in t["events"] and deps.vehicle.temperature_c == 22
+    assert "barge_in" not in t["events"] and deps.vehicle.volume == 7
