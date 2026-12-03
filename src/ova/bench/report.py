@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from collections import Counter
 from pathlib import Path
+from typing import Literal
 
 import numpy as np
 
@@ -61,6 +62,15 @@ HEADER = """# Latency report
   after the reply was generated, not after it would have played; a live idle gap is longer by the
   reply's playback time (`agent_audio_ms`, p50 under each audio table). Text mode: turns follow
   each other without a pause.
+- Turn classes (confirmation, spec 2026-12-03): `answer` = a recognised yes / no to a proposed
+  climate or call action (no LLM call, a scripted line); `proposal` = the turn that asked for the
+  confirmation (its first audio is the scripted question); `model_text` = the first spoken line
+  is the model's text; `scripted` = any other scripted first line (fences, tool error, filler).
+  The main table mixes all classes; the class table splits ttfa / v2v by class.
+- `request-to-action (system time)` = proposal ttfa + the answer's v2v (its ttfa in text mode),
+  per confirmed action: it excludes the driver hearing the question and reacting.
+- Runs with confirmation turns are not comparable with the M1 smoke numbers or the M2 dev check of
+  2026-12-03 (climate and call actions then ran in one turn).
 - `orchestration_ms` = our own glue between stages: from the final transcript (audio) or the
   injected text (text mode) to the LLM request, first sentence ready -> TTS start, and TTS output
   -> audio handed to the sink.
@@ -80,6 +90,20 @@ def _run_info(path: Path) -> dict | None:
         return json.loads(run_json.read_text(encoding="utf-8"))
     except ValueError:
         return None
+
+
+TurnClass = Literal["answer", "proposal", "model_text", "scripted"]
+CLASSES: tuple[TurnClass, ...] = ("model_text", "proposal", "answer", "scripted")
+
+
+def turn_class(values: dict, events: dict) -> TurnClass:
+    if values.get("confirmation") in ("confirmed", "cancelled"):
+        return "answer"
+    if "pending_call" in values:
+        return "proposal"
+    if "llm_first_say_char" in events:
+        return "model_text"
+    return "scripted"
 
 
 def _pct(values: list[float]) -> tuple[float, float]:
@@ -139,6 +163,7 @@ def _table(key: tuple[str, str], traces: list[dict], runs: list[tuple[str, dict]
     for name in P50_ONLY_ROWS:
         lines.append(_row(name, [v[name] for v in vals if v.get(name) is not None], p95=False))
 
+    lines += _class_lines(measured, metrics)
     filler = sum(1 for v in vals if v.get("latency_filler"))
     fenced = sum(1 for v in vals if v.get("fence_rule"))
     silent = sum(1 for t in measured if "first_audio_out" not in t.get("events", {}))
@@ -189,6 +214,44 @@ def _table(key: tuple[str, str], traces: list[dict], runs: list[tuple[str, dict]
             f"- Audio feed: worst frame lateness per turn p50 {p50:.1f} ms, p95 {p95:.1f} ms "
             "(adds to eot_delay_ms and v2v_ms)."
         )
+    return lines
+
+
+def _pp(values: list[float]) -> list[str]:
+    if not values:
+        return ["-", "-"]
+    return [f"{x:.1f}" for x in _pct(values)]
+
+
+def _class_lines(measured: list[dict], metrics: list[dict]) -> list[str]:
+    classes = [turn_class(t.get("values", {}), t.get("events", {})) for t in measured]
+    lines = ["", "| class | ttfa p50 | ttfa p95 | v2v p50 | v2v p95 | n |", "|---|---:|---:|---:|---:|---:|"]
+    for cls in CLASSES:
+        ms = [m for m, c in zip(metrics, classes, strict=True) if c == cls]
+        if ms:
+            ttfa = _pp([m["ttfa_ms"] for m in ms if "ttfa_ms" in m])
+            v2v = _pp([m["v2v_ms"] for m in ms if "v2v_ms" in m])
+            lines.append(f"| {cls} | {' | '.join(ttfa + v2v)} | {len(ms)} |")
+    proposals: dict[tuple, dict] = {}
+    for t, m in zip(measured, metrics, strict=True):
+        v = t.get("values", {})
+        if "pending_call" in v:
+            proposals[(v.get("scenario"), v.get("repeat"), v.get("turn_index"))] = m
+    r2a = []
+    for t, m in zip(measured, metrics, strict=True):
+        v = t.get("values", {})
+        if v.get("confirmation") != "confirmed" or not isinstance(v.get("turn_index"), int):
+            continue
+        p = proposals.get((v.get("scenario"), v.get("repeat"), v["turn_index"] - 1))
+        answer = m.get("v2v_ms", m.get("ttfa_ms"))
+        if p is not None and "ttfa_ms" in p and answer is not None:
+            r2a.append(p["ttfa_ms"] + answer)
+    if r2a:
+        p50, p95 = _pct(r2a)
+        line = f"- request-to-action (system time): p50 {p50:.1f} ms, p95 {p95:.1f} ms (n={len(r2a)})"
+    else:
+        line = "- request-to-action (system time): n=0"
+    lines += ["", line + "; excludes the driver hearing the question and reacting."]
     return lines
 
 

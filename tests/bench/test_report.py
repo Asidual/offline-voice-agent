@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from ova.bench.report import build_report
+from ova.bench.report import build_report, turn_class
 
 MS = 1_000_000
 
@@ -164,3 +164,42 @@ def test_missing_peak_rss_prints_n_a(tmp_path):
     (tmp_path / "run.json").write_text(json.dumps(run), encoding="utf-8")
     md = build_report([path])
     assert "llama-server n/a" in md and "None" not in md
+
+
+# --- turn classes and request-to-action (spec 2026-12-03) ---------------------------------
+
+
+def test_turn_class():
+    assert turn_class({"confirmation": "confirmed"}, {}) == "answer"
+    assert turn_class({"confirmation": "cancelled"}, {}) == "answer"
+    assert turn_class({"confirmation": "dropped", "pending_call": {"name": "x"}}, {}) == "proposal"
+    assert turn_class({}, {"llm_first_say_char": 1}) == "model_text"
+    assert turn_class({"fence_rule": "medical"}, {}) == "scripted"
+
+
+def pair(proposal_ttfa: float, answer_ttfa: float, scenario="s", repeat=0) -> list[dict]:
+    p = {"name": "set_temperature", "arguments": {"celsius": 22}}
+    return [
+        trace(proposal_ttfa, scenario=scenario, repeat=repeat, turn_index=0, pending_call=p),
+        trace(answer_ttfa, scenario=scenario, repeat=repeat, turn_index=1, confirmation="confirmed"),
+    ]
+
+
+def test_class_table_and_request_to_action(tmp_path):
+    rows = pair(400, 900) + [trace(700, scenario="m", repeat=0, turn_index=0, events={"llm_first_say_char": 1})]
+    md = build_report([write_jsonl(tmp_path, rows)])
+    assert row(md, "answer") == "| answer | 900.0 | 900.0 | - | - | 1 |"
+    assert row(md, "proposal") == "| proposal | 400.0 | 400.0 | - | - | 1 |"
+    assert row(md, "model_text") == "| model_text | 700.0 | 700.0 | - | - | 1 |"
+    assert "request-to-action (system time): p50 1300.0 ms, p95 1300.0 ms (n=1)" in md
+    assert "excludes the driver hearing the question and reacting" in md
+
+
+def test_answer_without_its_proposal_is_left_out_of_request_to_action(tmp_path):
+    rows = pair(400, 900)[1:]
+    md = build_report([write_jsonl(tmp_path, rows)])
+    assert "request-to-action (system time): n=0" in md
+
+
+def test_header_says_confirmation_runs_are_not_comparable():
+    assert "not comparable with the M1 smoke numbers" in build_report([])
