@@ -403,3 +403,44 @@ async def test_cancelled_answer_stored_without_call():
     deps = pending22()
     await run_agent_turn(deps, "No.", RecordingSink(), tr())
     assert deps.memory.context().history[-1]["content"] == J(say="OK, I'll leave it.")
+
+
+class _SlowTTS:
+    sample_rate = 22050
+
+    def synthesize(self, text):
+        import time
+        time.sleep(0.3)
+        import numpy as np
+        return np.zeros(2205, np.float32)
+
+
+async def test_proposal_cancelled_before_its_question_is_heard_leaves_nothing_pending():
+    """Final review: a question the driver never heard cannot be answered."""
+    deps = make_deps([J(call=("set_temperature", {"celsius": 22}), say="Setting 22.")], tts=_SlowTTS())
+    task = asyncio.create_task(run_agent_turn(deps, "22 degrees", RecordingSink(), tr()))
+    for _ in range(100):
+        if deps.pending is not None:
+            break
+        await asyncio.sleep(0.01)
+    assert deps.pending is not None
+    task.cancel()
+    await asyncio.wait({task})
+    assert deps.pending is None and not deps.pending_asked
+
+
+async def test_question_is_marked_asked_once_its_audio_is_out():
+    deps = make_deps([J(call=("set_temperature", {"celsius": 22}), say="Setting 22.")])
+    await run_agent_turn(deps, "22 degrees", RecordingSink(), tr())
+    assert deps.pending == ToolCall("set_temperature", {"celsius": 22}) and deps.pending_asked
+
+
+async def test_question_template_error_leaves_nothing_pending():
+    """Final review: a broken question template must not leave a call held without a question."""
+    from dataclasses import replace
+    deps = make_deps([J(call=("set_temperature", {"celsius": 22}), say="Setting 22.")])
+    deps.confirm = replace(deps.confirm, lines={**deps.confirm.lines, "confirm_temperature": "Set {celcius}?"})
+    r = await run_agent_turn(deps, "22 degrees", RecordingSink(), tr())
+    assert deps.pending is None and r.spoken == [deps.fences.line("error")]
+    t = tr(); await run_agent_turn(deps, "Yes.", RecordingSink(), t)
+    assert deps.vehicle.temperature_c == 20 and "confirmation" not in t.values

@@ -17,7 +17,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -75,6 +75,7 @@ class AgentDeps:
     trip: Trip
     confirm: Confirm
     pending: ToolCall | None = None  # a gated call awaiting the driver's yes (this session only)
+    pending_asked: bool = False  # the pending's question has reached the audio sink
 
 
 @dataclass
@@ -101,6 +102,7 @@ class _Speaker:
         self._queue: asyncio.Queue[str | None] = asyncio.Queue()
         self.spoken: list[str] = []
         self._fillers: set[int] = set()
+        self._on_sent: dict[int, Callable[[], None]] = {}  # line index -> called once its audio is out
         self._n_sent = 0
         self._task = asyncio.create_task(self._run())
 
@@ -108,10 +110,12 @@ class _Speaker:
     def silent(self) -> bool:
         return not self.spoken
 
-    def say(self, text: str, filler: bool = False) -> None:
+    def say(self, text: str, filler: bool = False, on_sent: Callable[[], None] | None = None) -> None:
         self._trace.mark("first_sentence_ready")
         if filler:
             self._fillers.add(len(self.spoken))
+        if on_sent is not None:
+            self._on_sent[len(self.spoken)] = on_sent
         self.spoken.append(text)
         self._queue.put_nowait(text)
 
@@ -129,6 +133,8 @@ class _Speaker:
                 await self._sink.send_event({"type": "say", "text": text})
                 await self._sink.send_audio(samples, self._tts.sample_rate)
                 self._trace.mark("first_audio_out")
+                if (on_sent := self._on_sent.pop(self._n_sent, None)) is not None:
+                    on_sent()
                 self._n_sent += 1
         except Exception as exc:  # a broken TTS or sink ends the speech, not the turn
             log.exception("speaking failed")
@@ -167,6 +173,7 @@ class _Turn:
         self.in_scope = True
         self.call: ToolCall | None = None  # executed this turn
         self.stored_call: ToolCall | None = None  # what history records: executed or proposed
+        self.proposed: ToolCall | None = None  # the pending this turn set
         self.tool_data: dict | None = None  # set while a successful call awaits pass 2
         self.remember: str | None = None
         self.output: AgentOutput | None = None
@@ -179,17 +186,26 @@ class _Turn:
             await self.speaker.finish()
         except asyncio.CancelledError:
             await self.speaker.abort()
+            self._forget_unasked()
             self._record_spoken()
             say = f"{self.speaker.text(sent_only=True)} {_INTERRUPTED}".strip()
             self._store(say, interrupted=True)
             raise
+        self._forget_unasked()
         self._record_spoken()
         self._store(self.speaker.text(sent_only=False), interrupted=False)
         return TurnResult(self.speaker.spoken, self.output, self.fence, interrupted=False)
 
+    def _forget_unasked(self) -> None:
+        """A question that never reached the driver cannot be answered: drop its pending."""
+        d = self.d
+        if self.proposed is not None and d.pending is self.proposed and not d.pending_asked:
+            d.pending, self.stored_call = None, None
+            self.trace.set("pending_unasked", True)
+
     async def _converse(self) -> None:
         d = self.d
-        pending, d.pending = d.pending, None  # a pending lives for one answered turn
+        pending, d.pending, d.pending_asked = d.pending, None, False  # lives for one answered turn
         hit = d.fences.precheck(self.user_text)
         if hit is not None:
             if pending is not None:
@@ -197,18 +213,18 @@ class _Turn:
             self.in_scope = hit.kind != "out_of_scope"
             self._fence(hit)
             return
-        if pending is not None:
-            answer = d.confirm.classify(self.user_text)
-            if answer == "yes":
-                self.trace.set("confirmation", "confirmed")
-                await self._run_confirmed(pending)
-                return
-            if answer == "no":
-                self.trace.set("confirmation", "cancelled")
-                self._mute(d.confirm.line("cancelled"))
-                return
-            self.trace.set("confirmation", "dropped")
         try:
+            if pending is not None:
+                answer = d.confirm.classify(self.user_text)
+                if answer == "yes":
+                    self.trace.set("confirmation", "confirmed")
+                    await self._run_confirmed(pending)
+                    return
+                if answer == "no":
+                    self.trace.set("confirmation", "cancelled")
+                    self._mute(d.confirm.line("cancelled"))
+                    return
+                self.trace.set("confirmation", "dropped")
             messages = build_messages(d.persona, d.functions, d.memory.context(), self.user_text)
             out, raw = await self._pass(messages, 1)
             if self.tool_data is not None and not self.muted:
@@ -329,12 +345,19 @@ class _Turn:
             self._mute(line)
             return
         pending = ToolCall(call.name, arguments)
-        d.pending = self.stored_call = pending
+        question = d.confirm.question(pending)  # a broken template fails here, before anything is held
+        d.pending = self.stored_call = self.proposed = pending
+        d.pending_asked = False
+
+        def asked() -> None:
+            if d.pending is pending:
+                d.pending_asked = True
+
         t.set("pending_call", {"name": pending.name, "arguments": pending.arguments})
         await self.sink.send_event(
             {"type": "pending_call", "name": pending.name, "arguments": pending.arguments}
         )
-        self._mute(d.confirm.question(pending))
+        self._mute(question, on_sent=asked)
 
     async def _run_confirmed(self, pending: ToolCall) -> None:
         """The driver said yes: run exactly the proposed call; no LLM call."""
@@ -361,12 +384,12 @@ class _Turn:
         """Everything handed to the speaker (model text, scripted lines, filler), for scoring."""
         self.trace.set("spoken_text", " ".join(self.speaker.spoken))
 
-    def _mute(self, line: str) -> None:
+    def _mute(self, line: str, on_sent: Callable[[], None] | None = None) -> None:
         """Stop speaking model text and speak a scripted line instead (once per turn)."""
         if self.muted:
             return
         self.muted = True
-        self.speaker.say(line)
+        self.speaker.say(line, on_sent=on_sent)
 
     def _store(self, say: str, interrupted: bool) -> None:
         """Memory runs on the event-loop thread only (R10); its failure never fails the turn."""

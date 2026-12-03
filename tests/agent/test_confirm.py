@@ -76,3 +76,10 @@ def test_from_yaml_rejects_unquoted_yaml_booleans(tmp_path):
     p.write_text(text, encoding="utf-8")
     with pytest.raises(ValueError, match="list of strings"):
         Confirm.from_yaml(p)
+
+
+def test_from_yaml_rejects_unknown_template_placeholder(tmp_path):
+    def bad(c):
+        c["lines"]["confirm_temperature"] = "I'll set it to {celcius} degrees. Shall I go ahead?"
+    with pytest.raises(ValueError, match="confirm_temperature"):
+        Confirm.from_yaml(_write(tmp_path, bad))

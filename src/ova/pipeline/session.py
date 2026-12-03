@@ -247,7 +247,7 @@ class Session:
         if true_speech_end_ns is not None:
             trace.mark("user_speech_end_true", true_speech_end_ns)
         if self._agent_active() and not seg.barged_in:
-            if self._deps.pending is not None:
+            if self._deps.pending is not None and self._deps.pending_asked:  # the question was heard
                 audio = np.concatenate(seg.frames) if samples is None else samples
                 self._answer_task = asyncio.create_task(self._check_answer(trace, audio))
                 return
@@ -266,7 +266,8 @@ class Session:
             text = ""
         trace.mark("asr_final")
         trace.set("transcript", text)
-        if self._deps.pending is None or self._deps.confirm.classify(text) == "other":
+        d = self._deps
+        if d.pending is None or not d.pending_asked or d.confirm.classify(text) == "other":
             trace.set("ignored_during_agent", True)
             self._write(trace)
             return

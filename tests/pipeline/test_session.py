@@ -425,7 +425,7 @@ def question_playing(tmp_path, texts, speech_frames, **kw):
     """The last turn proposed set_temperature 22 and its question is still playing."""
     s, deps, sink, _vad, asr = make_session(tmp_path, [], texts, script([0], [40]),
                                            speech_frames=speech_frames, **kw)
-    deps.pending = ToolCall("set_temperature", {"celsius": 22})
+    deps.pending, deps.pending_asked = ToolCall("set_temperature", {"celsius": 22}), True
     s.set_client_playing(True)
     return s, deps, sink, asr
 
@@ -461,3 +461,28 @@ async def test_close_cancels_answer_check(tmp_path):
     await s.wait_idle()
     assert s._answer_task is not None and s._answer_task.cancelled()
     assert deps.vehicle.temperature_c == 20 and other_tasks() == set()
+
+
+class VerySlowTTS(FakeTTS):
+    def synthesize(self, text):
+        time.sleep(0.5)
+        return super().synthesize(text)
+
+
+async def test_yes_before_the_question_is_heard_is_ignored(tmp_path):
+    """Final review: a short yes while the question is still being synthesised is not an answer."""
+    s, deps, sink, _vad, _asr = make_session(
+        tmp_path, [J(call=("set_temperature", {"celsius": 22}), say="Setting 22.")],
+        ["set the temperature to 22", "Yes."], script([0, 50], [40, 60]),
+        speech_frames=range(50, 60), tts=VerySlowTTS())
+    await s.push_audio(frames(41), 16000)
+    for _ in range(200):
+        if deps.pending is not None:
+            break
+        await asyncio.sleep(0.01)
+    assert deps.pending is not None and not deps.pending_asked
+    await s.push_audio(frames(25), 16000); await s.wait_idle()
+    assert deps.vehicle.temperature_c == 20 and {"type": "stop_audio"} not in sink.events
+    assert deps.pending == ToolCall("set_temperature", {"celsius": 22}) and deps.pending_asked
+    traces = read_jsonl(tmp_path / "t.jsonl")  # the ignored "Yes." is written before the proposal
+    assert [t["values"].get("ignored_during_agent", False) for t in traces] == [True, False]

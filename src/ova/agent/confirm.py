@@ -24,6 +24,11 @@ Answer = Literal["yes", "no", "other"]
 _FILLERS = frozenset({"please", "thanks", "thank", "you", "um", "uh", "er", "oh", "grazie"})
 # Per gated function: the line-key stem of its question and done lines.
 _STEMS = {"set_temperature": "temperature", "set_fan": "fan", "call_contact": "call"}
+# Arguments each templated line is formatted with (question and done lines), for validation.
+_SAMPLE_ARGS: dict[str, dict] = {
+    "temperature": {"celsius": 22}, "fan": {"level": 3}, "fan_off": {"level": 0},
+    "call": {"name": "Sam Okafor"},
+}  # fmt: skip
 _LINE_KEYS = (
     "confirm_temperature", "confirm_fan", "confirm_fan_off", "confirm_call",
     "done_temperature", "done_fan", "done_fan_off", "done_call", "cancelled", "who_to_call",
@@ -69,6 +74,13 @@ class Confirm:
         missing = [k for k in _LINE_KEYS if k not in lines]
         if missing:
             raise ValueError(f"{path}: confirm.lines: missing {', '.join(missing)}")
+        for key in _LINE_KEYS:  # every placeholder must be one the line is formatted with
+            prefix, _, stem = key.partition("_")
+            args = _SAMPLE_ARGS.get(stem, {}) if prefix in ("confirm", "done") else {}
+            try:
+                str(lines[key]).format(**args)
+            except (KeyError, IndexError, ValueError) as exc:
+                raise ValueError(f"{path}: confirm.lines.{key}: bad placeholder {exc}") from None
         return cls(
             gated,
             frozenset(normalise_answer(w) for w in raw["yes"]),
