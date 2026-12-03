@@ -92,6 +92,7 @@ def _run_info(path: Path) -> dict | None:
         return None
 
 
+_SOURCE = "_source_file"  # set on each row by build_report; not part of the trace format
 TurnClass = Literal["answer", "proposal", "model_text", "scripted"]
 CLASSES: tuple[TurnClass, ...] = ("model_text", "proposal", "answer", "scripted")
 
@@ -163,7 +164,7 @@ def _table(key: tuple[str, str], traces: list[dict], runs: list[tuple[str, dict]
     for name in P50_ONLY_ROWS:
         lines.append(_row(name, [v[name] for v in vals if v.get(name) is not None], p95=False))
 
-    lines += _class_lines(measured, metrics)
+    lines += _class_lines(measured, metrics, mode)
     filler = sum(1 for v in vals if v.get("latency_filler"))
     fenced = sum(1 for v in vals if v.get("fence_rule"))
     silent = sum(1 for t in measured if "first_audio_out" not in t.get("events", {}))
@@ -223,7 +224,7 @@ def _pp(values: list[float]) -> list[str]:
     return [f"{x:.1f}" for x in _pct(values)]
 
 
-def _class_lines(measured: list[dict], metrics: list[dict]) -> list[str]:
+def _class_lines(measured: list[dict], metrics: list[dict], mode: str) -> list[str]:
     classes = [turn_class(t.get("values", {}), t.get("events", {})) for t in measured]
     lines = ["", "| class | ttfa p50 | ttfa p95 | v2v p50 | v2v p95 | n |", "|---|---:|---:|---:|---:|---:|"]
     for cls in CLASSES:
@@ -236,14 +237,14 @@ def _class_lines(measured: list[dict], metrics: list[dict]) -> list[str]:
     for t, m in zip(measured, metrics, strict=True):
         v = t.get("values", {})
         if "pending_call" in v:
-            proposals[(v.get("scenario"), v.get("repeat"), v.get("turn_index"))] = m
+            proposals[(t.get(_SOURCE), v.get("scenario"), v.get("repeat"), v.get("turn_index"))] = m
     r2a = []
     for t, m in zip(measured, metrics, strict=True):
         v = t.get("values", {})
         if v.get("confirmation") != "confirmed" or not isinstance(v.get("turn_index"), int):
             continue
-        p = proposals.get((v.get("scenario"), v.get("repeat"), v["turn_index"] - 1))
-        answer = m.get("v2v_ms", m.get("ttfa_ms"))
+        p = proposals.get((t.get(_SOURCE), v.get("scenario"), v.get("repeat"), v["turn_index"] - 1))
+        answer = m.get("ttfa_ms") if mode == "text" else m.get("v2v_ms")  # audio: from the true speech end
         if p is not None and "ttfa_ms" in p and answer is not None:
             r2a.append(p["ttfa_ms"] + answer)
     if r2a:
@@ -263,6 +264,7 @@ def build_report(trace_files: list[Path]) -> str:
         info = _run_info(path)
         keys = {(t.get("config_id", "?"), t.get("mode", "?")) for t in rows}
         for t in rows:
+            t[_SOURCE] = str(path)  # pairs (proposal, answer) never cross runs
             groups.setdefault((t.get("config_id", "?"), t.get("mode", "?")), []).append(t)
         for key in keys:
             if info is not None:

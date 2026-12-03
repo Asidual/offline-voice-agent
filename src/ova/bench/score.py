@@ -220,10 +220,17 @@ def _confirmation_lines(scores: list[TurnScore]) -> list[str]:
     lines = ["", _rate_line("Model call accuracy (call/pending, answer turns excluded)", model)]
     if e2e:
         lines.append(_rate_line("End-to-end action accuracy (gated requests)", e2e))
-    yes = [x.confirmation == "confirmed" for x in scores if x.answer == "yes"]
-    no = [x.confirmation == "cancelled" for x in scores if x.answer == "no"]
-    if yes or no:
-        lines.append(f"Yes recognised: {sum(yes)}/{len(yes)} · no recognised: {sum(no)}/{len(no)}")
+    # Recognition counts answer turns that met a held call (the trace has `confirmation`); a yes
+    # whose proposal never happened is a model (or ASR) miss on the turn before, counted apart.
+    asked = [x for x in scores if x.answer is not None and x.confirmation is not None]
+    yes = [x.confirmation == "confirmed" for x in asked if x.answer == "yes"]
+    no = [x.confirmation == "cancelled" for x in asked if x.answer == "no"]
+    missing = sum(1 for x in scores if x.answer is not None and x.confirmation is None)
+    if yes or no or missing:
+        lines.append(
+            f"Yes recognised: {sum(yes)}/{len(yes)} · no recognised: {sum(no)}/{len(no)} "
+            f"(answer turns with a call pending; proposal missing: {missing})"
+        )
     fields = [x.status_field for x in scores if x.status_field is not None]
     if fields:
         lines += ["", "| expected field | n | right | most common other |", "|---|---|---|---|"]

@@ -266,3 +266,14 @@ def test_status_field_table():
     scores = score_traces([t], [s])
     assert scores[0].status_field == ("trip_eta", "trip_progress")
     assert "| trip_eta | 1 | 0 | trip_progress |" in build_score_report(scores)
+
+
+def test_yes_after_a_missing_proposal_is_not_a_recognition_miss():
+    """Review minor: the proposal failed (no pending), so the yes never met the classifier."""
+    traces = [trace("c", 0, pending_call=PENDING22), trace("c", 1, confirmation="confirmed",
+              tool_name="set_temperature", tool_args={"celsius": 22}),
+              trace("e", 0), trace("e", 1, tool_name="get_vehicle_status", tool_args={"field": "fuel_percent"})]
+    e = confirm_scen("Okay.")
+    e.id = "e"
+    report = build_score_report(score_traces(traces, [confirm_scen(), e], confirm=CONFIRM))
+    assert "Yes recognised: 1/1 · no recognised: 0/0 (answer turns with a call pending; proposal missing: 1)" in report

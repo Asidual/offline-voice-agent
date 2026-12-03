@@ -203,3 +203,15 @@ def test_answer_without_its_proposal_is_left_out_of_request_to_action(tmp_path):
 
 def test_header_says_confirmation_runs_are_not_comparable():
     assert "not comparable with the M1 smoke numbers" in build_report([])
+
+
+def test_request_to_action_pairs_within_one_run(tmp_path):
+    """Review minor: two runs of one config in one report, both repeat 0, keep their own pairs."""
+    a = write_jsonl(tmp_path, pair(400, 900), "a.jsonl")  # 1300
+    b = write_jsonl(tmp_path, pair(100, 200), "b.jsonl")  # 300
+    assert "request-to-action (system time): p50 800.0 ms, p95 1250.0 ms (n=2)" in build_report([a, b])
+
+
+def test_request_to_action_in_audio_mode_needs_the_answer_v2v(tmp_path):
+    rows = [{**r, "mode": "audio"} for r in pair(400, 900)]  # no user_speech_end_true: no v2v
+    assert "request-to-action (system time): n=0" in build_report([write_jsonl(tmp_path, rows)])
