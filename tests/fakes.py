@@ -15,6 +15,7 @@ import numpy as np
 from ova.agent.fences import Fences
 from ova.agent.grammar import build_gbnf
 from ova.agent.memory import Memory
+from ova.agent.trip import Trip, load_trip
 from ova.agent.vehicle import FUNCTIONS, VehicleState
 from ova.config import MemoryCfg, Persona, SplitterCfg
 from ova.engines.llm import LLMDone, TextDelta
@@ -23,6 +24,7 @@ from ova.pipeline.turn import AgentDeps
 from ova.trace import TurnTrace
 
 FENCES_PATH = Path(__file__).resolve().parent.parent / "configs" / "fences.yaml"
+TRIP_PATH = FENCES_PATH.parent / "trip.yaml"
 
 
 class FakeLLM:
@@ -181,6 +183,7 @@ def make_deps(outputs: list[str], **overrides: Any) -> AgentDeps:
         "grammar": build_gbnf(FUNCTIONS),
         "splitter_cfg": SplitterCfg(first_min_chars=25, max_chars=200),
         "first_token_budget_ms": 1500,
+        "trip": Trip(load_trip(TRIP_PATH)),
     }
     fields.update(overrides)
     return AgentDeps(**fields)

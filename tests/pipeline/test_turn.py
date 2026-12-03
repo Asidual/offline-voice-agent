@@ -1,4 +1,5 @@
 import asyncio
+import json
 
 import httpx
 import pytest
@@ -248,3 +249,20 @@ async def test_spoken_text_includes_filler():
     deps = make_deps([J(say="Done.")], first_token_delay_s=0.2, first_token_budget_ms=50)
     t = tr(); await run_agent_turn(deps, "hi", RecordingSink(), t)
     assert t.to_dict()["values"]["spoken_text"] == "One moment. Done."
+
+
+async def test_no_trip_speaks_no_trip_line():
+    deps = make_deps([J(call=("get_vehicle_status", {"field": "trip_eta"}), say="")])
+    r = await run_agent_turn(deps, "When do we get there?", RecordingSink(), tr())
+    assert r.spoken == [deps.fences.line("no_trip")] and len(deps.llm.calls) == 1
+
+
+async def test_trip_read_goes_through_the_trip_simulator():
+    deps = make_deps([
+        J(call=("get_vehicle_status", {"field": "trip_eta"}), say=""),
+        J(say="We arrive at 15:18."),
+    ])
+    deps.vehicle.destination, deps.vehicle.trip_km_done = "Harbour View Marina", 48
+    await run_agent_turn(deps, "When do we get there?", RecordingSink(), tr())
+    tool_msg = json.loads(deps.llm.calls[1][-1]["content"])
+    assert tool_msg == {"destination": "Harbour View Marina", "eta": "15:18", "km_left": 72, "minutes_left": 48}

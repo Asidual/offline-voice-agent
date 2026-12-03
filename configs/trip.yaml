@@ -1,0 +1,24 @@
+# Simulated trip for the in-car demo and the benchmark (spec 2026-12-03, section 5.8). Places and roads are
+# invented for this project (they reuse names from the test sets). Read by ova.agent.trip.
+# route: one road from km 0; `road` is the road of the stretch that ends at that place.
+# weather: per place, bands that start at a local time (HH:MM); `default` covers every other place.
+speed_kmh: 90
+default_distance_km: 60  # a destination that is not on the route
+route:
+  - {place: Old Mill Road, km: 0, road: Old Mill Road}
+  - {place: Fernhill, km: 35, road: Marrow Lane}
+  - {place: Kestrel Park, km: 80, road: Quarry Hill Road}
+  - {place: Harbour View Marina, km: 120, road: Pellow Bridge Road}
+weather:
+  default:
+    - {from: "00:00", sky: cloudy, temp_c: 8}
+  Old Mill Road:
+    - {from: "00:00", sky: cloudy, temp_c: 7}
+  Fernhill:
+    - {from: "00:00", sky: cloudy, temp_c: 7}
+  Kestrel Park:
+    - {from: "00:00", sky: cloudy, temp_c: 8}
+    - {from: "16:00", sky: fog, temp_c: 6}
+  Harbour View Marina:
+    - {from: "00:00", sky: cloudy, temp_c: 10}
+    - {from: "15:00", sky: rain, temp_c: 9}

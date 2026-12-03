@@ -87,7 +87,10 @@ def test_read_status_other_fields():
 def test_every_spec_is_executable_and_status_fields_exist():
     from dataclasses import asdict
 
+    from ova.agent.vehicle import TRIP_STATUS_FIELDS
+
     status = next(f for f in FUNCTIONS if f.needs_result).params[0].enum
-    assert all(f in asdict(VehicleState()) for f in status)
+    assert all(f in asdict(VehicleState()) for f in status if f not in TRIP_STATUS_FIELDS)
+    assert TRIP_STATUS_FIELDS < set(status)
     for spec in FUNCTIONS:
         assert execute(VehicleState(), spec.name, {"bogus": 1}).error == "bad_arguments"

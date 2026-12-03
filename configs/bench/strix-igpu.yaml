@@ -60,3 +60,5 @@ server:
 
 fences_path: ../fences.yaml
 persona_path: ../persona.yaml
+trip_path: ../trip.yaml
+trip_live: false  # benchmarks need the fixed clock and position

@@ -35,3 +35,4 @@ lines:
   error: "Sorry, something went wrong on my side. Please try again."
   latency: "One moment."
   tool_error: "I couldn't do that, sorry."
+  no_trip: "There's no trip set. Where would you like to go?"

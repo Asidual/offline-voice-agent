@@ -359,6 +359,8 @@ async def run_bench(
     if repeats < 1:
         raise ValueError("repeats must be >= 1")
     cfg = load_config(cfg_path)
+    if cfg.trip_live:
+        raise ValueError("benchmark configs need trip_live: false")
     scenarios = filter_scenarios(load_scenarios(scenarios_path), split, tags)
     if not scenarios:
         raise ValueError(f"{scenarios_path}: no scenario matches split={split!r} tags={tags!r}")

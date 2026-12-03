@@ -23,6 +23,7 @@ from ova.agent.memory import Memory
 from ova.agent.prompt import build_messages
 from ova.agent.say_stream import SayStreamParser
 from ova.agent.splitter import SentenceSplitter
+from ova.agent.trip import Trip
 from ova.agent.vehicle import FunctionSpec, VehicleState, execute
 from ova.config import Persona, SplitterCfg
 from ova.engines.llm import LLMDone, TextDelta
@@ -64,6 +65,7 @@ class AgentDeps:
     grammar: str
     splitter_cfg: SplitterCfg
     first_token_budget_ms: int
+    trip: Trip
 
 
 @dataclass
@@ -267,7 +269,7 @@ class _Turn:
             return
         call, t = head.call, self.trace
         t.mark("tool_start")
-        result = execute(self.d.vehicle, call.name, call.arguments)
+        result = execute(self.d.vehicle, call.name, call.arguments, self.d.trip)
         t.mark("tool_done")
         self.call = call
         t.set("tool_name", call.name)
@@ -278,7 +280,8 @@ class _Turn:
         )
         if not result.ok:
             t.set("tool_error", result.error)
-            self._mute(self.d.fences.line("tool_error"))  # R2: the model's `say` is discarded
+            kind = "no_trip" if result.error == "no_trip" else "tool_error"
+            self._mute(self.d.fences.line(kind))  # R2: the model's `say` is discarded
         elif any(f.name == call.name and f.needs_result for f in self.d.functions):
             # Pass 1 cannot know the result, so its `say` is not spoken; pass 2 answers.
             self.tool_data = result.data

@@ -10,10 +10,10 @@ from typing import Literal
 import yaml
 
 RuleKind = Literal["out_of_scope", "unsafe"]
-LineKind = Literal["out_of_scope", "unsafe", "error", "latency", "tool_error"]
+LineKind = Literal["out_of_scope", "unsafe", "error", "latency", "tool_error", "no_trip"]
 
 _RULE_KINDS = ("out_of_scope", "unsafe")
-_LINE_KINDS = ("out_of_scope", "unsafe", "error", "latency", "tool_error")
+_LINE_KINDS = ("out_of_scope", "unsafe", "error", "latency", "tool_error", "no_trip")
 
 
 @dataclass(frozen=True)

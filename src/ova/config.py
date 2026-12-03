@@ -91,6 +91,10 @@ class AppConfig(_Cfg):
     server: ServerCfg
     fences_path: Path
     persona_path: Path
+    trip_path: Path
+    # Demo only: the trip follows the system clock and advances in real time (ova.agent.trip).
+    # Benchmarks refuse it, so their runs stay reproducible.
+    trip_live: bool = False
 
 
 class Persona(_Cfg):
@@ -109,6 +113,7 @@ _PATH_KEYS: tuple[tuple[str | None, str], ...] = (
     ("memory", "db_path"),
     (None, "fences_path"),
     (None, "persona_path"),
+    (None, "trip_path"),
 )
 
 

@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
+
+if TYPE_CHECKING:
+    from ova.agent.trip import Trip
 
 
 @dataclass(frozen=True)
@@ -24,7 +27,12 @@ class FunctionSpec:
     needs_result: bool = False
 
 
-STATUS_FIELDS = ["fuel_percent", "range_km", "outside_temp_c", "tire_pressure_ok"]
+STATUS_FIELDS = [
+    "fuel_percent", "range_km", "outside_temp_c", "tire_pressure_ok",
+    "local_time", "trip_progress", "trip_eta", "weather_here", "weather_destination",
+]  # fmt: skip
+# Read through the trip simulator (`ova.agent.trip`); the others are plain state values.
+TRIP_STATUS_FIELDS = frozenset(STATUS_FIELDS[4:])
 
 FUNCTIONS: list[FunctionSpec] = [
     FunctionSpec("navigate_to", "Start navigation to a destination.",
@@ -40,7 +48,7 @@ FUNCTIONS: list[FunctionSpec] = [
     FunctionSpec("set_volume", "Set the media volume.",
                  [Param("level", "integer", minimum=0, maximum=10)]),
     FunctionSpec("call_contact", "Call a contact by name.", [Param("name", "string")]),
-    FunctionSpec("get_vehicle_status", "Read one vehicle status value.",
+    FunctionSpec("get_vehicle_status", "Read one vehicle, trip, weather or time value.",
                  [Param("field", "enum", enum=STATUS_FIELDS)], needs_result=True),
 ]
 
@@ -60,6 +68,9 @@ class VehicleState:
     range_km: int = 410
     outside_temp_c: int = 7
     tire_pressure_ok: bool = True
+    clock: str = "14:30"  # simulated local time, HH:MM (the demo's live mode uses the system clock)
+    trip_from_km: int = 0  # route km mark where the current trip started (ova.agent.trip)
+    trip_km_done: int = 0
 
 
 @dataclass
@@ -172,9 +183,17 @@ def validate_arguments(name: str, arguments: dict) -> str | None:
     return _validate(spec, arguments)
 
 
-def execute(state: VehicleState, name: str, arguments: dict) -> ToolResult:
-    """Run a tool call against the simulator. On any error the state is left unchanged."""
+def execute(
+    state: VehicleState, name: str, arguments: dict, trip: Trip | None = None
+) -> ToolResult:
+    """Run a tool call against the simulator. On any error the state is left unchanged.
+    `trip` simulates the route, clock and weather: `navigate_to` starts a new trip through it, and
+    the trip, weather and time fields of `get_vehicle_status` need it (`unavailable` without)."""
     error = validate_arguments(name, arguments)
     if error:
         return _err(error)
+    if name == "navigate_to" and trip is not None:
+        return trip.navigate(state, arguments["destination"])
+    if name == "get_vehicle_status" and arguments["field"] in TRIP_STATUS_FIELDS:
+        return _err("unavailable") if trip is None else trip.read(state, arguments["field"])
     return _HANDLERS[name](state, arguments)

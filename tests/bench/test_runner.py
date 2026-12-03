@@ -461,3 +461,11 @@ async def test_interrupt_waits_for_the_answer_not_the_latency_filler(tmp_path):
     t0, _ = measured(await run_bench_with_fakes(tmp_path, scenarios=scen, deps_factory=out))
     assert t0["values"]["latency_filler"] is True and t0["values"]["interrupted_by_runner"] is True
     assert t0["values"]["tool_name"] == "navigate_to"  # the call ran before the cut
+
+
+async def test_bench_refuses_a_live_trip_config(tmp_path):
+    cfg = tmp_path / "live.yaml"
+    text = CFG.read_text(encoding="utf-8").replace("trip_live: false", "trip_live: true")
+    cfg.write_text(text.replace("../", str(CFG.parent.parent).replace("\\", "/") + "/"), encoding="utf-8")
+    with pytest.raises(ValueError, match="trip_live: false"):
+        await run_bench(cfg, SMOKE, "text", 1, tmp_path / "out", deps_factory=text_factory)

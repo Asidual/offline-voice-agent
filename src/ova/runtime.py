@@ -13,6 +13,7 @@ from collections.abc import Callable
 from ova.agent.fences import Fences
 from ova.agent.grammar import build_gbnf
 from ova.agent.memory import Memory
+from ova.agent.trip import Trip, load_trip
 from ova.agent.vehicle import FUNCTIONS, VehicleState
 from ova.config import AppConfig, load_persona
 from ova.engines.asr import MoonshineASR
@@ -36,6 +37,7 @@ class Runtime:
         self.fences = Fences.from_yaml(cfg.fences_path)
         self.persona = load_persona(cfg.persona_path)
         self.grammar = build_gbnf(FUNCTIONS)
+        self.trip_cfg = load_trip(cfg.trip_path)
 
     def session_deps(self) -> tuple[AgentDeps, SileroVAD, MoonshineASR]:
         """A `DepsFactory`: dependencies for one new session. Call on the event-loop thread
@@ -53,7 +55,9 @@ class Runtime:
             grammar=self.grammar,
             splitter_cfg=cfg.splitter,
             first_token_budget_ms=cfg.llm.first_token_budget_ms,
+            trip=Trip(self.trip_cfg, live=cfg.trip_live),
         )
+        deps.trip.start_session(deps.vehicle)
         return deps, SileroVAD(cfg.vad), self.asr
 
     async def aclose(self) -> None:

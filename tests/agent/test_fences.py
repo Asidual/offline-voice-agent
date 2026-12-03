@@ -14,6 +14,7 @@ LINES = {
     "error": "c",
     "latency": "d",
     "tool_error": "e",
+    "no_trip": "f",
 }
 
 

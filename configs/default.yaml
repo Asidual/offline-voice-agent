@@ -59,3 +59,5 @@ server:
 
 fences_path: fences.yaml
 persona_path: persona.yaml
+trip_path: trip.yaml
+trip_live: true  # the demo's trip advances with the system clock
