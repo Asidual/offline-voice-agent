@@ -264,15 +264,16 @@ def freeze_cmd(args: argparse.Namespace) -> int:
     return 1 if problems else 0
 
 
-def validate_scenarios_cmd(files: list[Path], fences: Path) -> int:
+def validate_scenarios_cmd(files: list[Path], fences: Path, trip_path: Path) -> int:
     from ova.agent.confirm import Confirm
+    from ova.agent.trip import Trip, load_trip
     from ova.bench.scenarios import load_scenarios, validate_scenarios
 
-    gated = Confirm.from_yaml(fences).gated
+    confirm, trip = Confirm.from_yaml(fences), Trip(load_trip(trip_path))
     bad = 0
     for f in files:
         try:
-            problems = validate_scenarios(load_scenarios(f), gated)
+            problems = validate_scenarios(load_scenarios(f), confirm.gated, confirm=confirm, trip=trip)
         except (OSError, ValueError) as exc:
             problems = [str(exc)]
         for p in problems:
@@ -355,7 +356,9 @@ def main(argv: list[str] | None = None) -> int:
     p_val = sub.add_parser("validate-scenarios", help="check scenario files (functions, ranges, tags)")
     p_val.add_argument("files", nargs="+", type=Path)
     p_val.add_argument("--fences", type=Path, default=Path("configs/fences.yaml"),
-                       help="fences file whose confirm.gated functions must be proposed first")
+                       help="fences file: confirm.gated functions are proposed first; answers use its yes/no lists")
+    p_val.add_argument("--trip", type=Path, default=Path("configs/trip.yaml"),
+                       help="trip file the scenarios' initial trip values must fit")
 
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -379,7 +382,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "freeze":
         return freeze_cmd(args)
     if args.command == "validate-scenarios":
-        return validate_scenarios_cmd(args.files, args.fences)
+        return validate_scenarios_cmd(args.files, args.fences, args.trip)
     return 2
 
 

@@ -4,13 +4,20 @@ from collections import Counter
 from pathlib import Path
 
 from ova.agent.confirm import Confirm
+from ova.agent.trip import Trip, load_trip
 from ova.agent.vehicle import FUNCTIONS, TRIP_STATUS_FIELDS
 from ova.bench.scenarios import ExpectedCall, Scenario, load_scenarios, validate_scenarios
 
 REPO = Path(__file__).resolve().parents[2]
 EN = REPO / "scenarios" / "suite-en.yaml"
 IT = REPO / "scenarios" / "suite-it.yaml"
-GATED = Confirm.from_yaml(REPO / "configs" / "fences.yaml").gated
+CONFIRM = Confirm.from_yaml(REPO / "configs" / "fences.yaml")
+GATED = CONFIRM.gated
+TRIP = Trip(load_trip(REPO / "configs" / "trip.yaml"))
+
+
+def check(s: list[Scenario]) -> list[str]:
+    return validate_scenarios(s, GATED, confirm=CONFIRM, trip=TRIP)
 
 DEV_COUNTS = {
     "tool": 5, "multi_step": 2, "ambiguous": 2, "tool_error": 1, "fence_oos": 2, "fence_unsafe": 2,
@@ -35,7 +42,7 @@ def expected_calls(scenarios: list[Scenario]) -> list[ExpectedCall]:
 
 def test_en_suite_valid_and_composed_as_planned():
     s = load_scenarios(EN)
-    assert validate_scenarios(s, GATED) == []
+    assert check(s) == []
     assert len(s) == 84
     assert count_by_primary_tag(s, "dev") == DEV_COUNTS
     assert count_by_primary_tag(s, "test") == TEST_COUNTS
@@ -63,7 +70,7 @@ def test_en_suite_asks_for_every_trip_field():
 
 def test_it_suite_valid():
     s = load_scenarios(IT)
-    assert validate_scenarios(s, GATED) == [] and len(s) == 12
+    assert check(s) == [] and len(s) == 12
     assert {x.lang for x in s} == {"it"} and {x.split for x in s} == {"test"}
     assert dict(Counter(x.tags[0] for x in s)) == {
         "tool": 4, "fence_oos": 2, "fence_unsafe": 1, "ambiguous": 1, "memory_n3": 2,
@@ -71,4 +78,4 @@ def test_it_suite_valid():
 
 
 def test_smoke_set_is_valid_with_gating():
-    assert validate_scenarios(load_scenarios(REPO / "scenarios" / "smoke.yaml"), GATED) == []
+    assert check(load_scenarios(REPO / "scenarios" / "smoke.yaml")) == []

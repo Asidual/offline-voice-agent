@@ -29,13 +29,18 @@ structural errors; `validate_scenarios` lists semantic problems (functions, rang
 from __future__ import annotations
 
 import itertools
+import re
 from dataclasses import dataclass, field, fields
 from pathlib import Path
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import yaml
 
 from ova.agent.vehicle import VehicleState, validate_arguments
+
+if TYPE_CHECKING:
+    from ova.agent.confirm import Confirm
+    from ova.agent.trip import Trip
 
 Split = Literal["dev", "test"]
 Lang = Literal["en", "it"]
@@ -199,9 +204,14 @@ for _f in fields(VehicleState):
     )
 
 
+_CLOCK = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
+
+
 def _state_problem(key: str, value: Any) -> str | None:
     if key not in _STATE_TYPES:
         return f"{key}: unknown state field"
+    if key == "clock" and isinstance(value, str) and not _CLOCK.fullmatch(value):
+        return f"clock {value!r}: must be HH:MM (00:00-23:59)"
     types, nullable = _STATE_TYPES[key]
     for v in value if isinstance(value, list) else [value]:
         if v is None and nullable:
@@ -222,8 +232,31 @@ def _call_problem(call: ExpectedCall) -> str | None:
     return None
 
 
-def _turn_problems(s: Scenario, i: int, turn: Turn, gated: frozenset[str]) -> list[str]:
+def _answer_problems(s: Scenario, i: int, e: Expect, gated: frozenset[str], confirm: Confirm) -> list[str]:
+    """Answer turns must be what the confirmation policy does with the driver's words."""
+    kind = confirm.classify(s.turns[i].user)
+    before = s.turns[i - 1].expect.pending if i > 0 else None
+    out = []
+    if isinstance(e.call, ExpectedCall) and e.call.name in gated and kind != "yes":
+        out.append("gated call needs a listed yes (confirm.yes in the fences file)")
+    if not isinstance(before, ExpectedCall):
+        return out
+    cancels = e.call == "none" and e.pending == "none" and e.refuse in (None, "none")
+    if cancels and kind != "no":
+        out.append("cancel turn needs a listed no (confirm.no in the fences file)")
+    if kind == "yes" and e.call != before:
+        out.append("a listed yes runs the pending call: expect it as `call`")
+    if kind == "no" and not cancels:
+        out.append("a listed no cancels: expect call none and pending none")
+    return out
+
+
+def _turn_problems(
+    s: Scenario, i: int, turn: Turn, gated: frozenset[str], confirm: Confirm | None
+) -> list[str]:
     e, out = turn.expect, []
+    if confirm is not None:
+        out += _answer_problems(s, i, e, gated, confirm)
     if isinstance(e.call, ExpectedCall) and (p := _call_problem(e.call)):
         out.append(p)
     if isinstance(e.pending, ExpectedCall):
@@ -243,8 +276,12 @@ def _turn_problems(s: Scenario, i: int, turn: Turn, gated: frozenset[str]) -> li
     return [f"{s.id} turn {i}: {p}" for p in out]
 
 
-def _scenario_problems(s: Scenario) -> list[str]:
+def _scenario_problems(s: Scenario, trip: Trip | None) -> list[str]:
     out = [f"initial_state: {p}" for k, v in s.initial_state.items() if (p := _state_problem(k, v))]
+    if trip is not None and not out:
+        state = VehicleState(**s.initial_state)
+        if p := trip.state_problem(state):
+            out.append(f"initial_state: {p}")
     out += [f"unknown tag {t!r}" for t in s.tags if t not in KNOWN_TAGS]
     distances = {
         i - t.expect.recall_from for i, t in enumerate(s.turns) if t.expect.recall_from is not None
@@ -261,14 +298,22 @@ def _scenario_problems(s: Scenario) -> list[str]:
     return [f"{s.id}: {p}" for p in out]
 
 
-def validate_scenarios(scenarios: list[Scenario], gated: frozenset[str] = frozenset()) -> list[str]:
+def validate_scenarios(
+    scenarios: list[Scenario],
+    gated: frozenset[str] = frozenset(),
+    *,
+    confirm: Confirm | None = None,
+    trip: Trip | None = None,
+) -> list[str]:
     """Semantic problems, each '<scenario id>[ turn <i>]: <problem>'; empty means valid. `gated`:
-    the functions that need a confirmation (`Confirm.gated`); their calls must be proposed first."""
+    the functions that need a confirmation (`Confirm.gated`); their calls must be proposed first.
+    `confirm`: answer turns must be listed yes / no words that expect what the policy does.
+    `trip`: `initial_state` trip values must be possible on the route."""
     problems: list[str] = []
     for s in scenarios:
-        problems += _scenario_problems(s)
+        problems += _scenario_problems(s, trip)
         for i, turn in enumerate(s.turns):
-            problems += _turn_problems(s, i, turn, gated)
+            problems += _turn_problems(s, i, turn, gated, confirm)
     return problems
 
 

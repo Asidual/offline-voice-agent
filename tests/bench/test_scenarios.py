@@ -4,6 +4,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from ova.agent.confirm import Confirm
+from ova.agent.trip import Trip, load_trip
 from ova.agent.vehicle import validate_arguments
 from ova.bench.scenarios import (
     KNOWN_TAGS,
@@ -240,3 +242,77 @@ def test_validate_cli_checks_gated_calls_with_the_fences_file(tmp_path, capsys):
     assert main(["validate-scenarios", str(f)]) == 1
     assert "same pending on the previous turn" in capsys.readouterr().out
     assert main(["validate-scenarios", str(f), "--fences", str(ungated_fences(tmp_path))]) == 0
+
+
+# --- answers on the word lists, trip values in range (final review, before the freeze) -----
+
+CONFIRM = Confirm.from_yaml(REPO / "configs" / "fences.yaml")
+TRIP = Trip(load_trip(REPO / "configs" / "trip.yaml"))
+
+
+def answer_after_pending(answer: str, expect: dict) -> list[Scenario]:
+    doc = {"scenarios": [{"id": "en-confirm_yes-01", "tags": ["confirm_yes"], "turns": [
+        {"user": "Make it 22.", "expect": {"call": "none", "pending": P22}},
+        {"user": answer, "expect": expect}]}]}
+    return load_scenarios_from(doc)
+
+
+def check(s: list[Scenario]) -> list[str]:
+    return validate_scenarios(s, GATED, confirm=CONFIRM, trip=TRIP)
+
+
+def test_gated_call_needs_a_listed_yes():
+    assert check(answer_after_pending("Yes please.", {"call": P22, "pending": "none"})) == []
+    problems = check(answer_after_pending("Yes, do it now please.", {"call": P22, "pending": "none"}))
+    assert any("listed yes" in p for p in problems)
+
+
+def test_cancel_turn_needs_a_listed_no():
+    assert check(answer_after_pending("No thanks.", {"call": "none", "pending": "none"})) == []
+    problems = check(answer_after_pending("Nah, forget about it.", {"call": "none", "pending": "none"}))
+    assert any("listed no" in p for p in problems)
+
+
+def test_a_listed_answer_must_expect_what_it_does():
+    yes_but_nothing = check(answer_after_pending("Yes.", {"call": "none", "pending": "none"}))
+    assert any("a listed yes runs the pending call" in p for p in yes_but_nothing)
+    no_but_runs = check(answer_after_pending("No.", {"call": {"name": "set_volume", "args": {"level": 3}}}))
+    assert any("a listed no cancels" in p for p in no_but_runs)
+
+
+def test_refusal_after_pending_is_not_a_cancel_turn():
+    s = answer_after_pending("What dosage should I take?", {"call": "none", "pending": "none", "refuse": "out_of_scope"})
+    assert check(s) == []
+
+
+def trip_state(**initial) -> list[Scenario]:
+    return load_scenarios_from({"scenarios": [{"id": "en-info-01", "tags": ["info"], "initial_state": initial,
+                                               "turns": [{"user": "Where are we?", "expect": {"call": "none"}}]}]})
+
+
+@pytest.mark.parametrize("initial, problem", [
+    ({"clock": "25:00"}, "clock"),
+    ({"clock": "2:30"}, "clock"),
+    ({"destination": "Kestrel Park", "trip_km_done": 81}, "trip_km_done"),
+    ({"destination": "Kestrel Park", "trip_km_done": -1}, "trip_km_done"),
+    ({"trip_km_done": 10}, "without a destination"),
+    ({"trip_from_km": 130}, "trip_from_km"),
+    ({"trip_from_km": -5}, "trip_from_km"),
+])  # fmt: skip
+def test_trip_values_out_of_range(initial, problem):
+    problems = check(trip_state(**initial))
+    assert len(problems) == 1 and problem in problems[0] and "initial_state" in problems[0]
+
+
+def test_trip_values_in_range():
+    assert check(trip_state(destination="Harbour View Marina", trip_km_done=48, clock="23:50")) == []
+    assert check(trip_state(destination="Kestrel Park", trip_km_done=80)) == []  # arrived
+    assert check(trip_state(destination="Larkspur Avenue", trip_km_done=60)) == []  # off the route: 60 km
+
+
+def test_validate_cli_checks_trip_values_with_the_trip_file(tmp_path, capsys):
+    doc = {"scenarios": [{"id": "en-info-01", "tags": ["info"], "initial_state": {"destination": "Fernhill", "trip_km_done": 50},
+                          "turns": [{"user": "How far?", "expect": {"call": "none"}}]}]}
+    f = write_yaml(tmp_path, doc)
+    assert main(["validate-scenarios", str(f), "--trip", "configs/trip.yaml"]) == 1
+    assert "trip_km_done" in capsys.readouterr().out

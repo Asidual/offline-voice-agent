@@ -110,6 +110,18 @@ class Trip:
         self._anchor = self._now() if self.live else None
         return ToolResult(ok=True, data={"destination": destination})
 
+    def state_problem(self, state: VehicleState) -> str | None:
+        """Why this (scenario) trip state cannot happen on the route, or None."""
+        end = self.cfg.route[-1].km
+        if not 0 <= state.trip_from_km <= end:
+            return f"trip_from_km {state.trip_from_km}: must be within the route (0-{end} km)"
+        if state.destination is None:
+            return None if state.trip_km_done == 0 else "trip_km_done without a destination"
+        total = self._total(state)
+        if not 0 <= state.trip_km_done <= total:
+            return f"trip_km_done {state.trip_km_done}: must be 0-{total} km for this trip"
+        return None
+
     # --- reads --------------------------------------------------------------------------
 
     def read(self, state: VehicleState, field: str) -> ToolResult:
