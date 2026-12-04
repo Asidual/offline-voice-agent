@@ -137,7 +137,11 @@ def test_first_message_must_be_hello():
 
 def test_no_external_urls_in_static_client():
     with client(Factory()) as c:
-        for path in ("/", "/app.js", "/mic-worklet.js", "/player-worklet.js", "/style.css"):
+        static = Path(__file__).resolve().parents[2] / "src" / "ova" / "server" / "static"
+        files = sorted(f.relative_to(static).as_posix() for f in static.rglob("*")
+                       if f.suffix in (".html", ".js", ".css"))
+        assert {"index.html", "app.js", "style.css"} <= set(files)
+        for path in ["/", *(f"/{f}" for f in files)]:
             r = c.get(path)
             assert r.status_code == 200, path
             assert "http://" not in r.text and "https://" not in r.text, path
@@ -229,3 +233,21 @@ def test_api_scenarios_lists_dev_only():
     assert info["tags"][0] == "info"
     with client(Factory()) as c:
         assert c.get("/api/scenarios").json() == []
+
+
+def test_stats_percentile_matches_numpy():
+    """The live page's p50 / p95 use numpy's default (linear) percentile, as `ova report` does."""
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    stats = Path(__file__).resolve().parents[2] / "src" / "ova" / "server" / "static" / "stats.js"
+    sets = [[500, 700], [1, 2, 3, 4, 10], [42], [7, 1, 3]]
+    script = (f"const s = require({json.dumps(str(stats))});"
+              f"console.log(JSON.stringify({json.dumps(sets)}.map(x => [s.percentile(x, 50), s.percentile(x, 95)])));")
+    out = json.loads(subprocess.run([node, "-e", script], capture_output=True, text=True, check=True).stdout)
+    for xs, (p50, p95) in zip(sets, out, strict=True):
+        assert p50 == pytest.approx(float(np.percentile(xs, 50)), abs=1e-9)
+        assert p95 == pytest.approx(float(np.percentile(xs, 95)), abs=1e-9)

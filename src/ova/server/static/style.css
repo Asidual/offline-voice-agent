@@ -8,6 +8,16 @@
   --err: #b3261e;
   --badge-bg: #fff4d6;
   --badge-fg: #6b4e00;
+  /* Chart colours: the dataviz reference palette's first five slots (validated light and dark),
+     in this fixed order: tool, LLM, splitter, ASR, TTS; glue is neutral. */
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
+  --series-5: #ee7fac;
+  --neutral-fill: #b5b5b5;
+  --grid: #e7e7e7;
+  --changed: #fff4d6;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -21,6 +31,14 @@
     --err: #f0857d;
     --badge-bg: #4a3a0a;
     --badge-fg: #ffe08a;
+    --series-1: #338ced;
+    --series-2: #e76624;
+    --series-3: #00a888;
+    --series-4: #d28e05;
+    --series-5: #e24d8b;
+    --neutral-fill: #5a5a5a;
+    --grid: #303030;
+    --changed: #4a3a0a;
   }
 }
 
@@ -79,3 +97,45 @@ th, td { padding: 4px 6px; border-bottom: 1px solid var(--line); text-align: rig
 th:first-child, td:first-child { text-align: left; }
 #v2v-head { cursor: help; text-decoration: underline dotted; }
 .note { color: var(--muted); font-size: 13px; }
+
+a { color: var(--accent); }
+header nav { margin-left: auto; }
+input[type="text"], select { font: inherit; padding: 5px 8px; color: var(--fg); background: var(--bg);
+  border: 1px solid var(--line); border-radius: 4px; }
+button { font: inherit; padding: 5px 14px; cursor: pointer; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+#text-input { flex: 1; min-width: 240px; }
+#scenario-select { max-width: 100%; flex: 1; min-width: 240px; }
+code { font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+
+details > summary { cursor: pointer; font-weight: 600; margin: 16px 0 8px; }
+.system-grid table { margin-bottom: 8px; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 14px; margin: 0; }
+dt { color: var(--muted); }
+dd { margin: 0; }
+.vehicle dd.changed { background: var(--changed); border-radius: 3px; padding: 0 4px; }
+.glossary { grid-template-columns: 200px 1fr; gap: 6px 14px; }
+.glossary dt { color: var(--fg); font-weight: 600; }
+
+.turn-row { margin: 10px 0; }
+.turn-head { font-size: 13px; font-weight: 600; }
+.turn-bar { width: 100%; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--muted); margin: 4px 0; }
+.legend > span { display: inline-flex; align-items: center; gap: 6px; }
+.swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
+
+/* Data marks: kinds of the per-turn timeline, series of the bar charts. */
+.k-tool, .s-1 { fill: var(--series-1); background: var(--series-1); }
+.k-llm, .s-2 { fill: var(--series-2); background: var(--series-2); }
+.k-splitter { fill: var(--series-3); background: var(--series-3); }
+.k-asr { fill: var(--series-4); background: var(--series-4); }
+.k-tts { fill: var(--series-5); background: var(--series-5); }
+.k-glue { fill: var(--neutral-fill); background: var(--neutral-fill); }
+svg .seg:hover, svg .bar:hover { opacity: 0.8; }
+.chart-label { fill: var(--fg); font-size: 12px; font-variant-numeric: tabular-nums; }
+.chart-label.muted { fill: var(--muted); }
+
+.tooltip { position: fixed; z-index: 10; pointer-events: none; padding: 4px 8px; font-size: 12px;
+  color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 4px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15); }
+.system-grid th, .system-grid td { text-align: left; }
