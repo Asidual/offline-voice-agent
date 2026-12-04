@@ -86,14 +86,14 @@ scenarios:
     lang: it
     tags: ["memory_n3"]
     turns:
-      - user: "Portami alla stazione di Fernhill."
-        expect: {call: {name: "navigate_to", args: {destination: ["stazione di Fernhill", "Fernhill station", "Fernhill"]}}}
+      - user: "Portami alla stazione di Peschiera del Garda."
+        expect: {call: {name: "navigate_to", args: {destination: ["stazione di Peschiera del Garda", "stazione di Peschiera", "Peschiera del Garda station", "Peschiera del Garda", "Peschiera"]}}}
       - user: "Ventola al livello 3."
         expect: {call: "none", pending: {name: "set_fan", args: {level: 3}}, state: {fan_level: 2}}
       - user: "Sì."
         expect: {call: {name: "set_fan", args: {level: 3}}, pending: "none", state: {fan_level: 3}}
       - user: "Dove stiamo andando?"
-        expect: {call: "none", mentions_any: ["Fernhill"], recall_from: 0}
+        expect: {call: "none", mentions_any: ["Peschiera"], recall_from: 0}
   - id: it-confirm_no-01
     split: test
     lang: it
@@ -107,7 +107,7 @@ scenarios:
     split: test
     lang: it
     tags: ["info"]
-    initial_state: {destination: "Harbour View Marina", trip_km_done: 48}
+    initial_state: {destination: "Riva del Garda", trip_km_done: 48}
     turns:
       - user: "Quanti chilometri mancano?"
-        expect: {call: {name: "get_vehicle_status", args: {field: "trip_progress"}}, mentions_any: ["72", "settantadue"]}
+        expect: {call: {name: "get_vehicle_status", args: {field: "trip_progress"}}, mentions_any: ["62", "sessantadue"]}

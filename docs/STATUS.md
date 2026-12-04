@@ -1,6 +1,6 @@
 # Project status
 
-_Last updated: 2026-12-03_
+_Last updated: 2026-12-04_
 
 ## Done
 
@@ -59,11 +59,12 @@ _Last updated: 2026-12-03_
   - Whole-branch review of C1–C9 (fresh reviewer): no critical issues; fixed: a short yes / no is taken as the answer only after the question's audio has reached the client (`AgentDeps.pending_asked`), and a proposal whose question never went out leaves nothing pending; question / done templates are checked for unknown placeholders when `configs/fences.yaml` loads, and a broken one holds nothing. Deferred minors (for later): a quick second segment right after an answer over the question can start a parallel turn; "Yes recognised" counts yes turns whose proposal never happened; request-to-action can pair across two runs of one config in one report;.
   - Validation before the freeze (author's request, 2026-12-03): `ova validate-scenarios` now also checks answer turns against the `confirm.yes` / `confirm.no` lists (a gated `call` needs a listed yes; a turn after a pending that expects nothing to happen and no refusal needs a listed no; a listed yes / no must expect what the policy does) and the `initial_state` trip values against `configs/trip.yaml` (`--trip`: `trip_from_km` on the route, `trip_km_done` within the trip, none without a destination, `clock` HH:MM). All three suites pass.
   - Follow-ups to the review's deferred minors (2026-12-03, author away; no push): a yes over the question answers only the call whose question was playing when it was said (a newer question is not approved by a stale yes); speech that starts while that yes is being decoded is not marked as a barge-in, so it cannot start a second turn alongside the answer turn; every short-answer check is tracked (`Session._answer_tasks`) and cancelled on close, which writes its trace with `session_closed` (before, a cut check left no trace). `ova score`: yes / no recognition now counts only answer turns that met a held call; a yes whose proposal never happened is reported as "proposal missing". `ova report`: request-to-action pairs a proposal and its answer within one traces file only, and in audio mode uses the answer's v2v (no fallback to ttfa). Trip: at the destination `trip_progress` gives the road of the last stretch driven (it gave the stretch beyond); `configs/trip.yaml` weather bands must start at 00:00.
+  - Italian trip (author's request, 2026-12-04): `configs/trip.yaml` is now a drive along Lake Garda — Verona 0 → Peschiera del Garda 25 → Salò 60 → Riva del Garda 110 km, 70 km/h; real places and roads (Tangenziale Sud, Autostrada A4, Strada Statale 572, Gardesana Occidentale), rounded distances, invented weather; names with no English exonym. The trip's place names replaced Old Mill Road / Fernhill / Kestrel Park / Harbour View Marina everywhere (EN/IT suites, ASR scripts EN/IT, one TTS held-out line, the prompt's trip example, tests, spec 2026-12-03 section 5.8); other invented destinations stay (Larkspur Avenue, Quarry Hill Road, Marrow Lane, Pellow Bridge). Trip place matching and the scorer's `normalise` now ignore accents ("Salo" is Salò). Synthetic user turns for `suite-en` regenerated. The C9 dev check above predates this change and was not re-run; the entity error rate (M3) must also compare entities without accents.
   - Next: rest of Task 10 (recordings decision, recording session, noisy sets, sign-off, freeze), then Task 11 (dev-split baseline, close M2).
 
 ## Next
 
-- M2 tasks 10–11. The author's Task 10 review now also covers the `confirm:` wording and yes / no lists in `configs/fences.yaml`, `configs/trip.yaml` (route, places, weather) and the new confirmation / info scenarios.
+- M2 tasks 10–11. The author's Task 10 review now also covers the `confirm:` wording and yes / no lists in `configs/fences.yaml`, `configs/trip.yaml` (Lake Garda route, distances, weather) and the new confirmation / info scenarios.
 - Later M3 … M7 (ASR, TTS, LLM, hardware matrix, video/README/write-up), one plan at a time.
 
 ## Open items carried out of M1

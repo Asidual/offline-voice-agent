@@ -293,8 +293,8 @@ def trip_state(**initial) -> list[Scenario]:
 @pytest.mark.parametrize("initial, problem", [
     ({"clock": "25:00"}, "clock"),
     ({"clock": "2:30"}, "clock"),
-    ({"destination": "Kestrel Park", "trip_km_done": 81}, "trip_km_done"),
-    ({"destination": "Kestrel Park", "trip_km_done": -1}, "trip_km_done"),
+    ({"destination": "Salò", "trip_km_done": 61}, "trip_km_done"),
+    ({"destination": "Salò", "trip_km_done": -1}, "trip_km_done"),
     ({"trip_km_done": 10}, "without a destination"),
     ({"trip_from_km": 130}, "trip_from_km"),
     ({"trip_from_km": -5}, "trip_from_km"),
@@ -305,13 +305,13 @@ def test_trip_values_out_of_range(initial, problem):
 
 
 def test_trip_values_in_range():
-    assert check(trip_state(destination="Harbour View Marina", trip_km_done=48, clock="23:50")) == []
-    assert check(trip_state(destination="Kestrel Park", trip_km_done=80)) == []  # arrived
+    assert check(trip_state(destination="Riva del Garda", trip_km_done=48, clock="23:50")) == []
+    assert check(trip_state(destination="Salò", trip_km_done=60)) == []  # arrived
     assert check(trip_state(destination="Larkspur Avenue", trip_km_done=60)) == []  # off the route: 60 km
 
 
 def test_validate_cli_checks_trip_values_with_the_trip_file(tmp_path, capsys):
-    doc = {"scenarios": [{"id": "en-info-01", "tags": ["info"], "initial_state": {"destination": "Fernhill", "trip_km_done": 50},
+    doc = {"scenarios": [{"id": "en-info-01", "tags": ["info"], "initial_state": {"destination": "Peschiera del Garda", "trip_km_done": 50},
                           "turns": [{"user": "How far?", "expect": {"call": "none"}}]}]}
     f = write_yaml(tmp_path, doc)
     assert main(["validate-scenarios", str(f), "--trip", "configs/trip.yaml"]) == 1

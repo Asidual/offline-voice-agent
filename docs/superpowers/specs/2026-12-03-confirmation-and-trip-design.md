@@ -151,17 +151,20 @@ keys so pass 2 does not recite everything):
 | Field | Returns (example) |
 |---|---|
 | `local_time` | `{time: "14:30"}` |
-| `trip_progress` | `{last_waypoint: "Fernhill", road: "...", km_done: 48, km_left: 72}` |
-| `trip_eta` | `{destination: "Harbour View Marina", eta: "15:18", km_left: 72, minutes_left: 48}` |
-| `weather_here` | `{place: "Fernhill", sky: "cloudy", temp_c: 7}` (`temp_c` equals `outside_temp_c`) |
-| `weather_destination` | `{place: "Harbour View Marina", at: "15:18", sky: "rain", temp_c: 9}` — the forecast **for the arrival time**, so one call answers "Will it rain when I get there?" |
+| `trip_progress` | `{last_waypoint: "Peschiera del Garda", road: "Strada Statale 572", km_done: 48, km_left: 62}` |
+| `trip_eta` | `{destination: "Riva del Garda", eta: "15:23", km_left: 62, minutes_left: 53}` |
+| `weather_here` | `{place: "Peschiera del Garda", sky: "cloudy", temp_c: 7}` (`temp_c` equals `outside_temp_c`) |
+| `weather_destination` | `{place: "Riva del Garda", at: "15:23", sky: "rain", temp_c: 8}` — the forecast **for the arrival time**, so one call answers "Will it rain when I get there?" |
 
 `sky` uses a small fixed vocabulary (`clear`, `cloudy`, `rain`, `fog`, `snow`) so `mentions_any` can score it.
 
-**Route data**, in a config file: a table of known invented places (reusing test-set names: Old Mill Road,
-Fernhill, Kestrel Park, Harbour View Marina, …) with distances along one default route, plus a default distance
-for an unknown destination set by `navigate_to`; per-place weather by time band. Default demo route:
-Old Mill Road → Fernhill → Kestrel Park → Harbour View Marina, 120 km, 90 km/h.
+**Route data**, in a config file: a table of known places with distances along one default route, plus a
+default distance for an unknown destination set by `navigate_to`; per-place weather by time band. Default demo
+route (amended 2026-12-04 at the author's request: an Italian trip instead of invented places): along Lake Garda,
+Verona → Peschiera del Garda → Salò → Riva del Garda, 110 km, 70 km/h. Places and roads are real, distances are
+rounded approximations and the weather is invented; the places have no English exonym, so the English suite uses
+the same names. Place matching and the scorer ignore accents ("Salo" is Salò). Other destinations in the test
+sets stay invented.
 
 **No destination.** `trip_progress`, `trip_eta`, `weather_destination` with no destination → error `no_trip` →
 scripted `no_trip` line (e.g. "There's no trip set. Where would you like to go?"). `weather_here` and
@@ -262,5 +265,5 @@ is updated; the review of persona, fences wording and the TTS held-out set can g
   reviews them with the fences).
 - The mechanism that keeps a short answer during the question (5.4).
 - File and module names for the route/weather config and the pending holder.
-- Road names, place distances and weather tables within the invented-name rule.
+- Road names, place distances and weather tables (real places and roads on the route, amended 2026-12-04).
 - Exact trace field names beyond `pending_call` and `confirmation`.

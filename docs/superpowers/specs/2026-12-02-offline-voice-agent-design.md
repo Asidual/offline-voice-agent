@@ -31,7 +31,7 @@ makes every requirement concrete:
 
 A simulated vehicle (a small state machine: climate, media, navigation destination, call state, a few read-only
 status values) receives the function calls. No real vehicle integration. (amended 2026-12-03: `docs/superpowers/specs/2026-12-03-confirmation-and-trip-design.md`) The read-only values include a
-simulated local time, trip (an invented route: where we are, km left, arrival time) and weather here and at the
+simulated local time, trip (a simulated drive along Lake Garda, amended 2026-12-04: where we are, km left, arrival time) and weather here and at the
 destination, one function call per request. Climate and call actions are confirmed by the driver before they run:
 the agent asks "Shall I go ahead?" and a recognised yes runs the held action.
 

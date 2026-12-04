@@ -57,11 +57,11 @@ async def test_set_temperature_is_confirmed_then_run(server, llm_cfg):
 async def test_trip_question_reads_the_trip(server, llm_cfg):
     deps = make_deps([], first_token_budget_ms=llm_cfg.first_token_budget_ms)
     # not the prompt example's numbers (25 km left), so a copied example fails
-    deps.vehicle.destination, deps.vehicle.trip_km_done = "Harbour View Marina", 48
+    deps.vehicle.destination, deps.vehicle.trip_km_done = "Riva del Garda", 48
     _deps, result, trace = await _turn(llm_cfg, "How many kilometres are left?", deps)
     assert trace.values["tool_name"] == "get_vehicle_status"
     assert trace.values["tool_args"] == {"field": "trip_progress"} or trace.values["tool_args"] == {"field": "trip_eta"}
-    assert "72" in " ".join(result.spoken)
+    assert "62" in " ".join(result.spoken)
 
 
 async def test_fuel_question_uses_second_pass(server, llm_cfg):

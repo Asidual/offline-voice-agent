@@ -250,7 +250,7 @@ utterances:
   - in_domain
   entities: []
 - id: tts-050
-  text: Your destination is Fernhill station, about twenty minutes away.
+  text: Your destination is Peschiera del Garda station, about twenty minutes away.
   tags:
   - in_domain
   entities: []

@@ -268,12 +268,12 @@ async def test_no_trip_speaks_no_trip_line():
 async def test_trip_read_goes_through_the_trip_simulator():
     deps = make_deps([
         J(call=("get_vehicle_status", {"field": "trip_eta"}), say=""),
-        J(say="We arrive at 15:18."),
+        J(say="We arrive at 15:23."),
     ])
-    deps.vehicle.destination, deps.vehicle.trip_km_done = "Harbour View Marina", 48
+    deps.vehicle.destination, deps.vehicle.trip_km_done = "Riva del Garda", 48
     await run_agent_turn(deps, "When do we get there?", RecordingSink(), tr())
     tool_msg = json.loads(deps.llm.calls[1][-1]["content"])
-    assert tool_msg == {"destination": "Harbour View Marina", "eta": "15:18", "km_left": 72, "minutes_left": 48}
+    assert tool_msg == {"destination": "Riva del Garda", "eta": "15:23", "km_left": 62, "minutes_left": 53}
 
 
 # --- confirmation before climate and calls (spec 2026-12-03) -------------------------------

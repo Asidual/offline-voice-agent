@@ -56,17 +56,17 @@ utterances:
   entities:
   - via Larici 14
 - id: it-010
-  text: Naviga verso la stazione di Fernhill.
+  text: Naviga verso la stazione di Peschiera del Garda.
   tags:
   - destination
   entities:
-  - Fernhill
+  - Peschiera del Garda
 - id: it-011
-  text: Portami al porto turistico di Harbour View.
+  text: Portami al porto di Riva del Garda.
   tags:
   - destination
   entities:
-  - Harbour View
+  - Riva del Garda
 - id: it-012
   text: Indicazioni per piazza Brackenbury.
   tags:
@@ -74,11 +74,11 @@ utterances:
   entities:
   - piazza Brackenbury
 - id: it-013
-  text: Portami al parcheggio di Old Mill Road.
+  text: Portami al parcheggio di Verona Porta Nuova.
   tags:
   - destination
   entities:
-  - Old Mill Road
+  - Verona Porta Nuova
 - id: it-014
   text: Vai in via Merrow 77.
   tags:
@@ -196,11 +196,11 @@ utterances:
   entities:
   - '4'
 - id: it-035
-  text: Siamo in ritardo, portami subito alla stazione di Fernhill.
+  text: Siamo in ritardo, portami subito alla stazione di Peschiera del Garda.
   tags:
   - free
   entities:
-  - Fernhill
+  - Peschiera del Garda
 - id: it-036
   text: Mi piace l'abitacolo a 21 gradi, tienilo a mente.
   tags:
@@ -241,20 +241,20 @@ utterances:
   entities:
   - '21'
 - id: it-043
-  text: Quanti chilometri mancano a Harbour View Marina?
+  text: Quanti chilometri mancano a Riva del Garda?
   tags:
   - trip
   entities:
-  - Harbour View Marina
+  - Riva del Garda
 - id: it-044
-  text: A che ora arriviamo a Kestrel Park?
+  text: A che ora arriviamo a Salò?
   tags:
   - trip
   entities:
-  - Kestrel Park
+  - Salò
 - id: it-045
-  text: Pioverà quando arriviamo a Fernhill?
+  text: Pioverà quando arriviamo a Peschiera del Garda?
   tags:
   - trip
   entities:
-  - Fernhill
+  - Peschiera del Garda

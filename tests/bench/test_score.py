@@ -30,6 +30,8 @@ def only(scores: list[TurnScore]) -> dict[str, bool]:
     ("The Central  Station.", "central station"),
     ("Priya Natarajan!", "priya natarajan"),
     ("  Jazz, please ", "jazz please"),
+    ("Salò", "salo"),  # the English ASR and the model may drop the accent
+    ("SALO", "salo"),
 ])
 def test_normalise(text, out):
     assert normalise(text) == out

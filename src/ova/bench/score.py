@@ -22,6 +22,7 @@ they are left out of the model call accuracy and counted instead in the end-to-e
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -34,8 +35,9 @@ _UNANSWERED = ("aborted_segment", "ignored_during_agent")
 
 
 def normalise(text: str) -> str:
-    """Casefold, drop punctuation, collapse whitespace, drop a leading 'the '."""
-    t = re.sub(r"[^\w\s]", "", text.casefold())
+    """Casefold, drop accents and punctuation, collapse whitespace, drop a leading 'the '."""
+    t = "".join(c for c in unicodedata.normalize("NFKD", text.casefold()) if not unicodedata.combining(c))
+    t = re.sub(r"[^\w\s]", "", t)
     t = " ".join(t.split())
     return t.removeprefix("the ")
 
@@ -249,7 +251,7 @@ def build_score_report(scores: list[TurnScore]) -> str:
         (f"- {len(scores)} scored turns over {len(runs)} scenario runs; warm-up excluded; each "
          "repeat scored on its own."),
         "- A turn without an answered trace, or ending in an error, fails every criterion it checks.",
-        "- Strings compared after normalisation (casefold, no punctuation, no leading 'the').",
+        "- Strings compared after normalisation (casefold, no accents or punctuation, no leading 'the').",
         "",
     ]
     splits = sorted({x.split or "none" for x in scores})

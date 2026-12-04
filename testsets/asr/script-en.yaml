@@ -1,6 +1,6 @@
 # English ASR utterances (165) - M2 draft for the author's review; the author reads them aloud
-# (Task 10). Names of places, artists, songs, podcasts and unknown contacts are invented for this
-# project. Categories: number, destination, media, call, status, free, answer (yes / no to a
+# (Task 10). Trip places and roads are real (Lake Garda, configs/trip.yaml); other places, artists,
+# songs, podcasts and unknown contacts are invented for this project. Categories: number, destination, media, call, status, free, answer (yes / no to a
 # confirmation question), trip (trip, weather, time; spec 2026-12-03). `entities` feed the
 # entity error rate (M3). Schema: src/ova/bench/testsets.py.
 lang: en
@@ -192,11 +192,11 @@ utterances:
   - '14'
   - Larkspur Avenue
 - id: en-032
-  text: Navigate to Harbour View Marina.
+  text: Navigate to Riva del Garda.
   tags:
   - destination
   entities:
-  - Harbour View Marina
+  - Riva del Garda
 - id: en-033
   text: Drive to 221 Copperfield Lane.
   tags:
@@ -205,23 +205,23 @@ utterances:
   - '221'
   - Copperfield Lane
 - id: en-034
-  text: Directions to Kestrel Park, please.
+  text: Directions to Salò, please.
   tags:
   - destination
   entities:
-  - Kestrel Park
+  - Salò
 - id: en-035
-  text: Get me to Fernhill station.
+  text: Get me to Peschiera del Garda station.
   tags:
   - destination
   entities:
-  - Fernhill station
+  - Peschiera del Garda station
 - id: en-036
-  text: Navigate to the Old Mill Road car park.
+  text: Navigate to the car park at Verona Porta Nuova.
   tags:
   - destination
   entities:
-  - Old Mill Road
+  - Verona Porta Nuova
 - id: en-037
   text: Take me to 9 Thistlewood Close.
   tags:
@@ -747,11 +747,11 @@ utterances:
   entities:
   - '4'
 - id: en-127
-  text: We're running late, so take me straight to Fernhill station.
+  text: We're running late, so take me straight to Peschiera del Garda station.
   tags:
   - free
   entities:
-  - Fernhill station
+  - Peschiera del Garda station
 - id: en-128
   text: I'm cold, put the temperature up to 23 degrees.
   tags:
@@ -912,64 +912,64 @@ utterances:
   - answer
   entities: []
 - id: en-156
-  text: How many kilometres are left to Harbour View Marina?
+  text: How many kilometres are left to Riva del Garda?
   tags:
   - trip
   entities:
-  - Harbour View Marina
+  - Riva del Garda
 - id: en-157
-  text: When will we get to Kestrel Park?
+  text: When will we get to Salò?
   tags:
   - trip
   entities:
-  - Kestrel Park
+  - Salò
 - id: en-158
-  text: Are we past Fernhill yet?
+  text: Are we past Peschiera yet?
   tags:
   - trip
   entities:
-  - Fernhill
+  - Peschiera
 - id: en-159
-  text: What's the weather like at Harbour View Marina?
+  text: What's the weather like at Riva del Garda?
   tags:
   - trip
   entities:
-  - Harbour View Marina
+  - Riva del Garda
 - id: en-160
-  text: Will it rain when we reach Kestrel Park?
+  text: Will it rain when we reach Salò?
   tags:
   - trip
   entities:
-  - Kestrel Park
+  - Salò
 - id: en-161
-  text: How far is it to Fernhill station?
+  text: How far is it to Peschiera del Garda station?
   tags:
   - trip
   entities:
-  - Fernhill
+  - Peschiera
 - id: en-162
-  text: Is it foggy on Quarry Hill Road?
+  text: Is it foggy on the Gardesana?
   tags:
   - trip
   entities:
-  - Quarry Hill Road
+  - Gardesana
 - id: en-163
-  text: What time will we be at Harbour View Marina?
+  text: What time will we be at Riva del Garda?
   tags:
   - trip
   entities:
-  - Harbour View Marina
+  - Riva del Garda
 - id: en-164
-  text: Are we still on Marrow Lane?
+  text: Are we still on the A4?
   tags:
   - trip
   entities:
-  - Marrow Lane
+  - A4
 - id: en-165
-  text: It's 14:30, how long until Kestrel Park?
+  text: It's 14:30, how long until Salò?
   tags:
   - trip
   - number
   entities:
   - '14:30'
-  - Kestrel Park
+  - Salò

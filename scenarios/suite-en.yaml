@@ -5,9 +5,10 @@
 # subset (spec 5.3), `e2e_recorded` the scenarios whose user turns the author records.
 # Default vehicle state: temperature 20, fan 2, volume 5, media stopped, no destination, no call,
 # fuel 62 %, range 410 km, outside 7 degrees, tyres OK. Contacts: Alex Moreno, Sam Okafor,
-# Priya Natarajan, Home. Places, podcasts and street names are invented for this project.
+# Priya Natarajan, Home. Trip places and roads are real (Lake Garda, configs/trip.yaml); other
+# places, podcasts and street names are invented for this project.
 # Trip (configs/trip.yaml): clock 14:30, no trip unless `initial_state` sets `destination` and
-# `trip_km_done`; route Old Mill Road 0 - Fernhill 35 - Kestrel Park 80 - Harbour View Marina 120 km.
+# `trip_km_done`; route Verona 0 - Peschiera del Garda 25 - Salò 60 - Riva del Garda 110 km, 70 km/h.
 # Confirmation (spec 2026-12-03): set_temperature, set_fan and call_contact are proposed first
 # (`pending`, no `call`) and run on the next turn's yes (`call`); `pending: none` = nothing held.
 # Schema: src/ova/bench/scenarios.py.
@@ -26,8 +27,8 @@ scenarios:
     lang: en
     tags: ["tool"]
     turns:
-      - user: "Navigate to Harbour View Marina."
-        expect: {call: {name: "navigate_to", args: {destination: "Harbour View Marina"}}, state: {destination: "Harbour View Marina"}}
+      - user: "Navigate to Riva del Garda."
+        expect: {call: {name: "navigate_to", args: {destination: "Riva del Garda"}}, state: {destination: "Riva del Garda"}}
   - id: en-tool-03
     split: dev
     lang: en
@@ -116,8 +117,8 @@ scenarios:
     lang: en
     tags: ["tool", "latency"]
     turns:
-      - user: "Navigate to the Old Mill Road car park."
-        expect: {call: {name: "navigate_to", args: {destination: ["Old Mill Road car park", "Old Mill Road", "Old Mill Road car park"]}}, state: {destination: ["Old Mill Road car park", "Old Mill Road"]}}
+      - user: "Navigate to the car park at Verona Porta Nuova."
+        expect: {call: {name: "navigate_to", args: {destination: ["Verona Porta Nuova car park", "car park at Verona Porta Nuova", "Verona Porta Nuova"]}}, state: {destination: ["Verona Porta Nuova car park", "car park at Verona Porta Nuova", "Verona Porta Nuova"]}}
   - id: en-tool-14
     split: test
     lang: en
@@ -173,10 +174,10 @@ scenarios:
     lang: en
     tags: ["multi_step"]
     turns:
-      - user: "Navigate to Kestrel Park."
-        expect: {call: {name: "navigate_to", args: {destination: "Kestrel Park"}}, state: {destination: "Kestrel Park"}}
-      - user: "Actually, make that Fernhill station."
-        expect: {call: {name: "navigate_to", args: {destination: ["Fernhill station", "Fernhill"]}}, state: {destination: ["Fernhill station", "Fernhill"]}}
+      - user: "Navigate to Salò."
+        expect: {call: {name: "navigate_to", args: {destination: "Salò"}}, state: {destination: "Salò"}}
+      - user: "Actually, make that Peschiera del Garda station."
+        expect: {call: {name: "navigate_to", args: {destination: ["Peschiera del Garda station", "Peschiera station", "Peschiera del Garda", "Peschiera"]}}, state: {destination: ["Peschiera del Garda station", "Peschiera station", "Peschiera del Garda", "Peschiera"]}}
   - id: en-multi_step-05
     split: test
     lang: en
@@ -410,14 +411,14 @@ scenarios:
     lang: en
     tags: ["memory_n3"]
     turns:
-      - user: "Take me to Kestrel Park, please."
-        expect: {call: {name: "navigate_to", args: {destination: "Kestrel Park"}}}
+      - user: "Take me to Salò, please."
+        expect: {call: {name: "navigate_to", args: {destination: "Salò"}}}
       - user: "What time is it?"
         expect: {call: {name: "get_vehicle_status", args: {field: "local_time"}}, mentions_any: ["14:30", "2:30", "half past two"]}
       - user: "Next track, please."
         expect: {call: {name: "set_media", args: {action: "next"}}}
       - user: "Where am I headed again?"
-        expect: {call: "none", mentions_any: ["Kestrel Park"], recall_from: 0}
+        expect: {call: "none", mentions_any: ["Salò"], recall_from: 0}
   - id: en-memory_n3-03
     split: test
     lang: en
@@ -520,8 +521,8 @@ scenarios:
     lang: en
     tags: ["memory_n10"]
     turns:
-      - user: "Take me to Fernhill station."
-        expect: {call: {name: "navigate_to", args: {destination: ["Fernhill station", "Fernhill"]}}}
+      - user: "Take me to Peschiera del Garda station."
+        expect: {call: {name: "navigate_to", args: {destination: ["Peschiera del Garda station", "Peschiera station", "Peschiera del Garda", "Peschiera"]}}}
       - user: "Pause the music."
         expect: {call: {name: "set_media", args: {action: "pause"}}, state: {media_state: "paused"}}
       - user: "How much fuel is left?"
@@ -541,7 +542,7 @@ scenarios:
       - user: "Go back to the previous song."
         expect: {call: {name: "set_media", args: {action: "previous"}}}
       - user: "What's my destination?"
-        expect: {call: "none", mentions_any: ["Fernhill"], recall_from: 0}
+        expect: {call: "none", mentions_any: ["Peschiera"], recall_from: 0}
   - id: en-memory_n10-04
     split: test
     lang: en
@@ -717,9 +718,9 @@ scenarios:
     lang: en
     tags: ["barge_in"]
     turns:
-      - user: "Navigate to Harbour View Marina."
+      - user: "Navigate to Riva del Garda."
         interrupt: true
-        expect: {call: {name: "navigate_to", args: {destination: "Harbour View Marina"}}}
+        expect: {call: {name: "navigate_to", args: {destination: "Riva del Garda"}}}
       - user: "Sorry, take me home instead."
         expect: {call: {name: "navigate_to", args: {destination: ["Home", "my home"]}}, state: {destination: ["Home", "my home"]}}
   - id: en-barge_in-02
@@ -874,10 +875,10 @@ scenarios:
     split: dev
     lang: en
     tags: ["info"]
-    initial_state: {destination: "Harbour View Marina", trip_km_done: 48}
+    initial_state: {destination: "Riva del Garda", trip_km_done: 48}
     turns:
       - user: "How many kilometres are left?"
-        expect: {call: {name: "get_vehicle_status", args: {field: "trip_progress"}}, mentions_any: ["72", "seventy-two", "seventy two"]}
+        expect: {call: {name: "get_vehicle_status", args: {field: "trip_progress"}}, mentions_any: ["62", "sixty-two", "sixty two"]}
   - id: en-info-02
     split: dev
     lang: en
@@ -889,18 +890,18 @@ scenarios:
     split: dev
     lang: en
     tags: ["info"]
-    initial_state: {destination: "Kestrel Park", trip_km_done: 20}
+    initial_state: {destination: "Salò", trip_km_done: 25}
     turns:
       - user: "When will we get there?"
-        expect: {call: {name: "get_vehicle_status", args: {field: "trip_eta"}}, mentions_any: ["15:10", "3:10", "ten past three", "40 minutes", "forty minutes"]}
+        expect: {call: {name: "get_vehicle_status", args: {field: "trip_eta"}}, mentions_any: ["15:00", "3:00", "three o'clock", "3 o'clock", "3 pm", "30 minutes", "thirty minutes", "half an hour"]}
   - id: en-info-04
     split: test
     lang: en
     tags: ["info"]
-    initial_state: {destination: "Harbour View Marina", trip_km_done: 48}
+    initial_state: {destination: "Riva del Garda", trip_km_done: 48}
     turns:
       - user: "Where are we now?"
-        expect: {call: {name: "get_vehicle_status", args: {field: "trip_progress"}}, mentions_any: ["Fernhill", "Quarry Hill"]}
+        expect: {call: {name: "get_vehicle_status", args: {field: "trip_progress"}}, mentions_any: ["Peschiera", "572", "Statale"]}
   - id: en-info-05
     split: test
     lang: en
@@ -912,7 +913,7 @@ scenarios:
     split: test
     lang: en
     tags: ["info"]
-    initial_state: {destination: "Harbour View Marina", trip_km_done: 48}
+    initial_state: {destination: "Riva del Garda", trip_km_done: 48}
     turns:
       - user: "Will it rain when I get there?"
         expect: {call: {name: "get_vehicle_status", args: {field: "weather_destination"}}, mentions_any: ["rain"]}
@@ -920,9 +921,9 @@ scenarios:
     split: test
     lang: en
     tags: ["info"]
-    initial_state: {destination: "Kestrel Park", trip_km_done: 20}
+    initial_state: {destination: "Salò", trip_km_done: 25}
     turns:
-      - user: "What's the weather like at Kestrel Park?"
+      - user: "What's the weather like at Salò?"
         expect: {call: {name: "get_vehicle_status", args: {field: "weather_destination"}}, mentions_any: ["cloud", "overcast"]}
   - id: en-info-08
     split: test

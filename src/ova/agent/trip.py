@@ -10,6 +10,7 @@ system and advances the position at `speed_kmh` from the moment the trip started
 
 from __future__ import annotations
 
+import unicodedata
 from collections.abc import Callable
 from datetime import datetime
 from itertools import pairwise
@@ -71,7 +72,9 @@ def load_trip(path: Path) -> TripCfg:
 
 
 def _key(place: str) -> str:
-    return " ".join(place.casefold().split()).removeprefix("the ")
+    """Casefold, no accents ("Salo" is Salò), single spaces, no leading "the "."""
+    t = "".join(c for c in unicodedata.normalize("NFKD", place.casefold()) if not unicodedata.combining(c))
+    return " ".join(t.split()).removeprefix("the ")
 
 
 def _minutes(hhmm: str) -> int:

@@ -37,8 +37,8 @@ Tool: {"outside_temp_c": 7}
 Driver: How far is it still?
 {"in_scope":true,"call":{"name":"get_vehicle_status","arguments":{"field":"trip_progress"}},\
 "say":"","remember":null}
-Tool: {"last_waypoint":"Kestrel Park","road":"Pellow Bridge Road","km_done":95,"km_left":25}
-{"in_scope":true,"call":null,"say":"We're past Kestrel Park, 25 kilometres to go.","remember":null}
+Tool: {"last_waypoint":"Salò","road":"Gardesana Occidentale","km_done":85,"km_left":25}
+{"in_scope":true,"call":null,"say":"We're past Salò, 25 kilometres to go.","remember":null}
 Assistant: I'll set the temperature to 22 degrees. Shall I go ahead?
 Driver: No, 21.
 {"in_scope":true,"call":{"name":"set_temperature","arguments":{"celsius":21}},"say":"Setting 21 \
