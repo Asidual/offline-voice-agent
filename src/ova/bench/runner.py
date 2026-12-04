@@ -65,6 +65,7 @@ from ova.bench.runinfo import (
     llama_info,
     model_files,
     rel,
+    sha256_file,
     software_info,
 )
 from ova.bench.scenarios import Scenario, filter_scenarios, load_scenarios
@@ -386,6 +387,11 @@ async def run_bench(
         "completed": False,
         "config_file": rel(cfg_path),
         "scenarios_file": rel(scenarios_path),
+        # The files the run is scored against: a later scorer re-scores only if both still match.
+        "inputs": {
+            "scenarios": {"path": rel(scenarios_path), "sha256": sha256_file(scenarios_path)},
+            "fences": {"path": rel(cfg.fences_path), "sha256": sha256_file(cfg.fences_path)},
+        },
         "scenario_ids": [s.id for s in scenarios],
         "filter": {"split": split or "any", "tags": list(tags or [])},
         "warmup_scenario": scenarios[-1].id,

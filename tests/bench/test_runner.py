@@ -469,3 +469,17 @@ async def test_bench_refuses_a_live_trip_config(tmp_path):
     cfg.write_text(text.replace("../", str(CFG.parent.parent).replace("\\", "/") + "/"), encoding="utf-8")
     with pytest.raises(ValueError, match="trip_live: false"):
         await run_bench(cfg, SMOKE, "text", 1, tmp_path / "out", deps_factory=text_factory)
+
+
+async def test_run_json_records_input_hashes(tmp_path):
+    """Interview demo, Task 1: a run can be re-scored only against the files it ran with."""
+    from ova.bench.runinfo import rel, sha256_file
+    from ova.config import load_config
+
+    path = await run_bench_with_fakes(tmp_path)
+    info = json.loads((path.parent / "run.json").read_text(encoding="utf-8"))
+    fences = load_config(CFG).fences_path
+    assert info["inputs"] == {
+        "scenarios": {"path": rel(SMOKE), "sha256": sha256_file(SMOKE)},
+        "fences": {"path": rel(fences), "sha256": sha256_file(fences)},
+    }
