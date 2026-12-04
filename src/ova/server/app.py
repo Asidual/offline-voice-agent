@@ -43,7 +43,7 @@ from contextlib import AbstractAsyncContextManager
 from pathlib import Path
 
 import numpy as np
-from fastapi import FastAPI, Request, WebSocket
+from fastapi import FastAPI, HTTPException, Request, WebSocket
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.websockets import WebSocketDisconnect
@@ -53,6 +53,7 @@ from ova.audio import resample
 from ova.config import AppConfig
 from ova.pipeline.session import Session
 from ova.runtime import DepsFactory
+from ova.server.results import list_runs, run_detail
 from ova.trace import TraceWriter
 
 log = logging.getLogger(__name__)
@@ -111,6 +112,8 @@ def create_app(
     trace_writer: TraceWriter | None = None,
     lifespan: Callable[[FastAPI], AbstractAsyncContextManager[None]] | None = None,
     hello_timeout_s: float = HELLO_TIMEOUT_S,
+    results_root: Path | None = None,
+    repo_root: Path | None = None,
 ) -> FastAPI:
     # No Swagger/ReDoc pages: they load their assets from a CDN.
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -134,6 +137,21 @@ def create_app(
             "backend_label": cfg.backend_label,
             "end_of_turn_silence_ms": cfg.vad.end_of_turn_silence_ms,
         }
+
+    @app.get("/api/runs")
+    async def runs() -> list[dict]:
+        return [] if results_root is None else await asyncio.to_thread(list_runs, results_root)
+
+    @app.get("/api/runs/{group}/{run}")
+    async def run(group: str, run: str) -> dict:
+        detail = None
+        if results_root is not None:
+            root = repo_root if repo_root is not None else results_root.parent
+            # The id is only compared with the listed runs; it never becomes a path.
+            detail = await asyncio.to_thread(run_detail, results_root, root, f"{group}/{run}")
+        if detail is None:
+            raise HTTPException(status_code=404, detail="no such run")
+        return detail
 
     @app.websocket("/ws")
     async def ws_endpoint(ws: WebSocket) -> None:

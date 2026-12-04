@@ -35,6 +35,7 @@ def serve(config_path: Path) -> int:
     import uvicorn
     from fastapi import FastAPI
 
+    from ova.bench.runinfo import REPO_ROOT
     from ova.engines.llm import LlamaServer
     from ova.runtime import Runtime
     from ova.server.app import create_app
@@ -67,7 +68,10 @@ def serve(config_path: Path) -> int:
 
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
         writer = TraceWriter(TRACE_DIR / f"serve-{stamp}.jsonl")
-        app = create_app(cfg, runtime.session_deps, trace_writer=writer, lifespan=lifespan)
+        app = create_app(
+            cfg, runtime.session_deps, trace_writer=writer, lifespan=lifespan,
+            results_root=REPO_ROOT / "results", repo_root=REPO_ROOT,
+        )
         log.info("demo at http://%s:%d (traces: %s)", cfg.server.host, cfg.server.port, writer.path)
         uvicorn.run(app, host=cfg.server.host, port=cfg.server.port, log_level="info")
     except KeyboardInterrupt:
