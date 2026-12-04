@@ -11,12 +11,23 @@ client -> server
     playing agent audio. After it flushes its queue on ``stop_audio`` the client must send
     ``{"type":"playback","playing":false}``; otherwise the session keeps treating the agent as
     active and drops short user segments.
+  - JSON ``{"type":"text","text":"..."}``: a typed turn (1-500 characters), echoed back as a
+    ``transcript``; refused with a ``notice`` while a turn or a scenario runs.
+  - JSON ``{"type":"scenario","id":"..."}`` / ``{"type":"scenario_stop"}``: run one of the
+    scenarios of ``GET /api/scenarios`` (fixed trip, its initial state, turns typed one after the
+    other) / stop it after the current turn (see ``ova.server.demo``).
 server -> client
   - JSON ``{"type":"audio_format","sample_rate":<int>}`` right after hello: the rate of the
     agent's audio (the TTS voice's rate).
   - binary frames: Float32 little-endian mono PCM at that rate (one frame per spoken sentence).
   - JSON events from the session and the agent turn: ``disclosure``, ``partial``,
-    ``transcript``, ``tool_call``, ``say``, ``stop_audio`` (flush playback now), ``metrics``.
+    ``transcript``, ``tool_call``, ``pending_call``, ``say``, ``stop_audio`` (flush playback now),
+    ``metrics`` (latencies, per-turn ``timeline``, ``llm`` numbers, ``tool``, ``turn_class``,
+    ``input``), ``vehicle_state`` (after ``metrics``); from the demo connection: ``scenario``
+    (``state`` started / turn / done / stopped) and ``notice`` (a refused request).
+
+HTTP (JSON): ``/api/info`` (with the system panel's data), ``/api/resources``, ``/api/scenarios``,
+``/api/runs`` and ``/api/runs/{group}/{run}`` (saved benchmark runs, ``ova.server.results``).
 
 One client at a time: the LLM (one llama-server) is a single shared resource, so in M1 a second
 connection while one is open is accepted and immediately closed with code 1013 and a reason.
@@ -49,11 +60,11 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.websockets import WebSocketDisconnect
 
-from ova.agent.memory import Memory
 from ova.audio import resample
+from ova.bench.scenarios import Scenario
 from ova.config import AppConfig
-from ova.pipeline.session import Session
 from ova.runtime import DepsFactory
+from ova.server.demo import DemoConnection, demo_scenarios
 from ova.server.results import list_runs, run_detail
 from ova.trace import TraceWriter
 
@@ -144,6 +155,7 @@ def create_app(
     repo_root: Path | None = None,
     system_info: dict | None = None,
     llm_pid: int | None = None,
+    scenario_files: list[Path] | None = None,
 ) -> FastAPI:
     # No Swagger/ReDoc pages: they load their assets from a CDN.
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -170,6 +182,16 @@ def create_app(
         }
 
     resources = ProcessResources(llm_pid)
+    catalogue = demo_scenarios(scenario_files or [])
+    scenarios = {sid: s for sid, (_, s) in catalogue.items()}
+
+    @app.get("/api/scenarios")
+    async def scenario_list() -> list[dict]:
+        return [
+            {"id": sid, "file": file, "tags": list(s.tags), "turns": len(s.turns),
+             "first_user": s.turns[0].user if s.turns else ""}
+            for sid, (file, s) in catalogue.items()
+        ]  # fmt: skip
 
     @app.get("/api/resources")
     async def process_resources() -> dict:
@@ -204,7 +226,7 @@ def create_app(
             return
         busy = True
         try:
-            await _serve_client(ws, cfg, deps_factory, trace_writer, hello_timeout_s)
+            await _serve_client(ws, cfg, deps_factory, trace_writer, hello_timeout_s, scenarios)
         finally:
             busy = False
 
@@ -218,6 +240,7 @@ async def _serve_client(
     deps_factory: DepsFactory,
     trace_writer: TraceWriter | None,
     hello_timeout_s: float,
+    scenarios: dict[str, Scenario],
 ) -> None:
     try:
         first = await asyncio.wait_for(ws.receive(), hello_timeout_s)
@@ -230,12 +253,12 @@ async def _serve_client(
     if in_rate is None:
         await ws.close(POLICY_CLOSE_CODE, 'expected {"type":"hello","sample_rate":<int>} first')
         return
-    deps, vad, asr = deps_factory()
-    sink = WebSocketSink(ws, deps.tts.sample_rate)
-    session = Session(deps, vad, asr, cfg, sink, trace_writer, mode="live")
+    sink = WebSocketSink(ws, 0)  # the rate is the agent voice's, known once the session exists
+    conn = DemoConnection(cfg, deps_factory, sink, trace_writer, scenarios)
     try:
+        sink.sample_rate = await conn.open()
         await sink.send_event({"type": "audio_format", "sample_rate": sink.sample_rate})
-        await session.start()
+        await conn.disclose()
         while True:
             message = await ws.receive()
             if message["type"] == "websocket.disconnect":
@@ -245,31 +268,31 @@ async def _serve_client(
                 if len(data) % 4:
                     log.warning("dropped a binary frame of %d bytes (not Float32)", len(data))
                     continue
-                await session.push_audio(np.frombuffer(data, "<f4"), in_rate)
+                await conn.push_audio(np.frombuffer(data, "<f4"), in_rate)
             else:
-                _on_text(session, message.get("text") or "")
+                await _on_text(conn, message.get("text") or "")
     except WebSocketDisconnect:
         pass
     finally:
         sink.closed = True
         # Its own task, so that it completes even if this handler is being cancelled.
-        await asyncio.shield(asyncio.ensure_future(_close_session(session, deps.memory)))
+        await asyncio.shield(asyncio.ensure_future(conn.close()))
 
 
-async def _close_session(session: Session, memory: Memory) -> None:
-    try:
-        await session.close()
-    finally:
-        memory.close()
-
-
-def _on_text(session: Session, text: str) -> None:
+async def _on_text(conn: DemoConnection, text: str) -> None:
     try:
         msg = json.loads(text)
     except ValueError:
         log.warning("ignored a non-JSON text frame")
         return
-    if isinstance(msg, dict) and msg.get("type") == "playback" and isinstance(msg.get("playing"), bool):
-        session.set_client_playing(msg["playing"])
+    kind = msg.get("type") if isinstance(msg, dict) else None
+    if kind == "playback" and isinstance(msg.get("playing"), bool):
+        conn.set_client_playing(msg["playing"])
+    elif kind == "text":
+        await conn.on_text(msg.get("text"))
+    elif kind == "scenario":
+        await conn.on_scenario(msg.get("id"))
+    elif kind == "scenario_stop":
+        conn.on_scenario_stop()
     else:
         log.warning("ignored client message %.80s", text)

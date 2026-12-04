@@ -198,3 +198,34 @@ def test_hello_sample_rate_must_be_an_int_in_range(rate):
 def test_hello_sample_rate_bounds_are_accepted(rate):
     with client(Factory()) as c, c.websocket_connect(WS) as ws:
         hello(ws, rate)
+
+
+# --- interview demo, Task 6: typed turns and scenarios over the WebSocket --------------------
+
+
+def test_text_message_over_ws():
+    factory = Factory([J(call=("set_volume", {"level": 7}), say="Setting the volume to 7.")])
+    with client(factory) as c, c.websocket_connect(WS) as ws:
+        hello(ws, 16000)
+        ws.send_json({"type": "text", "text": "set the volume to 7"})
+        events = []
+        while not events or events[-1]["type"] != "vehicle_state":
+            msg = ws.receive()
+            if msg.get("text") is not None:
+                events.append(json.loads(msg["text"]))
+    assert [e["type"] for e in events] == ["transcript", "tool_call", "say", "metrics", "vehicle_state"]
+    assert events[0]["text"] == "set the volume to 7" and events[3]["input"] == "text"
+
+
+def test_api_scenarios_lists_dev_only():
+    repo = Path(__file__).resolve().parents[2]
+    files = [repo / "scenarios" / "suite-en.yaml", repo / "scenarios" / "smoke.yaml"]
+    with TestClient(create_app(load_config(CONFIG), Factory(), scenario_files=files), base_url=BASE) as c:
+        items = c.get("/api/scenarios").json()
+    ids = [i["id"] for i in items]
+    assert "en-info-01" in ids and len(ids) == len(set(ids))
+    info = next(i for i in items if i["id"] == "en-info-01")
+    assert info["file"] == "suite-en.yaml" and info["turns"] == 1 and info["first_user"]
+    assert info["tags"][0] == "info"
+    with client(Factory()) as c:
+        assert c.get("/api/scenarios").json() == []

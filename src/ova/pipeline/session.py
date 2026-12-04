@@ -204,13 +204,21 @@ class Session:
             trace.set("session_closed", True)
             self._write(trace)
 
-    async def wait_idle(self) -> None:
-        """Wait until no turn and no partial decode is running."""
-        while pending := {
+    def _running(self) -> set[asyncio.Task]:
+        return {
             t
             for t in (self._turn_task, self._decoder.partial_task, *self._answer_tasks)
             if t and not t.done()
-        }:
+        }
+
+    @property
+    def idle(self) -> bool:
+        """No turn, partial decode or answer check is running."""
+        return not self._running()
+
+    async def wait_idle(self) -> None:
+        """Wait until no turn and no partial decode is running."""
+        while pending := self._running():
             await asyncio.wait(pending)
 
     # --- audio path ---------------------------------------------------------------------

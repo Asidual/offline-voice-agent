@@ -77,6 +77,7 @@ def serve(config_path: Path) -> int:
             cfg, runtime.session_deps, trace_writer=writer, lifespan=lifespan,
             results_root=REPO_ROOT / "results", repo_root=REPO_ROOT,
             system_info=system_info, llm_pid=llama.pid,
+            scenario_files=[REPO_ROOT / "scenarios" / "suite-en.yaml", REPO_ROOT / "scenarios" / "smoke.yaml"],
         )
         log.info("demo at http://%s:%d (traces: %s)", cfg.server.host, cfg.server.port, writer.path)
         uvicorn.run(app, host=cfg.server.host, port=cfg.server.port, log_level="info")
