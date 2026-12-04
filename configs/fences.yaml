@@ -46,7 +46,7 @@ confirm:
   "yes": ["yes", yeah, yep, yup, sure, ok, okay, go ahead, do it, yes go ahead, yeah go ahead, yes do it,
         ok go ahead, correct, "that's right", sounds good, sì, si, va bene, certo, procedi]
   "no": ["no", nope, nah, cancel, "don't", "don't do it", leave it, never mind, no leave it, annulla,
-       lascia stare]
+       lascia stare, cancella, non farlo, non farlo adesso, non adesso, non ora, non ora grazie, non ora per favore]
   lines:
     confirm_temperature: "I'll set the temperature to {celsius} degrees. Shall I go ahead?"
     confirm_fan: "I'll set the fan to level {level}. Shall I go ahead?"
