@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Benchmark results — offline voice agent</title>
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body>
+  <header>
+    <h1>Benchmark results</h1>
+    <nav><a href="../">Live demo</a></nav>
+  </header>
+
+  <section>
+    <h2>Saved runs</h2>
+    <p class="note">Pick one run, or two to compare (B − A). Runs under <code>results/raw/</code> are local;
+      committed runs sit next to a published report. Numbers come from each run's
+      <code>traces.jsonl</code> and <code>run.json</code> only.</p>
+    <table id="runs">
+      <thead>
+        <tr><th></th><th>Run</th><th>Started</th><th>Backend</th><th>Mode</th><th>Repeats</th>
+          <th>Turns</th><th>Completed</th><th>Source</th></tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </section>
+
+  <div id="detail"></div>
+  <div id="tooltip" class="tooltip" hidden></div>
+  <script src="../charts.js"></script>
+  <script src="results.js"></script>
+</body>
+</html>

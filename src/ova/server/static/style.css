@@ -139,3 +139,8 @@ svg .seg:hover, svg .bar:hover { opacity: 0.8; }
   color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 4px;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15); }
 .system-grid th, .system-grid td { text-align: left; }
+h3 { font-size: 15px; margin: 14px 0 6px; }
+h4 { font-size: 14px; margin: 10px 0 4px; }
+.chart { width: 100%; }
+.two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+#runs td, #runs th { text-align: left; }

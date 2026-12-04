@@ -159,3 +159,11 @@ def test_results_routes_need_a_local_host(tmp_path):
     root = tree(tmp_path)
     with client(root) as c:
         assert c.get("/api/runs", headers={"host": "evil.example"}).status_code == 400
+
+
+def test_results_page_served(tmp_path):
+    root = tree(tmp_path)
+    with client(root) as c:
+        r = c.get("/results/")
+    assert r.status_code == 200 and "results.js" in r.text
+    assert "default-src 'self'" in r.headers["content-security-policy"]
