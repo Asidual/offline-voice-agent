@@ -1,4 +1,4 @@
-# Cabin noise for the noisy ASR sets (spec section 7). Proposed source, pending the author's yes:
+# Cabin noise for the noisy ASR sets (spec section 7). Source approved by the author (2026-12-04):
 # DEMAND (Thiemann, Ito, Vincent, 2013; doi:10.5281/zenodo.1227121), environment TCAR - "a private
 # passenger vehicle", 300 s, channel 1 of the 16 kHz release. Fetched with scripts/fetch_models.py
 # (manifest name below) into models/noise/; recorded in docs/ASSETS.md.

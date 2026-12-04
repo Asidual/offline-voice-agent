@@ -43,3 +43,9 @@ assets:
     licence: MIT (Piper voices repo); CC BY 4.0 (LibriTTS-R dataset)
     extract: tar.bz2
     strip_top: true
+  - name: demand-tcar-16k
+    url: https://zenodo.org/records/1227121/files/TCAR_16k.zip?download=1
+    sha256: "6b48e45f273ea8d401b5ec97d22c864169684b0ad231bef4a1758922aa5daedc"
+    dest: models/noise/demand-tcar
+    licence: CC BY 4.0 (Zenodo record metadata; the record's description text says CC BY-SA 3.0)
+    extract: zip
