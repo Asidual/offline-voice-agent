@@ -43,6 +43,7 @@ from contextlib import AbstractAsyncContextManager
 from pathlib import Path
 
 import numpy as np
+import psutil
 from fastapi import FastAPI, HTTPException, Request, WebSocket
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -94,6 +95,33 @@ class WebSocketSink:
                 self.closed = True
 
 
+class ProcessResources:
+    """CPU and memory of this process and of llama-server for the system panel. CPU % is the
+    share of all logical cores since the previous sample (the first sample reads 0.0). GPU use is
+    not readable portably on Windows, so it is reported as not measured."""
+
+    def __init__(self, llm_pid: int | None) -> None:
+        self._cores = psutil.cpu_count() or 1
+        self._agent = psutil.Process()
+        self._llm_pid = llm_pid
+        self._llm: psutil.Process | None = None
+
+    def _one(self, proc: psutil.Process) -> dict[str, float]:
+        cpu = proc.cpu_percent(None) / self._cores
+        return {"cpu_percent": round(cpu, 1), "rss_mb": round(proc.memory_info().rss / 2**20, 1)}
+
+    def sample(self) -> dict:
+        llm = None
+        if self._llm_pid is not None:
+            try:
+                if self._llm is None:
+                    self._llm = psutil.Process(self._llm_pid)
+                llm = self._one(self._llm)
+            except psutil.Error:
+                self._llm = None
+        return {"agent": self._one(self._agent), "llm": llm, "gpu": "not measured"}
+
+
 def _parse_hello(message: dict) -> int | None:
     """The sample rate from a hello message, or None if `message` is not a valid hello."""
     try:
@@ -114,6 +142,8 @@ def create_app(
     hello_timeout_s: float = HELLO_TIMEOUT_S,
     results_root: Path | None = None,
     repo_root: Path | None = None,
+    system_info: dict | None = None,
+    llm_pid: int | None = None,
 ) -> FastAPI:
     # No Swagger/ReDoc pages: they load their assets from a CDN.
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -136,7 +166,14 @@ def create_app(
         return {
             "backend_label": cfg.backend_label,
             "end_of_turn_silence_ms": cfg.vad.end_of_turn_silence_ms,
+            "system": system_info,
         }
+
+    resources = ProcessResources(llm_pid)
+
+    @app.get("/api/resources")
+    async def process_resources() -> dict:
+        return await asyncio.to_thread(resources.sample)
 
     @app.get("/api/runs")
     async def runs() -> list[dict]:

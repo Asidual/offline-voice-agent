@@ -9,6 +9,7 @@ import ipaddress
 import logging
 import signal
 import sys
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -39,6 +40,7 @@ def serve(config_path: Path) -> int:
     from ova.engines.llm import LlamaServer
     from ova.runtime import Runtime
     from ova.server.app import create_app
+    from ova.server.sysinfo import build_system_info
     from ova.trace import TraceWriter
 
     cfg = load_config(config_path)
@@ -55,7 +57,10 @@ def serve(config_path: Path) -> int:
         log.info("starting llama-server (%s)", cfg.llm.model_path.name)
         startup_s = llama.start()
         log.info("llama-server pid %d healthy after %.1f s; log: %s", llama.pid, startup_s, llama.log_path)
+        t0 = time.perf_counter()
         runtime = Runtime(cfg)
+        engines_load_s = round(time.perf_counter() - t0, 2)
+        system_info = build_system_info(cfg, llama.command(), round(startup_s, 2), engines_load_s)
 
         @asynccontextmanager
         async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -71,6 +76,7 @@ def serve(config_path: Path) -> int:
         app = create_app(
             cfg, runtime.session_deps, trace_writer=writer, lifespan=lifespan,
             results_root=REPO_ROOT / "results", repo_root=REPO_ROOT,
+            system_info=system_info, llm_pid=llama.pid,
         )
         log.info("demo at http://%s:%d (traces: %s)", cfg.server.host, cfg.server.port, writer.path)
         uvicorn.run(app, host=cfg.server.host, port=cfg.server.port, log_level="info")
