@@ -1,0 +1,8 @@
+{
+  "frozen_on": "2026-12-05",
+  "signed_off_by": "author",
+  "files": {
+    "scenarios/suite-en.yaml": "35149d8ad00bf1e0eac84706e592bd145ddc2082d410dc166bedab1fe3640929",
+    "scenarios/suite-it.yaml": "0a74cfd6bd54579d2359ffe0fd1217ed678afee5333c4ea716ee34ba6db57701"
+  }
+}

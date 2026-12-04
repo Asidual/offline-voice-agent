@@ -1,7 +1,7 @@
 # The next 48 hours: decisions and open questions
 
-Date: 5 December 2026. Status: **for the author to read**; nothing in "Open decisions" is built or downloaded before
-the author's answer. This file records what was decided in conversation on 4–5 December 2026, by whom, and why, so
+Date: 5 December 2026. Status: **read and confirmed by the author** (5 December: "ti do conferma su tutto"); see
+section 7 for what each answer settles and what still needs a concrete yes. This file records what was decided in conversation on 4–5 December 2026, by whom, and why, so
 the work can be followed and checked. It follows the main spec
 (`docs/superpowers/specs/2026-12-02-offline-voice-agent-design.md`); where it changes the spec, it says so.
 
@@ -38,7 +38,7 @@ refusal precision 1.00 / recall 0.75; mentions 48/63 = 0.76. Weak spots: "range 
 | D1 | Order of work: (1) fix the review's minors, (2) a strong baseline by revising the prompt and tool descriptions on the **dev split only**, (3) the fine-tune data pipeline, (4) LoRA fine-tune and comparison, (5) the new interview UI last | author, 4 Dec ("Perfetto proseguiamo") | the UI can then show the final numbers and the base vs fine-tuned comparison; a strong prompt baseline makes the fine-tune's gain honest |
 | D2 | Commits during these 48 hours without asking each time; **never a push** without an explicit OK | author, 5 Dec | keeps the work moving; CLAUDE.md still forbids pushing |
 | D3 | **Split freeze**: freeze the LLM scenario suites now; the ASR/TTS recordings and their manifests are frozen later, after the recording session | author, 5 Dec | the fine-tune is only credible against a test set frozen *before* training; it does not use the recordings |
-| D4 | What the LLM freeze covers: `scenarios/suite-en.yaml` (84 scenarios: 27 dev, 57 test, 245 turns) and `scenarios/suite-it.yaml` (12 scenarios, all test, 23 turns). Both validate against `configs/fences.yaml` and `configs/trip.yaml`. Persona, fences and trip are **not** frozen: they are part of the system, and changing them needs dev-split evidence (as in the M2 plan). `ova validate-scenarios --trip` catches a trip change that would break a frozen expectation | builder's proposal following the M2 plan, Task 10 Step 5 — **author to confirm the file list** before `ova freeze --write` | same rule as the M2 plan; nothing beyond what the author chose |
+| D4 | What the LLM freeze covers: `scenarios/suite-en.yaml` (84 scenarios: 27 dev, 57 test, 245 turns) and `scenarios/suite-it.yaml` (12 scenarios, all test, 23 turns). Both validate against `configs/fences.yaml` and `configs/trip.yaml`. Persona, fences and trip are **not** frozen: they are part of the system, and changing them needs dev-split evidence (as in the M2 plan). `ova validate-scenarios --trip` catches a trip change that would break a frozen expectation | builder's proposal following the M2 plan, Task 10 Step 5; **confirmed by the author, frozen 5 Dec** (`testsets/FREEZE.json`) | same rule as the M2 plan; nothing beyond what the author chose |
 | D5 | The test split is used once per configuration, at the end (base, prompt-revised, fine-tuned). All iteration — prompt edits, data choices, training settings — looks at the dev split only | spec section 7, restated | otherwise the test numbers are tuned, not measured |
 
 ## 4. Step 2: the prompt baseline (next, needs nothing from the author)
@@ -88,6 +88,17 @@ the question still open: what should the interviewer have understood when the de
 | Q4 | Train on this PC instead of a rented GPU (changes spec section 4); downloads: Qwen3-1.7B in safetensors (~3.4 GB) and PyTorch ROCm with the training libraries | step 4 |
 | Q5 | Judge validation needs your labels on 80–100 outputs (~2 h, spec section 7). In 48 hours: use only the deterministic scores for the comparison and validate the judge later? | step 4 report |
 | Q6 | The UI: what should the interviewer have understood when the demo closes? | step 5 |
+
+### Answers (5 December)
+
+- Q1: confirmed; the two suites are frozen (`testsets/FREEZE.json`, sign-off 2026-12-05).
+- Q2: yes to a local ~30B Apache-2.0 writer. The exact file, source and size are shown to the author before the
+  download (CLAUDE.md rule), with the pick explained.
+- Q3: yes in principle; the judge model is not named yet, so it is proposed by name, with its download, before use.
+- Q4: yes to training on this PC (amends spec section 4: ROCm on Windows is no longer inference-only for this
+  project; a rented GPU is the fallback). Downloads listed before fetching, as for Q2.
+- Q5: yes: the 48-hour comparison uses the deterministic scores; the judge is validated later with the author's labels.
+- Q6: still open (it asks for the author's own words, not a yes).
 
 ## 8. Constraints that still hold
 
