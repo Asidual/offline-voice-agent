@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 NS_PER_MS = 1_000_000
 
@@ -92,3 +92,51 @@ def derive_metrics(trace: dict) -> dict[str, float]:
 
 def _delta(ev: dict[str, int], start: str, end: str) -> int | None:
     return ev[end] - ev[start] if start in ev and end in ev else None
+
+
+# Events drawn on the demo's per-turn timeline, in pipeline order (spec 2026-12-04).
+TIMELINE_EVENTS = (
+    "vad_end_of_turn",
+    "text_injected",
+    "asr_final",
+    "llm_request",
+    "llm_first_token",
+    "tool_start",
+    "tool_done",
+    "llm_request_pass2",
+    "llm_first_say_char",
+    "first_sentence_ready",
+    "tts_start",
+    "tts_first_audio",
+    "first_audio_out",
+)
+
+
+def turn_timeline(trace: dict) -> dict[str, float]:
+    """ms from the turn's origin (VAD end of turn, else the injected text) for each timeline event
+    at or after it and not after the first audio out; {} when the turn has no origin."""
+    ev: dict[str, int] = trace.get("events", {})
+    origin = next((ev[k] for k in ("vad_end_of_turn", "text_injected") if k in ev), None)
+    if origin is None:
+        return {}
+    end = ev.get("first_audio_out")
+    return {
+        k: (ev[k] - origin) / NS_PER_MS
+        for k in TIMELINE_EVENTS
+        if k in ev and ev[k] >= origin and (end is None or ev[k] <= end)
+    }
+
+
+TurnClass = Literal["answer", "proposal", "model_text", "scripted"]
+
+
+def turn_class(values: dict, events: dict) -> TurnClass:
+    """`answer` = a recognised yes / no to a held call; `proposal` = the turn that asked for it;
+    `model_text` = the first spoken line is the model's text; `scripted` = any other scripted line."""
+    if values.get("confirmation") in ("confirmed", "cancelled"):
+        return "answer"
+    if "pending_call" in values:
+        return "proposal"
+    if "llm_first_say_char" in events:
+        return "model_text"
+    return "scripted"

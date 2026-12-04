@@ -59,3 +59,22 @@ def test_orchestration_never_counts_both_start_points():
     ev = {"vad_end_of_turn": 0, "asr_final": 100_000_000, "llm_request": 105_000_000}
     m = derive_metrics({"events": {**ev, "text_injected": 0}, "values": {}})
     assert m["orchestration_ms"] == 5  # from asr_final only
+
+
+# --- interview demo, Task 4: per-turn timeline -----------------------------------------------
+
+
+def test_turn_timeline_from_text_origin():
+    from ova.trace import turn_timeline
+
+    ms = 1_000_000
+    t = {"events": {"user_speech_start": -500 * ms, "text_injected": 0, "llm_request": 3 * ms,
+                    "llm_first_token": 600 * ms, "first_audio_out": 1100 * ms}}
+    assert turn_timeline(t) == {"text_injected": 0.0, "llm_request": 3.0, "llm_first_token": 600.0,
+                                "first_audio_out": 1100.0}
+
+
+def test_turn_timeline_without_origin_is_empty():
+    from ova.trace import turn_timeline
+
+    assert turn_timeline({"events": {"llm_request": 5}}) == {}

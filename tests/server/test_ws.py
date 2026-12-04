@@ -86,13 +86,13 @@ def test_audio_turn_over_ws():
         hello(ws, 16000)
         ws.send_bytes(np.zeros(50 * 320, "<f4").tobytes())
         events = []
-        while not events or events[-1]["type"] != "metrics":
+        while not events or events[-1]["type"] != "vehicle_state":
             msg = ws.receive()
             if msg.get("text") is not None:
                 events.append(json.loads(msg["text"]))
     events = [e for e in events if e["type"] != "partial"]  # partials depend on decode timing
     kinds = [e["type"] for e in events]
-    assert kinds == ["transcript", "tool_call", "say", "metrics"]
+    assert kinds == ["transcript", "tool_call", "say", "metrics", "vehicle_state"]
     assert events[1] == {"type": "tool_call", "name": "set_volume", "arguments": {"level": 7}, "ok": True}
     assert events[3]["backend"] == "vulkan-igpu" and "ttfa_ms" in events[3]["metrics"]
 

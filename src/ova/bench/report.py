@@ -5,11 +5,11 @@ from __future__ import annotations
 import json
 from collections import Counter
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 import numpy as np
 
-from ova.trace import derive_metrics
+from ova.trace import TurnClass, derive_metrics, turn_class
 
 # Per-turn latency rows (ms, from `derive_metrics`), in pipeline order.
 LATENCY_ROWS = (
@@ -93,18 +93,7 @@ def _run_info(path: Path) -> dict | None:
 
 
 _SOURCE = "_source_file"  # set on each row by build_report; not part of the trace format
-TurnClass = Literal["answer", "proposal", "model_text", "scripted"]
 CLASSES: tuple[TurnClass, ...] = ("model_text", "proposal", "answer", "scripted")
-
-
-def turn_class(values: dict, events: dict) -> TurnClass:
-    if values.get("confirmation") in ("confirmed", "cancelled"):
-        return "answer"
-    if "pending_call" in values:
-        return "proposal"
-    if "llm_first_say_char" in events:
-        return "model_text"
-    return "scripted"
 
 
 def _pct(values: list[float]) -> tuple[float, float]:

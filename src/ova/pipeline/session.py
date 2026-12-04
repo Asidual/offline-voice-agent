@@ -26,7 +26,7 @@ import logging
 import time
 import uuid
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import Literal, Protocol
 
 import numpy as np
@@ -37,7 +37,7 @@ from ova.config import AppConfig
 from ova.engines.vad import VADEvent
 from ova.pipeline.decoder import SerialDecoder, Transcriber
 from ova.pipeline.turn import AgentDeps, AudioSink, run_agent_turn
-from ova.trace import TraceWriter, TurnTrace, derive_metrics
+from ova.trace import TraceWriter, TurnTrace, derive_metrics, turn_class, turn_timeline
 
 log = logging.getLogger(__name__)
 
@@ -423,13 +423,35 @@ class Session:
         self._write(trace)
         if not metrics:
             return
+        data = trace.to_dict()
+        values, events = data.get("values", {}), data.get("events", {})
         event = {
             "type": "metrics",
             "turn_id": trace.turn_id,
-            "metrics": derive_metrics(trace.to_dict()),
+            "metrics": derive_metrics(data),
             "backend": self._cfg.backend_label,
+            "input": "text" if "text_injected" in events else "voice",
+            "timeline": turn_timeline(data),
+            "llm": {k: v for k, v in values.items() if k.startswith("llm_")},
+            "tool": (
+                {"name": values["tool_name"], "ok": values.get("tool_ok")}
+                if "tool_name" in values else None
+            ),
+            "turn_class": turn_class(values, events),
         }
         try:
             await self._sink.send_event(event)
+            await self._sink.send_event(self._vehicle_event())
         except Exception:  # a broken sink must not fail the (background) turn task
             log.exception("sending metrics failed")
+
+    def _vehicle_event(self) -> dict:
+        """The vehicle after the turn and, during a trip, where it is and when it arrives."""
+        vehicle, trip = self._deps.vehicle, self._deps.trip
+        info = None
+        if vehicle.destination is not None and trip is not None:
+            progress = trip.read(vehicle, "trip_progress")
+            eta = trip.read(vehicle, "trip_eta")
+            if progress.ok and eta.ok:
+                info = {**(progress.data or {}), **(eta.data or {})}
+        return {"type": "vehicle_state", "state": asdict(vehicle), "trip": info}

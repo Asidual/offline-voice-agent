@@ -289,7 +289,7 @@ async def test_no_audio_from_cancelled_turn_after_stop_audio(tmp_path):
     await s.push_audio(frames(60), 16000); await s.wait_idle()
     i, j = sink.log.index("stop_audio"), sink.log.index("transcript:stop")
     assert "audio" not in sink.log[i:j]  # the cancelled turn's speaker sent nothing more
-    assert sink.log[-1] == "metrics" and "audio" in sink.log[j:]  # the next turn still speaks
+    assert sink.log[-2:] == ["metrics", "vehicle_state"] and "audio" in sink.log[j:]  # the next turn still speaks
 
 
 # --- R19: barge-in counts speech from its onset, not from the VAD's speech_start -----------
@@ -528,3 +528,36 @@ async def test_close_cancels_every_answer_check(tmp_path):
     await s.wait_idle()
     assert all(t.cancelled() for t in checks) and not s._answer_tasks and other_tasks() == set()
     assert deps.vehicle.temperature_c == 20
+
+
+# --- interview demo, Task 4: richer turn events ----------------------------------------------
+
+
+async def test_metrics_event_has_timeline_llm_tool_and_class(tmp_path):
+    s, _, sink, _, _ = make_session(tmp_path, [SET22], [""], {}, mode="text")
+    await s.inject_text("set the volume to 7")
+    t = read_jsonl(tmp_path / "t.jsonl")[0]
+    m = next(e for e in sink.events if e["type"] == "metrics")
+    assert m["input"] == "text"
+    assert m["timeline"]["text_injected"] == 0.0 and m["timeline"]["first_audio_out"] > 0
+    assert m["tool"] == {"name": "set_volume", "ok": True}
+    assert m["turn_class"] == "model_text"
+    assert m["llm"] == {k: v for k, v in t["values"].items() if k.startswith("llm_")}
+
+
+async def test_vehicle_state_event_after_metrics(tmp_path):
+    s, deps, sink, _, _ = make_session(tmp_path, [SET22], [""], {}, mode="text")
+    deps.vehicle.destination, deps.vehicle.trip_km_done = "Riva del Garda", 48
+    await s.inject_text("set the volume to 7")
+    kinds = [e["type"] for e in sink.events]
+    assert kinds[-2:] == ["metrics", "vehicle_state"]
+    v = sink.events[-1]
+    assert v["state"]["volume"] == 7 and v["state"]["destination"] == "Riva del Garda"
+    assert v["trip"]["km_left"] == 62 and v["trip"]["eta"] == "15:23"
+    assert v["trip"]["last_waypoint"] == "Peschiera del Garda"
+
+
+async def test_vehicle_state_event_without_trip(tmp_path):
+    s, _, sink, _, _ = make_session(tmp_path, [SET22], [""], {}, mode="text")
+    await s.inject_text("set the volume to 7")
+    assert sink.events[-1]["type"] == "vehicle_state" and sink.events[-1]["trip"] is None
