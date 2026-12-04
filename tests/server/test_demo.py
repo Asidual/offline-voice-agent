@@ -216,3 +216,23 @@ async def test_close_during_scenario_closes_every_memory():
     for deps, _, _ in f.built:
         with pytest.raises(RuntimeError, match="closed"):
             deps.memory.context()
+
+
+async def test_failed_scenario_setup_reports_stopped_and_reopens_live():
+    class FailOnSecond(Factory):
+        def __call__(self):
+            if len(self.built) == 1:
+                self.built.append(None)
+                raise RuntimeError("cannot open memory")
+            return super().__call__()
+
+    f = FailOnSecond([VOLUME])
+    c, sink = conn(f, [scenario(2)])
+    await c.start()
+    await c.on_scenario("s")
+    await until(lambda: ("stopped", None) in scenario_events(sink))
+    assert scenario_events(sink) == [("stopped", None)]
+    await c.on_text("Set the volume to 7.")  # the live session is back
+    await until(lambda: "metrics" in kinds(sink))
+    assert BUSY not in [e.get("text") for e in sink.events]
+    await c.close()

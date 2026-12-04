@@ -95,7 +95,7 @@
       <thead><tr><th>Metric</th><th>p50</th><th>p95</th><th>n</th></tr></thead>
       <tbody></tbody>
     </table>
-    <p class="note">Times in ms, decode in tokens/s; percentiles as in <code>ova report</code> (numpy, linear).
+    <p class="note">Times in ms, decode in tokens/s; percentiles and the turns that count as in <code>ova report</code> (numpy, linear; interrupted or failed turns are left out).
       &asymp; voice-to-voice = TTFA + the VAD's end-of-turn silence, voice turns only.</p>
   </section>
 

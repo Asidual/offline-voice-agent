@@ -9,7 +9,7 @@ from typing import Any
 
 import numpy as np
 
-from ova.trace import TurnClass, derive_metrics, turn_class
+from ova.trace import EXCLUDED_FLAGS, TurnClass, derive_metrics, excluded_flag, turn_class
 
 # Per-turn latency rows (ms, from `derive_metrics`), in pipeline order.
 LATENCY_ROWS = (
@@ -27,17 +27,6 @@ LATENCY_ROWS = (
 VALUE_ROWS = ("llm_prompt_tokens",)  # from trace values, p50 and p95
 P50_ONLY_ROWS = ("llm_decode_tps",)  # from trace values, p50 only
 IDLE_SPLIT_MS = 2000  # R22
-# Turns left out of every row (counted in the table's notes): no agent turn, or not a normal one.
-EXCLUDED_FLAGS = (
-    "no_turn",
-    "error",
-    "speak_error",
-    "aborted_segment",
-    "ignored_during_agent",
-    "empty_transcript",
-    "barged_in",
-    "session_closed",
-)
 
 HEADER = """# Latency report
 
@@ -120,8 +109,7 @@ def _row(name: str, stat: dict[str, Any]) -> str:
 
 
 def _excluded(t: dict) -> str | None:
-    v = t.get("values", {})
-    return next((f for f in EXCLUDED_FLAGS if v.get(f)), None)
+    return excluded_flag(t.get("values", {}))
 
 
 def _runs_line(runs: list[tuple[str, dict]]) -> list[str]:

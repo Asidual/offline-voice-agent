@@ -130,6 +130,25 @@ def turn_timeline(trace: dict) -> dict[str, float]:
 TurnClass = Literal["answer", "proposal", "model_text", "scripted"]
 
 
+# Turns left out of every latency row by `ova report` (and of the demo's session summary):
+# no agent turn, or not a normal one.
+EXCLUDED_FLAGS = (
+    "no_turn",
+    "error",
+    "speak_error",
+    "aborted_segment",
+    "ignored_during_agent",
+    "empty_transcript",
+    "barged_in",
+    "session_closed",
+)
+
+
+def excluded_flag(values: dict) -> str | None:
+    """The first exclusion flag set in a trace's values, or None for a measured turn."""
+    return next((f for f in EXCLUDED_FLAGS if values.get(f)), None)
+
+
 def turn_class(values: dict, events: dict) -> TurnClass:
     """`answer` = a recognised yes / no to a held call; `proposal` = the turn that asked for it;
     `model_text` = the first spoken line is the model's text; `scripted` = any other scripted line."""

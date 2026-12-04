@@ -561,3 +561,16 @@ async def test_vehicle_state_event_without_trip(tmp_path):
     s, _, sink, _, _ = make_session(tmp_path, [SET22], [""], {}, mode="text")
     await s.inject_text("set the volume to 7")
     assert sink.events[-1]["type"] == "vehicle_state" and sink.events[-1]["trip"] is None
+
+
+async def test_metrics_event_flags_turns_the_report_excludes(tmp_path):
+    s, _, sink, _, _ = make_session(
+        tmp_path, [SET22, J(say="Okay.")], ["set the temperature to 22", "never mind"],
+        script([0, 60], [50, 110]), speech_frames=range(60, 80), first_token_delay_s=0.3,
+    )
+    await s.push_audio(frames(60), 16000)
+    await asyncio.sleep(0.05)
+    await s.push_audio(frames(60), 16000); await s.wait_idle()
+    first, second = [e for e in sink.events if e["type"] == "metrics"]
+    assert first["excluded"] == "barged_in"  # as `ova report` leaves it out of every row
+    assert second["excluded"] is None

@@ -314,7 +314,9 @@ function renderTimeline() {
     row.className = "turn-row";
     const head = document.createElement("div");
     head.className = "turn-head";
-    head.textContent = `Turn ${t.n} · ${t.input} · ${t.cls.replace("_", " ")}`;
+    head.textContent =
+      `Turn ${t.n} · ${t.input} · ${t.cls.replace("_", " ")}` +
+      (t.excluded ? ` · ${t.excluded.replace(/_/g, " ")}: not in the summary` : "");
     const bar = document.createElement("div");
     bar.className = "turn-bar";
     const meta = document.createElement("div");
@@ -357,6 +359,7 @@ function renderSummary() {
   const cls = el("filter-class").value;
   const shown = turns.filter(
     (t) =>
+      !t.excluded &&
       (input === "all" || t.input === input) &&
       (cls === "all" || (cls === "model_text" ? t.cls === "model_text" : t.cls !== "model_text")),
   );
@@ -384,6 +387,7 @@ function showMetrics(ev) {
     metrics: ev.metrics || {},
     timeline: ev.timeline || {},
     llm: ev.llm || {},
+    excluded: ev.excluded || null, // e.g. barged_in: shown, but left out of the summary (as ova report)
   };
   turns.push(t);
   addLatencyRow(t);

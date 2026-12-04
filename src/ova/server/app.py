@@ -23,7 +23,8 @@ server -> client
   - JSON events from the session and the agent turn: ``disclosure``, ``partial``,
     ``transcript``, ``tool_call``, ``pending_call``, ``say``, ``stop_audio`` (flush playback now),
     ``metrics`` (latencies, per-turn ``timeline``, ``llm`` numbers, ``tool``, ``turn_class``,
-    ``input``), ``vehicle_state`` (after ``metrics``); from the demo connection: ``scenario``
+    ``input``, ``excluded`` = the flag that keeps the turn out of `ova report`, or null),
+    ``vehicle_state`` (after ``metrics``); from the demo connection: ``scenario``
     (``state`` started / turn / done / stopped) and ``notice`` (a refused request).
 
 HTTP (JSON): ``/api/info`` (with the system panel's data), ``/api/resources``, ``/api/scenarios``,

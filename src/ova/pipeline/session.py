@@ -37,7 +37,14 @@ from ova.config import AppConfig
 from ova.engines.vad import VADEvent
 from ova.pipeline.decoder import SerialDecoder, Transcriber
 from ova.pipeline.turn import AgentDeps, AudioSink, run_agent_turn
-from ova.trace import TraceWriter, TurnTrace, derive_metrics, turn_class, turn_timeline
+from ova.trace import (
+    TraceWriter,
+    TurnTrace,
+    derive_metrics,
+    excluded_flag,
+    turn_class,
+    turn_timeline,
+)
 
 log = logging.getLogger(__name__)
 
@@ -446,6 +453,7 @@ class Session:
                 if "tool_name" in values else None
             ),
             "turn_class": turn_class(values, events),
+            "excluded": excluded_flag(values),  # set: left out of the report's rows
         }
         try:
             await self._sink.send_event(event)

@@ -206,10 +206,10 @@ class DemoConnection:
             log.warning("the client kept playing for %.0f s; going on with the scenario", self._cap_s)
 
     async def _run_scenario(self, s: Scenario) -> None:
-        await self._replace_session(s)
-        await self._event(s, "started")
         state = "done"
         try:
+            await self._replace_session(s)
+            await self._event(s, "started")
             for i, turn in enumerate(s.turns):
                 session = self._session
                 assert session is not None
@@ -226,5 +226,8 @@ class DemoConnection:
         except Exception:
             log.exception("scenario %s failed", s.id)
             state = "stopped"
-        await self._replace_session(None)
+        try:  # back to free conversation, whatever happened to the scenario
+            await self._replace_session(None)
+        except Exception:
+            log.exception("cannot rebuild the live session after scenario %s", s.id)
         await self._event(s, state)
