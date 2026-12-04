@@ -70,6 +70,7 @@ uv run ova record --script <script.yaml> --out data/recordings/<set> --manifest 
 uv run ova script-from-scenarios --scenarios <file> --tag <tag> --out <script.yaml>   # read-aloud script of tagged scenarios' turns
 uv run ova score "results/raw/<run>/*/traces.jsonl" --scenarios <file> [--out <md>] [--fences F]   # deterministic scores (dev only; --allow-test to report test)
 uv run python scripts/split_first_line.py "<glob of traces.jsonl>"         # stage latencies, model-text vs scripted-line turns
+uv run python scripts/dev_misses.py "results/raw/<run>/*/traces.jsonl"      # failed dev-split turns: expected vs got (never prints test)
 ```
 
 All of these work since milestone 1 (`docs/STATUS.md` lists them with what they need). The demo answers only requests with a local Host header (127.0.0.1/localhost) and accepts `/ws` only from its own origin or from clients that send no Origin (scripts); see `docs/SETUP.md`.

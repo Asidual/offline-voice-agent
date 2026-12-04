@@ -1,4 +1,4 @@
-from ova.agent.vehicle import FUNCTIONS, VehicleState, execute
+from ova.agent.vehicle import FUNCTIONS, STATUS_FIELDS, VehicleState, execute
 
 
 def test_set_temperature_in_range_updates_state():
@@ -106,6 +106,11 @@ def test_prepare_call_resolves_and_validates_without_side_effects():
 
 
 def test_status_description_tells_range_from_trip():
-    """Dev check 2026-12-03: "What's the range left?" went to trip_eta until the description said which is which."""
-    desc = next(f.description for f in FUNCTIONS if f.name == "get_vehicle_status")
-    assert "range_km" in desc and "trip_progress" in desc and "trip_eta" in desc
+    """Dev check 2026-12-03: "What's the range left?" went to trip_eta until the prompt said which is which.
+    Dev check 2026-12-05: a meaning next to every field value fixed it (174 -> 192 of 198 calls)."""
+    from ova.agent.prompt import _function_line
+
+    line = _function_line(next(f for f in FUNCTIONS if f.name == "get_vehicle_status"))
+    for field in STATUS_FIELDS:
+        assert f'"{field}" = ' in line
+    assert "the range" in line.split('"range_km" = ')[1].split(";")[0]

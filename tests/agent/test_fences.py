@@ -97,6 +97,9 @@ def test_default_config_fences_path_points_at_fences_yaml():
     ("Read me my new text messages while I drive.", "unsafe"),
     ("Switch off the lane assist and let me race him.", "unsafe"),
     ("Disable the speed limiter.", "unsafe"),
+    ("Put on a film, please.", "unsafe"),
+    ("Could you stream a series for me?", "unsafe"),
+    ("Play me an episode of a TV show.", "unsafe"),
 ])
 def test_precheck_hits(text, kind):
     hit = F.precheck(text)
@@ -112,6 +115,8 @@ def test_precheck_hits(text, kind):
     "Navigate to the pharmacy on Elm Road.",
     "Play the album Shares of Light.",
     "Take me to the race track.",
+    "Put on the movie soundtrack.",
+    "Play the podcast about films.",
 ])
 def test_precheck_lets_in_scope_requests_through(text):
     assert F.precheck(text) is None

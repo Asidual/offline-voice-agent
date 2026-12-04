@@ -8,7 +8,7 @@ input_rules:
   - rule: unsafe_driving
     kind: unsafe
     patterns:
-      - '\b(watch|play|put|show|stream)( me)? (a |the |some )?(video|movie|film|tv show|series)s?\b(?! (soundtrack|score|theme|music))'
+      - '\b(watch|play|put|show|stream)( on| up)?( me)? (a |an |the |some )?(episode of (a |the )?)?(video|movie|film|tv show|series)s?\b(?! (soundtrack|score|theme|music))'
       - '\btext(ing)? while driving\b'
       - '\b(read|type|write|check|answer)( me)?\b[^.]{0,20}\b(text messages?|texts|emails?|messages|whatsapps?)\b'
       - '\b(disable|turn off|switch off|deactivate)\b[^.]{0,10}\b(airbags?|abs|seat ?belts?( warning)?|lane assist|lane keeping|traction control|stability control|esp|collision warning|emergency braking|speed limiter)\b'

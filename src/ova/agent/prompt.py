@@ -34,6 +34,9 @@ Driver: How cold is it outside?
 "say":"","remember":null}
 Tool: {"outside_temp_c": 7}
 {"in_scope":true,"call":null,"say":"It is 7 degrees outside.","remember":null}
+Driver: How far can I get on this tank?
+{"in_scope":true,"call":{"name":"get_vehicle_status","arguments":{"field":"range_km"}},\
+"say":"","remember":null}
 Driver: How far is it still?
 {"in_scope":true,"call":{"name":"get_vehicle_status","arguments":{"field":"trip_progress"}},\
 "say":"","remember":null}
@@ -48,6 +51,9 @@ Driver: Tell me a joke about cats.
 
 
 def _param_text(p: Param) -> str:
+    if p.type == "enum" and p.help:
+        values = "; ".join(f"{json.dumps(v)} = {p.help[v]}" for v in p.enum or [])
+        return f"{p.name}: one of {values}"
     if p.type == "enum":
         return f"{p.name}: one of " + " | ".join(json.dumps(v) for v in p.enum or [])
     if p.type == "integer" and p.minimum is not None and p.maximum is not None:

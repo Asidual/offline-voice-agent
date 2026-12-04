@@ -17,6 +17,8 @@ class Param:
     enum: list[str] | None = None
     minimum: int | None = None
     maximum: int | None = None
+    # What each enum value means, shown next to it in the prompt (the grammar uses `enum` only).
+    help: dict[str, str] | None = None
 
 
 @dataclass(frozen=True)
@@ -31,28 +33,36 @@ STATUS_FIELDS = [
     "fuel_percent", "range_km", "outside_temp_c", "tire_pressure_ok",
     "local_time", "trip_progress", "trip_eta", "weather_here", "weather_destination",
 ]  # fmt: skip
+STATUS_HELP = {
+    "fuel_percent": "fuel level in percent",
+    "range_km": "the range: km the car can still drive on the fuel left",
+    "outside_temp_c": "temperature outside",
+    "tire_pressure_ok": "tyre pressure check",
+    "local_time": "the time now",
+    "trip_progress": "the trip so far: km driven and km still to go to the destination",
+    "trip_eta": "arrival time at the destination",
+    "weather_here": "the weather here",
+    "weather_destination": "the weather at the destination",
+}
 # Read through the trip simulator (`ova.agent.trip`); the others are plain state values.
 TRIP_STATUS_FIELDS = frozenset(STATUS_FIELDS[4:])
 
 FUNCTIONS: list[FunctionSpec] = [
-    FunctionSpec("navigate_to", "Start navigation to a destination.",
+    FunctionSpec("navigate_to", "Start navigation to a new destination the driver asks for (not for questions about the current one).",
                  [Param("destination", "string")]),
     FunctionSpec("set_temperature", "Set the cabin temperature in degrees Celsius.",
                  [Param("celsius", "integer", minimum=16, maximum=28)]),
     FunctionSpec("set_fan", "Set the fan level (0 is off).",
                  [Param("level", "integer", minimum=0, maximum=5)]),
-    FunctionSpec("play_media", "Play music or a podcast matching a search query.",
+    FunctionSpec("play_media", "Start new music or a podcast: a song, artist, genre, playlist or show to search for.",
                  [Param("query", "string")]),
-    FunctionSpec("set_media", "Control the current media playback.",
+    FunctionSpec("set_media", "Control what is already playing: pause, resume, skip to the next or previous track, stop.",
                  [Param("action", "enum", enum=["pause", "resume", "next", "previous", "stop"])]),
     FunctionSpec("set_volume", "Set the media volume.",
                  [Param("level", "integer", minimum=0, maximum=10)]),
     FunctionSpec("call_contact", "Call a contact by name.", [Param("name", "string")]),
-    FunctionSpec("get_vehicle_status",
-                 "Read one vehicle, trip, weather or time value. The range (how far the car can "
-                 "drive on its fuel) is range_km, never a trip field; trip_progress and trip_eta are "
-                 "only about the way to the destination.",
-                 [Param("field", "enum", enum=STATUS_FIELDS)], needs_result=True),
+    FunctionSpec("get_vehicle_status", "Read one vehicle, trip, weather or time value.",
+                 [Param("field", "enum", enum=STATUS_FIELDS, help=STATUS_HELP)], needs_result=True),
 ]
 
 CONTACTS = ["Alex Moreno", "Sam Okafor", "Priya Natarajan", "Home"]

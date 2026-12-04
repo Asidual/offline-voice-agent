@@ -41,12 +41,46 @@ refusal precision 1.00 / recall 0.75; mentions 48/63 = 0.76. Weak spots: "range 
 | D4 | What the LLM freeze covers: `scenarios/suite-en.yaml` (84 scenarios: 27 dev, 57 test, 245 turns) and `scenarios/suite-it.yaml` (12 scenarios, all test, 23 turns). Both validate against `configs/fences.yaml` and `configs/trip.yaml`. Persona, fences and trip are **not** frozen: they are part of the system, and changing them needs dev-split evidence (as in the M2 plan). `ova validate-scenarios --trip` catches a trip change that would break a frozen expectation | builder's proposal following the M2 plan, Task 10 Step 5; **confirmed by the author, frozen 5 Dec** (`testsets/FREEZE.json`) | same rule as the M2 plan; nothing beyond what the author chose |
 | D5 | The test split is used once per configuration, at the end (base, prompt-revised, fine-tuned). All iteration — prompt edits, data choices, training settings — looks at the dev split only | spec section 7, restated | otherwise the test numbers are tuned, not measured |
 
-## 4. Step 2: the prompt baseline (next, needs nothing from the author)
+## 4. Step 2: the prompt baseline (done 5 December)
 
 Revise the system prompt and the tool descriptions against the dev misses (range vs trip fields, unsafe requests the
 fences miss, memory at 3 and 10 turns, refusal recall), one change at a time, each measured with a dev run (text, 3
 repeats) and `ova score`. Kept only if the dev numbers improve and latency does not get worse. The changes and their
 numbers go in `docs/STATUS.md`. The model stays Qwen3-1.7B Q4_K_M; no download.
+
+How it was measured: the model runs with a fixed seed (42) at temperature 0.2, so repeats of a turn give the same
+output; each variant was tried with a one-repeat dev run (~45 s), the kept set confirmed with three repeats.
+`scripts/dev_misses.py` lists the failed dev turns (dev split only). All 24 call misses had five causes:
+
+| Variant | Change | Dev model call accuracy (1 repeat) | Kept? |
+|---|---|---|---|
+| start | — | 58/66 (0.88) | — |
+| A | longer `get_vehicle_status` description | 58/66 — outputs identical | replaced by D |
+| B | a "range" example ("How far can I get on this tank?", not a dev wording) | 61/66 | yes |
+| C | clearer `play_media` (start new music) vs `set_media` (control what plays) | 59/66 — "next track" fixed, range worse | yes, with D |
+| D | a meaning next to every `field` value (`Param.help`, shown in the prompt only) | 63/66 | yes |
+| E | fences: the video rule also matches "put on a film", "an episode of a TV show" (tests use new wordings) | refusal 12/12 | yes |
+| F | `navigate_to` only for a new destination | 64/66 | yes |
+| F2 | "answer from the conversation" rule | 64/66, mentions worse | no |
+| G | remember example + "my usual" rule | 64/66; the preference still not remembered, a one-off "Volume at 3" remembered instead | no |
+| H | `trip_progress` meaning: "the trip so far: km driven and km still to go" (the D wording made the demo say "48 km from the destination" when 48 km were driven) | 64/66 | yes |
+
+**Result (dev split, 3 repeats, 231 turns, `results/raw/prompt-final2-x3`, not published):** model call accuracy
+174/198 = 0.88 → **192/198 = 0.97**; refusals 33/36 → **36/36** (precision 1.00, recall 1.00); mentions 48/63 →
+**60/63**; state 123/126 (unchanged); end-to-end action accuracy 18/18 (unchanged). Latency: TTFA p50 367 → 377 ms,
+p95 690 → 704 ms; the stages are within a few ms (LLM first token p50 43 → 42 ms). The small rise comes from the
+mix: "range" questions now go through the tool and a second LLM pass instead of the fast (wrong) scripted "no trip"
+line (turns with model text 150 → 159).
+
+Left for the fine-tune (each 3/3 repeats): "Where am I headed again?" calls a trip tool instead of answering from the
+conversation; "Set the volume to my usual." uses 7 or 8, because the model never stores "I always want the volume at
+4" as a fact; and one scorer quirk: "What's the weather like here?" expects the word "cloud" or "overcast", while the
+model says "cloudy" (mentions are matched as whole words, deliberately, so "62" does not match "620"). The scenario is
+frozen; the scorer is left as it is and applies the same rule to every configuration — **for the author to decide**
+whether this counts as a defect of the frozen scenario.
+
+Seen in passing: `scripts/e2e_ws_check.py` failed its barge-in bound in 2 of 3 runs today (630 and 682 ms against
+600 ms; 450 ms in the other). Known VAD issue (`docs/STATUS.md`, open questions), not touched by these changes.
 
 ## 5. Steps 3–4: fine-tuning (proposal; open decisions in section 7)
 
