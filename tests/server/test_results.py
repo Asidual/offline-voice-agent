@@ -4,6 +4,7 @@ import json
 import shutil
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 from test_ws import BASE, CONFIG, Factory
 
@@ -167,3 +168,29 @@ def test_results_page_served(tmp_path):
         r = c.get("/results/")
     assert r.status_code == 200 and "results.js" in r.text
     assert "default-src 'self'" in r.headers["content-security-policy"]
+
+
+def test_test_split_also_taken_from_the_scenario_file(tmp_path):
+    root = tree(tmp_path)
+    t1 = _trace("t1", "test", 3)
+    del t1["values"]["split"]  # an older trace without the field
+    make_run(root, "results/raw/g/r1", [_trace("d1", "dev", 7), t1])
+    d = run_detail(root / "results", root, "g/r1")
+    assert set(d["score"]["summary"]) == {"dev"}
+    assert d["score"]["summary"]["dev"]["model_call"] == {"pass": 1, "n": 1}
+
+
+@pytest.mark.parametrize("bad", [
+    {"inputs": {"scenarios": "scen.yaml", "fences": "fences.yaml"}},
+    {"repeats": "x"},
+    {"scenario_ids": None},
+])  # fmt: skip
+def test_oddly_shaped_run_json_is_not_scored(tmp_path, bad):
+    root = tree(tmp_path)
+    d = make_run(root, "results/raw/g/r1", [_trace("d1", "dev", 7)])
+    run = json.loads((d / "run.json").read_text(encoding="utf-8"))
+    (d / "run.json").write_text(json.dumps({**run, **bad}), encoding="utf-8")
+    with client(root) as c:
+        r = c.get("/api/runs/g/r1")
+    assert r.status_code == 200
+    assert r.json()["score"] == {"status": "not_scored", "reason": "run.json is not in the expected shape"}

@@ -307,7 +307,8 @@ function llmLine(llm) {
 
 function renderTimeline() {
   const box = el("timeline");
-  const max = Math.max(1, ...turns.map((t) => (t.metrics.ttfa_ms ?? 0)));
+  // Shared scale: the furthest point of any turn (a turn without audio still has its stages).
+  const max = Math.max(1, ...turns.map((t) => Math.max(t.metrics.ttfa_ms ?? 0, ...Object.values(t.timeline || {}))));
   box.replaceChildren();
   for (const t of turns) {
     const row = document.createElement("div");
@@ -400,7 +401,7 @@ function showMetrics(ev) {
 function onEvent(ev) {
   switch (ev.type) {
     case "audio_format":
-      player.port.postMessage({ type: "format", sampleRate: ev.sample_rate });
+      if (player) player.port.postMessage({ type: "format", sampleRate: ev.sample_rate });
       break;
     case "disclosure":
       addLine("agent", "Agent", ev.text);
@@ -421,7 +422,7 @@ function onEvent(ev) {
       addLine("agent", "Agent", ev.text);
       break;
     case "stop_audio":
-      player.port.postMessage({ type: "flush" });
+      if (player) player.port.postMessage({ type: "flush" });
       addLine("system", "", "(agent interrupted)");
       break;
     case "metrics":
@@ -446,23 +447,27 @@ function onEvent(ev) {
 async function start() {
   startBtn.disabled = true;
   let mic = null;
+  let audioProblem = null; // set: no audio at all, the agent's replies are shown as text only
   try {
     ctx = new AudioContext();
     await ctx.audioWorklet.addModule("mic-worklet.js");
     await ctx.audioWorklet.addModule("player-worklet.js");
   } catch (err) {
-    setStatus(`Cannot start audio: ${err.message || err}`);
-    await stop();
-    return;
+    audioProblem = err.message || String(err);
+    if (ctx) {
+      ctx.close();
+      ctx = null;
+    }
   }
-  try {
-    stream = await navigator.mediaDevices.getUserMedia(MIC_CONSTRAINTS);
-  } catch (err) {
-    stream = null; // text only: typed turns and scenarios still work
+  if (ctx) {
+    try {
+      stream = await navigator.mediaDevices.getUserMedia(MIC_CONSTRAINTS);
+    } catch (err) {
+      stream = null; // text only: typed turns and scenarios still work
+    }
+    player = new AudioWorkletNode(ctx, "pcm-player", { numberOfInputs: 0, outputChannelCount: [1] });
+    player.connect(ctx.destination);
   }
-
-  player = new AudioWorkletNode(ctx, "pcm-player", { numberOfInputs: 0, outputChannelCount: [1] });
-  player.connect(ctx.destination);
   if (stream) {
     mic = new AudioWorkletNode(ctx, "mic-capture", { outputChannelCount: [1] });
     ctx.createMediaStreamSource(stream).connect(mic);
@@ -474,9 +479,11 @@ async function start() {
   ws.onopen = () => {
     ws.send(JSON.stringify({ type: "hello", sample_rate: stream ? ctx.sampleRate : TEXT_ONLY_RATE }));
     setStatus(
-      stream
-        ? `Listening (microphone at ${ctx.sampleRate} Hz). Speak or type to the agent.`
-        : "Text only: microphone unavailable. Type to the agent or run a scenario.",
+      audioProblem
+        ? `Text only, no audio (the browser could not start audio: ${audioProblem}). Type to the agent or run a scenario.`
+        : stream
+          ? `Listening (microphone at ${ctx.sampleRate} Hz). Speak or type to the agent.`
+          : "Text only: microphone unavailable. Type to the agent or run a scenario.",
     );
     stopBtn.disabled = false;
     updateControls();
@@ -484,7 +491,7 @@ async function start() {
   ws.onmessage = (e) => {
     if (typeof e.data === "string") {
       onEvent(JSON.parse(e.data));
-    } else {
+    } else if (player) {
       player.port.postMessage({ type: "audio", samples: new Float32Array(e.data) }, [e.data]);
     }
   };
@@ -497,7 +504,7 @@ async function start() {
       if (connected()) ws.send(e.data.buffer);
     };
   }
-  player.port.onmessage = (e) => send({ type: "playback", playing: e.data.playing });
+  if (player) player.port.onmessage = (e) => send({ type: "playback", playing: e.data.playing });
 }
 
 async function stop() {

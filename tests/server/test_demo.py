@@ -11,6 +11,7 @@ from fakes import TRIP_PATH, FakeASR, FakeVAD, J, RecordingSink, make_deps
 from ova.agent.trip import Trip, load_trip
 from ova.bench.scenarios import Expect, Scenario, Turn
 from ova.config import load_config
+from ova.engines.vad import VADEvent
 from ova.server.demo import (
     BUSY,
     SCENARIO_RUNNING,
@@ -235,4 +236,32 @@ async def test_failed_scenario_setup_reports_stopped_and_reopens_live():
     await c.on_text("Set the volume to 7.")  # the live session is back
     await until(lambda: "metrics" in kinds(sink))
     assert BUSY not in [e.get("text") for e in sink.events]
+    await c.close()
+
+
+async def test_scenario_refused_while_the_user_is_speaking():
+    f = Factory([OK] * 4)
+    c, sink = conn(f, [scenario(2)])
+    await c.start()
+    vad = f.built[0][1]
+    vad.script = {0: [VADEvent("speech_start")]}  # the user started a sentence, no end yet
+    await c.push_audio(np.zeros(320, np.float32), 16000)
+    await c.on_scenario("s")
+    assert {"type": "notice", "text": BUSY} in sink.events
+    assert scenario_events(sink) == [] and len(f.built) == 1
+    await c.close()
+
+
+async def test_scenario_refused_while_a_voice_turn_runs():
+    f = Factory([OK] * 4)
+    c, sink = conn(f, [scenario(2)])
+    await c.start()
+    deps, vad, asr = f.built[0]
+    deps.llm.first_token_delay_s = 0.3
+    asr.texts = ["what time is it"]
+    vad.script = {0: [VADEvent("speech_start")], 2: [VADEvent("end_of_turn")]}
+    await c.push_audio(np.zeros(3 * 320, np.float32), 16000)  # three 20 ms frames: a full turn
+    await until(lambda: "transcript" in kinds(sink))
+    await c.on_scenario("s")
+    assert {"type": "notice", "text": BUSY} in sink.events and scenario_events(sink) == []
     await c.close()

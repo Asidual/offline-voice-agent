@@ -220,8 +220,8 @@ class Session:
 
     @property
     def idle(self) -> bool:
-        """No turn, partial decode or answer check is running."""
-        return not self._running()
+        """No turn, partial decode or answer check is running, and the user is not mid-utterance."""
+        return self._segment is None and not self._running()
 
     async def wait_idle(self) -> None:
         """Wait until no turn and no partial decode is running."""

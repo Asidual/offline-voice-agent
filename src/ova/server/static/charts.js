@@ -48,8 +48,8 @@
     const scale = plotW / Math.max(1, opts.max);
     const s = svg("svg", { width, height: h + 4, role: "img", "aria-label": opts.aria || "turn timeline" });
     for (const seg of segments) {
-      const x = seg.start * scale;
-      const w = Math.max(1, (seg.end - seg.start) * scale - GAP);
+      const x = Math.min(seg.start * scale, plotW - 1);
+      const w = Math.max(1, Math.min((seg.end - seg.start) * scale - GAP, plotW - x));  // never past the plot
       const r = svg("rect", { x, y: 2, width: w, height: h, rx: 2, class: `seg k-${seg.kind}` });
       hover(r, `${seg.label}: ${fmt(seg.end - seg.start, "ms")} (${fmt(seg.start)} → ${fmt(seg.end)} ms)`);
       s.appendChild(r);

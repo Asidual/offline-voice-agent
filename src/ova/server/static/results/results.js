@@ -5,6 +5,7 @@ const STAGES = ["asr_final_ms", "llm_ttft_ms", "splitter_wait_ms", "tts_first_au
 const CRITERIA = ["call", "pending", "state", "refusal", "mentions"];
 let runs = [];
 let selected = []; // run ids, at most two, in the order picked (A, B)
+let renderSeq = 0; // only the latest renderDetail call may draw (fast clicks)
 
 const el = (id) => document.getElementById(id);
 
@@ -151,7 +152,7 @@ function scoreBlock(d, label) {
     box.append(h("p", { class: "note" }, `Not scored: ${d.score.reason}. Latency only.`));
     return box;
   }
-  box.append(h("p", { class: "note" }, `Scores: dev split only (${d.score.split_note}).`));
+  box.append(h("p", { class: "note" }, `Scores: ${d.score.split_note} (the test split is scored once, at the end).`));
   for (const [split, s] of Object.entries(d.score.summary)) {
     box.append(h("h4", {}, split === "none" ? "Scenarios without a split (smoke)" : `Split: ${split}`));
     const rows = CRITERIA.filter((c) => s.criteria[c]).map((c) => [c, rate(s.criteria[c])]);
@@ -186,17 +187,20 @@ function scoreSection(ds) {
 async function renderDetail() {
   const box = el("detail");
   if (!selected.length) {
+    renderSeq++;
     box.replaceChildren(h("p", { class: "note" }, "Select a run above."));
     return;
   }
+  const seq = ++renderSeq;
   box.replaceChildren(h("p", { class: "note" }, "Loading…"));
   let ds;
   try {
     ds = await Promise.all(selected.map(fetchDetail));
   } catch (err) {
-    box.replaceChildren(h("p", { class: "note" }, String(err)));
+    if (seq === renderSeq) box.replaceChildren(h("p", { class: "note" }, String(err)));
     return;
   }
+  if (seq !== renderSeq) return; // a newer selection is loading
   const who = ds.map((d, i) => `${"AB"[i]} = ${d.run.id} (${d.run.backend_label}, ${d.run.mode}, ${d.run.repeats} repeat${d.run.repeats === 1 ? "" : "s"})`);
   box.replaceChildren(
     h("p", {}, who.join(" — ")),

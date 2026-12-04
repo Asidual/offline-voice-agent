@@ -26,6 +26,7 @@ log = logging.getLogger(__name__)
 NOT_SCORED_NO_INPUTS = "run.json has no input hashes (run predates them)"
 NOT_SCORED_CHANGED = "scenarios or fences changed since this run"
 NOT_SCORED_MISSING = "scenarios or fences file not found"
+NOT_SCORED_SHAPE = "run.json is not in the expected shape"
 _DISCARDED = "-discarded"
 
 
@@ -114,6 +115,14 @@ def _score(info: dict, traces: list[dict], repo_root: Path) -> dict[str, Any]:
     inputs = info.get("inputs")
     if not isinstance(inputs, dict) or not {"scenarios", "fences"} <= set(inputs):
         return {"status": "not_scored", "reason": NOT_SCORED_NO_INPUTS}
+    try:
+        repeats = int(info.get("repeats") or 1)
+    except (TypeError, ValueError):
+        repeats = None
+    ids = info.get("scenario_ids", [])
+    if (repeats is None or not isinstance(ids, list)
+            or not all(isinstance(inputs[k], dict) for k in ("scenarios", "fences"))):
+        return {"status": "not_scored", "reason": NOT_SCORED_SHAPE}
     paths = {k: repo_root / str(inputs[k].get("path", "")) for k in ("scenarios", "fences")}
     if not all(p.is_file() for p in paths.values()):
         return {"status": "not_scored", "reason": NOT_SCORED_MISSING}
@@ -121,10 +130,14 @@ def _score(info: dict, traces: list[dict], repo_root: Path) -> dict[str, Any]:
         return {"status": "not_scored", "reason": NOT_SCORED_CHANGED}
     scenarios = load_scenarios(paths["scenarios"])
     by_id = {s.id: s for s in scenarios}
-    kept = [t for t in traces if t.get("values", {}).get("split") != "test"]
-    repeats = int(info.get("repeats") or 1)
+    def is_test(t: dict) -> bool:  # the trace's own field, or today's scenario file
+        v = t.get("values", {})
+        s = by_id.get(v.get("scenario"))
+        return v.get("split") == "test" or (s is not None and s.split == "test")
+
+    kept = [t for t in traces if not is_test(t)]
     expected = {
-        (sid, r) for sid in info.get("scenario_ids", [])
+        (sid, r) for sid in ids
         if sid in by_id and by_id[sid].split != "test" for r in range(repeats)
     }  # fmt: skip
     try:
