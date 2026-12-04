@@ -279,3 +279,31 @@ def test_yes_after_a_missing_proposal_is_not_a_recognition_miss():
     e.id = "e"
     report = build_score_report(score_traces(traces, [confirm_scen(), e], confirm=CONFIRM))
     assert "Yes recognised: 1/1 · no recognised: 0/0 (answer turns with a call pending; proposal missing: 1)" in report
+
+
+# --- interview demo, Task 2: the numbers as data, the Markdown unchanged ---------------------
+
+
+def test_score_report_matches_golden():
+    from golden_data import GOLDEN, golden_scores
+
+    assert build_score_report(golden_scores()) == (GOLDEN / "score.md").read_bytes().decode("utf-8")
+
+
+def test_score_summary_values():
+    from golden_data import golden_scores
+
+    from ova.bench.score import score_summary
+
+    s = score_summary(golden_scores())
+    assert set(s) == {"dev", "test"}
+    dev = s["dev"]
+    assert dev["model_call"] == {"pass": 4, "n": 7}
+    assert dev["e2e"] == {"pass": 1, "n": 3}
+    assert (dev["yes"], dev["no"], dev["proposal_missing"]) == ({"pass": 1, "n": 2}, {"pass": 1, "n": 1}, 1)
+    assert dev["refusals"] == {"turns": 8, "tp": 2, "given": 3, "expected": 3, "wrong_kind": 0}
+    assert dev["criteria"]["call"] == {"pass": 7, "n": 11}
+    assert dev["status_fields"] == [{"field": "trip_eta", "n": 1, "right": 0, "most_common_other": "trip_progress"}]
+    assert dev["judge_pending"] == 1
+    assert dev["tags"]["confirm_yes"] == {"call": [4, 6], "state": None}
+    assert s["test"]["e2e"] is None and s["test"]["refusals"] is None

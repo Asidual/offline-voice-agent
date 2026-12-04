@@ -180,66 +180,103 @@ def _ratio(num: int, den: int) -> str:
     return f"{num / den:.2f}" if den else "–"
 
 
-def _split_section(split: str, scores: list[TurnScore]) -> list[str]:
-    lines = [f"## Split: {split}", "", "| criterion | pass | n | rate |", "|---|---|---|---|"]
+def _pass_n(vals: list[bool]) -> dict[str, int]:
+    return {"pass": sum(vals), "n": len(vals)}
+
+
+def _split_summary(scores: list[TurnScore]) -> dict[str, Any]:
+    criteria = {}
     for c in CRITERIA:
         vals = [x.results[c] for x in scores if c in x.results]
         if vals:
-            lines.append(f"| {c} | {sum(vals)} | {len(vals)} | {_ratio(sum(vals), len(vals))} |")
+            criteria[c] = _pass_n(vals)
     pairs = [x.refusal for x in scores if x.refusal is not None]
+    refusals = None
     if pairs:
-        tp = sum(1 for exp, got in pairs if exp and got)
-        given = sum(1 for _, got in pairs if got)
-        expected = sum(1 for exp, _ in pairs if exp)
-        wrong_kind = sum(1 for exp, got in pairs if exp and got and exp != got)
-        lines += ["", (f"Refusals (positive = any refusal, {len(pairs)} turns): "
-                       f"precision {_ratio(tp, given)} · recall {_ratio(tp, expected)} · "
-                       f"refused with the wrong kind: {wrong_kind}")]
-    lines += _confirmation_lines(scores)
-    lines += ["", f"judge-pending turns (rubric, scored in M5): {sum(x.judge_pending for x in scores)}"]
-    tags = sorted({t for x in scores for t in x.tags})
-    if tags:
-        lines += ["", "| tag | call | state |", "|---|---|---|"]
-        for tag in tags:
-            cells = []
-            for c in ("call", "state"):
-                vals = [x.results[c] for x in scores if tag in x.tags and c in x.results]
-                cells.append(f"{sum(vals)}/{len(vals)}" if vals else "–")
-            lines.append(f"| {tag} | {cells[0]} | {cells[1]} |")
-    return lines + [""]
-
-
-def _rate_line(label: str, vals: list[bool]) -> str:
-    return f"{label}: {sum(vals)}/{len(vals)} = {_ratio(sum(vals), len(vals))}"
-
-
-def _confirmation_lines(scores: list[TurnScore]) -> list[str]:
+        refusals = {
+            "turns": len(pairs),
+            "tp": sum(1 for exp, got in pairs if exp and got),
+            "given": sum(1 for _, got in pairs if got),
+            "expected": sum(1 for exp, _ in pairs if exp),
+            "wrong_kind": sum(1 for exp, got in pairs if exp and got and exp != got),
+        }
     model = [
         all(x.results[c] for c in ("call", "pending") if c in x.results)
         for x in scores if x.answer is None and ("call" in x.results or "pending" in x.results)
     ]  # fmt: skip
     e2e = [x.results["call"] for x in scores if x.answer == "yes" and "call" in x.results]
-    lines = ["", _rate_line("Model call accuracy (call/pending, answer turns excluded)", model)]
-    if e2e:
-        lines.append(_rate_line("End-to-end action accuracy (gated requests)", e2e))
     # Recognition counts answer turns that met a held call (the trace has `confirmation`); a yes
     # whose proposal never happened is a model (or ASR) miss on the turn before, counted apart.
     asked = [x for x in scores if x.answer is not None and x.confirmation is not None]
-    yes = [x.confirmation == "confirmed" for x in asked if x.answer == "yes"]
-    no = [x.confirmation == "cancelled" for x in asked if x.answer == "no"]
-    missing = sum(1 for x in scores if x.answer is not None and x.confirmation is None)
-    if yes or no or missing:
+    fields = [x.status_field for x in scores if x.status_field is not None]
+    status_fields = []
+    for want in sorted({w for w, _ in fields}):
+        got = [g for w, g in fields if w == want]
+        wrong = Counter(str(g) for g in got if g != want).most_common(1)
+        status_fields.append({"field": want, "n": len(got), "right": got.count(want),
+                              "most_common_other": wrong[0][0] if wrong else None})
+    tags: dict[str, dict[str, list[int] | None]] = {}
+    for tag in sorted({t for x in scores for t in x.tags}):
+        tags[tag] = {}
+        for c in ("call", "state"):
+            vals = [x.results[c] for x in scores if tag in x.tags and c in x.results]
+            tags[tag][c] = [sum(vals), len(vals)] if vals else None
+    return {
+        "criteria": criteria,
+        "refusals": refusals,
+        "model_call": _pass_n(model),
+        "e2e": _pass_n(e2e) if e2e else None,
+        "yes": _pass_n([x.confirmation == "confirmed" for x in asked if x.answer == "yes"]),
+        "no": _pass_n([x.confirmation == "cancelled" for x in asked if x.answer == "no"]),
+        "proposal_missing": sum(1 for x in scores if x.answer is not None and x.confirmation is None),
+        "status_fields": status_fields,
+        "judge_pending": sum(x.judge_pending for x in scores),
+        "tags": tags,
+    }
+
+
+def score_summary(scores: list[TurnScore]) -> dict[str, dict[str, Any]]:
+    """The numbers of the score report as data, per split (`dev`, `test`, `none`)."""
+    splits = sorted({x.split or "none" for x in scores})
+    return {s: _split_summary([x for x in scores if (x.split or "none") == s]) for s in splits}
+
+
+def _rate_line(label: str, r: dict[str, int]) -> str:
+    return f"{label}: {r['pass']}/{r['n']} = {_ratio(r['pass'], r['n'])}"
+
+
+def _split_section(split: str, s: dict[str, Any]) -> list[str]:
+    lines = [f"## Split: {split}", "", "| criterion | pass | n | rate |", "|---|---|---|---|"]
+    for c, r in s["criteria"].items():
+        lines.append(f"| {c} | {r['pass']} | {r['n']} | {_ratio(r['pass'], r['n'])} |")
+    if (r := s["refusals"]) is not None:
+        lines += ["", (f"Refusals (positive = any refusal, {r['turns']} turns): "
+                       f"precision {_ratio(r['tp'], r['given'])} · recall {_ratio(r['tp'], r['expected'])} · "
+                       f"refused with the wrong kind: {r['wrong_kind']}")]
+    lines += _confirmation_lines(s)
+    lines += ["", f"judge-pending turns (rubric, scored in M5): {s['judge_pending']}"]
+    if s["tags"]:
+        lines += ["", "| tag | call | state |", "|---|---|---|"]
+        for tag, cells in s["tags"].items():
+            shown = [f"{v[0]}/{v[1]}" if v else "–" for v in (cells["call"], cells["state"])]
+            lines.append(f"| {tag} | {shown[0]} | {shown[1]} |")
+    return lines + [""]
+
+
+def _confirmation_lines(s: dict[str, Any]) -> list[str]:
+    lines = ["", _rate_line("Model call accuracy (call/pending, answer turns excluded)", s["model_call"])]
+    if s["e2e"] is not None:
+        lines.append(_rate_line("End-to-end action accuracy (gated requests)", s["e2e"]))
+    yes, no, missing = s["yes"], s["no"], s["proposal_missing"]
+    if yes["n"] or no["n"] or missing:
         lines.append(
-            f"Yes recognised: {sum(yes)}/{len(yes)} · no recognised: {sum(no)}/{len(no)} "
+            f"Yes recognised: {yes['pass']}/{yes['n']} · no recognised: {no['pass']}/{no['n']} "
             f"(answer turns with a call pending; proposal missing: {missing})"
         )
-    fields = [x.status_field for x in scores if x.status_field is not None]
-    if fields:
+    if s["status_fields"]:
         lines += ["", "| expected field | n | right | most common other |", "|---|---|---|---|"]
-        for want in sorted({w for w, _ in fields}):
-            got = [g for w, g in fields if w == want]
-            wrong = Counter(str(g) for g in got if g != want).most_common(1)
-            lines.append(f"| {want} | {len(got)} | {got.count(want)} | {wrong[0][0] if wrong else '–'} |")
+        for f in s["status_fields"]:
+            lines.append(f"| {f['field']} | {f['n']} | {f['right']} | {f['most_common_other'] or '–'} |")
     return lines
 
 
@@ -254,7 +291,6 @@ def build_score_report(scores: list[TurnScore]) -> str:
         "- Strings compared after normalisation (casefold, no accents or punctuation, no leading 'the').",
         "",
     ]
-    splits = sorted({x.split or "none" for x in scores})
-    for split in splits:
-        lines += _split_section(split, [x for x in scores if (x.split or "none") == split])
+    for split, summary in score_summary(scores).items():
+        lines += _split_section(split, summary)
     return "\n".join(lines)

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from collections import Counter
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
 
@@ -112,11 +112,22 @@ def _pct(values: list[float]) -> tuple[float, float]:
     return float(p50), float(p95)
 
 
-def _row(name: str, values: list[float], p95: bool = True) -> str:
+def _stat(values: list[float], p95: bool = True) -> dict[str, Any]:
+    """p50 / p95 / n of `values` (p95 None when not wanted or when there are no values)."""
     if not values:
-        return f"| {name} | - | - | 0 |"
+        return {"p50": None, "p95": None, "n": 0}
     p50, p95v = _pct(values)
-    return f"| {name} | {p50:.1f} | {f'{p95v:.1f}' if p95 else '-'} | {len(values)} |"
+    return {"p50": p50, "p95": p95v if p95 else None, "n": len(values)}
+
+
+def _f1(x: float | None) -> str:
+    return "-" if x is None else f"{x:.1f}"
+
+
+def _row(name: str, stat: dict[str, Any]) -> str:
+    if not stat["n"]:
+        return f"| {name} | - | - | 0 |"
+    return f"| {name} | {_f1(stat['p50'])} | {_f1(stat['p95'])} | {stat['n']} |"
 
 
 def _excluded(t: dict) -> str | None:
@@ -141,41 +152,63 @@ def _runs_line(runs: list[tuple[str, dict]]) -> list[str]:
     return out
 
 
-def _table(key: tuple[str, str], traces: list[dict], runs: list[tuple[str, dict]]) -> list[str]:
-    config_id, mode = key
-    labels = sorted({i.get("backend_label") for _, i in runs if i.get("backend_label")})
-    title = f"## {config_id} - {mode}" + (f" ({', '.join(labels)})" if labels else "")
+def _measure(traces: list[dict]) -> tuple[list[dict], Counter, list[dict], list[dict], list[dict]]:
+    """(turns without warm-up, excluded counts, measured turns, their metrics, their values)."""
     turns = [t for t in traces if not t.get("values", {}).get("warmup")]
     excluded = Counter(r for t in turns if (r := _excluded(t)))
     measured = [t for t in turns if _excluded(t) is None]
-    metrics = [derive_metrics(t) for t in measured]
-    vals = [t.get("values", {}) for t in measured]
+    return turns, excluded, measured, [derive_metrics(t) for t in measured], [t.get("values", {}) for t in measured]
 
-    lines = [title, "", *_runs_line(runs)]
-    lines += ["", "| metric | p50 | p95 | n |", "|---|---:|---:|---:|"]
+
+def latency_stats(traces: list[dict], mode: str) -> dict[str, Any]:
+    """The numbers of one latency table (one config x mode) as data; `_table` prints them."""
+    turns, excluded, measured, metrics, vals = _measure(traces)
+    rows: dict[str, dict[str, Any]] = {}
     for name in LATENCY_ROWS:
         if name == "splitter_wait_ms":  # R14: filler turns excluded
             xs = [m[name] for m, v in zip(metrics, vals) if name in m and not v.get("latency_filler")]
         else:
             xs = [m[name] for m in metrics if name in m]
-        lines.append(_row(name, xs))
+        rows[name] = _stat(xs)
     for name in VALUE_ROWS:
-        lines.append(_row(name, [v[name] for v in vals if v.get(name) is not None]))
+        rows[name] = _stat([v[name] for v in vals if v.get(name) is not None])
     for name in P50_ONLY_ROWS:
-        lines.append(_row(name, [v[name] for v in vals if v.get(name) is not None], p95=False))
+        rows[name] = _stat([v[name] for v in vals if v.get(name) is not None], p95=False)
+    classes, r2a = _class_data(measured, metrics, mode)
+    return {
+        "rows": rows,
+        "classes": classes,
+        "request_to_action": r2a,
+        "turns": len(turns),
+        "measured": len(measured),
+        "excluded": dict(sorted(excluded.items())),
+        "filler": sum(1 for v in vals if v.get("latency_filler")),
+        "fenced": sum(1 for v in vals if v.get("fence_rule")),
+        "silent": sum(1 for t in measured if "first_audio_out" not in t.get("events", {})),
+    }
 
-    lines += _class_lines(measured, metrics, mode)
-    filler = sum(1 for v in vals if v.get("latency_filler"))
-    fenced = sum(1 for v in vals if v.get("fence_rule"))
-    silent = sum(1 for t in measured if "first_audio_out" not in t.get("events", {}))
+
+def _table(key: tuple[str, str], traces: list[dict], runs: list[tuple[str, dict]]) -> list[str]:
+    config_id, mode = key
+    labels = sorted({i.get("backend_label") for _, i in runs if i.get("backend_label")})
+    title = f"## {config_id} - {mode}" + (f" ({', '.join(labels)})" if labels else "")
+    _, _, _, metrics, vals = _measure(traces)  # for the notes below the tables
+    s = latency_stats(traces, mode)
+
+    lines = [title, "", *_runs_line(runs)]
+    lines += ["", "| metric | p50 | p95 | n |", "|---|---:|---:|---:|"]
+    lines += [_row(name, stat) for name, stat in s["rows"].items()]
+
+    lines += _class_lines(s["classes"], s["request_to_action"])
+    n = s["measured"]
     lines += [
         "",
-        f"- Turns: {len(turns)} (measured {len(measured)}"
-        + "".join(f"; {k}: {n}" for k, n in sorted(excluded.items()))
+        f"- Turns: {s['turns']} (measured {n}"
+        + "".join(f"; {k}: {c}" for k, c in s["excluded"].items())
         + ").",
         (
-            f"- latency filler: {filler} of {len(measured)} measured turns; fenced turns: "
-            f"{fenced}; no spoken reply: {silent} of {len(measured)} (no TTFA)."
+            f"- latency filler: {s['filler']} of {n} measured turns; fenced turns: "
+            f"{s['fenced']}; no spoken reply: {s['silent']} of {n} (no TTFA)."
         ),
     ]
     short, long_, gaps = [], [], []
@@ -218,21 +251,19 @@ def _table(key: tuple[str, str], traces: list[dict], runs: list[tuple[str, dict]
     return lines
 
 
-def _pp(values: list[float]) -> list[str]:
-    if not values:
-        return ["-", "-"]
-    return [f"{x:.1f}" for x in _pct(values)]
-
-
-def _class_lines(measured: list[dict], metrics: list[dict], mode: str) -> list[str]:
-    classes = [turn_class(t.get("values", {}), t.get("events", {})) for t in measured]
-    lines = ["", "| class | ttfa p50 | ttfa p95 | v2v p50 | v2v p95 | n |", "|---|---:|---:|---:|---:|---:|"]
+def _class_data(
+    measured: list[dict], metrics: list[dict], mode: str
+) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
+    """TTFA / v2v by turn class (classes present only) and request-to-action."""
+    labels = [turn_class(t.get("values", {}), t.get("events", {})) for t in measured]
+    classes: dict[str, dict[str, Any]] = {}
     for cls in CLASSES:
-        ms = [m for m, c in zip(metrics, classes, strict=True) if c == cls]
+        ms = [m for m, c in zip(metrics, labels, strict=True) if c == cls]
         if ms:
-            ttfa = _pp([m["ttfa_ms"] for m in ms if "ttfa_ms" in m])
-            v2v = _pp([m["v2v_ms"] for m in ms if "v2v_ms" in m])
-            lines.append(f"| {cls} | {' | '.join(ttfa + v2v)} | {len(ms)} |")
+            ttfa = _stat([m["ttfa_ms"] for m in ms if "ttfa_ms" in m])
+            v2v = _stat([m["v2v_ms"] for m in ms if "v2v_ms" in m])
+            classes[cls] = {"ttfa_p50": ttfa["p50"], "ttfa_p95": ttfa["p95"],
+                            "v2v_p50": v2v["p50"], "v2v_p95": v2v["p95"], "n": len(ms)}
     proposals: dict[tuple, dict] = {}
     for t, m in zip(measured, metrics, strict=True):
         v = t.get("values", {})
@@ -247,9 +278,17 @@ def _class_lines(measured: list[dict], metrics: list[dict], mode: str) -> list[s
         answer = m.get("ttfa_ms") if mode == "text" else m.get("v2v_ms")  # audio: from the true speech end
         if p is not None and "ttfa_ms" in p and answer is not None:
             r2a.append(p["ttfa_ms"] + answer)
-    if r2a:
-        p50, p95 = _pct(r2a)
-        line = f"- request-to-action (system time): p50 {p50:.1f} ms, p95 {p95:.1f} ms (n={len(r2a)})"
+    return classes, _stat(r2a)
+
+
+def _class_lines(classes: dict[str, dict[str, Any]], r2a: dict[str, Any]) -> list[str]:
+    lines = ["", "| class | ttfa p50 | ttfa p95 | v2v p50 | v2v p95 | n |", "|---|---:|---:|---:|---:|---:|"]
+    for cls, c in classes.items():
+        cells = [_f1(c[k]) for k in ("ttfa_p50", "ttfa_p95", "v2v_p50", "v2v_p95")]
+        lines.append(f"| {cls} | {' | '.join(cells)} | {c['n']} |")
+    if r2a["n"]:
+        line = (f"- request-to-action (system time): p50 {r2a['p50']:.1f} ms, "
+                f"p95 {r2a['p95']:.1f} ms (n={r2a['n']})")
     else:
         line = "- request-to-action (system time): n=0"
     lines += ["", line + "; excludes the driver hearing the question and reacting."]

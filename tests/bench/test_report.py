@@ -215,3 +215,35 @@ def test_request_to_action_pairs_within_one_run(tmp_path):
 def test_request_to_action_in_audio_mode_needs_the_answer_v2v(tmp_path):
     rows = [{**r, "mode": "audio"} for r in pair(400, 900)]  # no user_speech_end_true: no v2v
     assert "request-to-action (system time): n=0" in build_report([write_jsonl(tmp_path, rows)])
+
+
+# --- interview demo, Task 2: the numbers as data, the Markdown unchanged ---------------------
+
+
+def test_report_matches_golden():
+    from golden_data import GOLDEN, M1_TRACES
+
+    from ova.bench.report import build_report
+
+    assert build_report(M1_TRACES) == (GOLDEN / "report-m1.md").read_bytes().decode("utf-8")
+
+
+def _demo_trace(ttfa_ms: float, decode_tps: float) -> dict:
+    ms = 1_000_000
+    events = {"text_injected": 0, "llm_request": 3 * ms, "llm_first_token": 300 * ms,
+              "llm_first_say_char": 350 * ms, "first_sentence_ready": 400 * ms,
+              "tts_start": 401 * ms, "tts_first_audio": 490 * ms, "first_audio_out": int(ttfa_ms * ms)}
+    return {"turn_id": "x", "config_id": "c", "mode": "text", "events": events,
+            "values": {"llm_decode_tps": decode_tps, "llm_prompt_tokens": 900}}
+
+
+def test_latency_stats_values():
+    from ova.bench.report import latency_stats
+
+    s = latency_stats([_demo_trace(500, 90), _demo_trace(700, 100)], "text")
+    assert s["rows"]["ttfa_ms"] == {"p50": 600.0, "p95": 690.0, "n": 2}
+    assert s["rows"]["llm_decode_tps"] == {"p50": 95.0, "p95": None, "n": 2}
+    assert s["rows"]["v2v_ms"] == {"p50": None, "p95": None, "n": 0}
+    assert s["classes"]["model_text"]["n"] == 2 and s["classes"]["model_text"]["ttfa_p50"] == 600.0
+    assert (s["turns"], s["measured"], s["excluded"]) == (2, 2, {})
+    assert s["request_to_action"] == {"p50": None, "p95": None, "n": 0}
