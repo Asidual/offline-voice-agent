@@ -58,7 +58,7 @@ uv sync                              # install dependencies
 uv run pytest -q                     # unit tests (no models needed)
 uv run pytest --run-models -q        # integration tests (models + llama-server required)
 uv run python scripts/fetch_models.py --only <name> --record   # fetch an asset (ask the author first)
-uv run ova serve --config configs/default.yaml                  # web demo at http://127.0.0.1:8765
+uv run ova serve --config configs/default.yaml                  # demo: live view at http://127.0.0.1:8765/, saved runs at /results/
 uv run python scripts/e2e_ws_check.py                          # end-to-end check of the demo (real models)
 uv run ova synth-user-turns --scenarios <file> --out data/user_turns/<name>   # user speech for audio mode
 uv run ova bench --config <cfg> --scenarios <file> --mode text|audio --repeats N --out results/raw/<run> [--split dev] [--tag T]

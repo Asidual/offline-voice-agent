@@ -20,6 +20,10 @@ It documents how M1's web demo was verified without a human at the microphone:
        first of 3 consecutive 10 ms windows above -40 dBFS RMS, see `speech_onset_ms`; the time
        from the clip's first sample is printed too), and no audio of the interrupted turn
        arrives after it;
+   (t) interview demo: a typed turn ("What time is it?") is echoed as a transcript and its
+       metrics carry input "text" and a timeline ending at first_audio_out, then vehicle_state;
+   (s) interview demo: the dev scenario en-info-01 runs with the fixed trip (events started,
+       turn 0, done) and the reply mentions 62 (km left);
    (d) psutil: the ova server process tree (python + llama-server) has no connection to a
        non-loopback address;
 4. stops the server with Ctrl+Break and checks that llama-server is gone (no orphan).
@@ -74,6 +78,10 @@ UTT_A_YES = "Yes."
 UTT_B = "How much fuel do I have left?"
 UTT_C_LONG = "Tell me the full status of the car: the fuel, the range, the temperature and the music."
 UTT_C_BARGE = "Stop, that's enough, thank you."
+
+
+UTT_TYPED = "What time is it?"
+SCENARIO_ID = "en-info-01"  # one turn, fixed trip: 62 km left
 
 
 def now() -> float:
@@ -427,6 +435,41 @@ async def conversation(base_ws: str, voice, res: Results, numbers: dict) -> None
                     f"client was playing: {playing_at_barge}; reply audio received before the "
                     f"barge-in: {queued_audio_s:.1f} s; stray audio frames after stop_audio: "
                     f"{len(stray)}; next turn transcript={next_turn['transcript']}")
+            await b.wait_player_idle()
+
+            # (t) a typed turn (interview demo): transcript echo, metrics with a timeline, vehicle
+            t0 = now()
+            await b.send(json.dumps({"type": "text", "text": UTT_TYPED}))
+            t_tr, tr = await b.wait_event("transcript", t0)
+            t_m, m = await b.wait_event("metrics", t_tr)
+            _, veh = await b.wait_event("vehicle_state", t_m)
+            says = [ev["text"] for ev in b.events_between(t_tr, t_m) if ev["type"] == "say"]
+            numbers["typed"] = {"say": says, "metrics": m["metrics"], "timeline": m.get("timeline"),
+                                "llm": m.get("llm"), "turn_class": m.get("turn_class")}
+            ok = (tr["text"] == UTT_TYPED and m.get("input") == "text" and bool(m.get("timeline"))
+                  and "first_audio_out" in m["timeline"] and bool(says) and "state" in veh)
+            res.add("(t) typed turn", ok, f"say={says} input={m.get('input')} "
+                    f"timeline events={len(m.get('timeline') or {})} class={m.get('turn_class')}")
+            await b.wait_player_idle()
+
+            # (s) a dev scenario with the fixed trip: "How many kilometres are left?" -> 62
+            t0 = now()
+            await b.send(json.dumps({"type": "scenario", "id": SCENARIO_ID}))
+            await b.wait_event("scenario", t0, 10)
+            t_end = None
+            deadline = now() + 90
+            while t_end is None and now() < deadline:
+                done = [(t, ev) for t, ev in b.events if t >= t0 and ev["type"] == "scenario"
+                        and ev["state"] in ("done", "stopped")]
+                t_end = done[0][0] if done else None
+                await asyncio.sleep(0.05)
+            scen = [ev for ev in b.events_between(t0) if ev["type"] == "scenario"]
+            says = [ev["text"] for ev in b.events_between(t0) if ev["type"] == "say"]
+            states = [(ev["state"], ev.get("index")) for ev in scen]
+            numbers["scenario"] = {"events": states, "say": says}
+            ok = (states == [("started", None), ("turn", 0), ("done", None)]
+                  and any("62" in s for s in says))
+            res.add("(s) scenario", ok, f"{SCENARIO_ID}: events={states} say={says}")
             await b.wait_player_idle()
         finally:
             for t in tasks:
