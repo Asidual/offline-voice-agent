@@ -111,3 +111,50 @@ assets:
     dest: models/llm/qwen3-1.7b-hf/LICENSE
     licence: Apache-2.0
     extract: none
+  # Fine-tune data writer (author's yes, 2026-12-06): writes synthetic training dialogues; never sees scenarios/.
+  - name: writer-qwen3.5-35b-a3b-q4_k_m
+    url: https://huggingface.co/unsloth/Qwen3.5-35B-A3B-GGUF/resolve/bc014a17be43adabd7066b7a86075ff935c6a4e2/Qwen3.5-35B-A3B-Q4_K_M.gguf
+    sha256: "3b46d1066bc91cc2d613e3bc22ce691dd77e6f0d33c9060690d24ce6de494375"
+    dest: models/llm/writer/Qwen3.5-35B-A3B-Q4_K_M.gguf
+    licence: Apache-2.0
+    extract: none
+  # Fine-tune data judge (author's yes, 2026-12-06): a different family from the writer; filters the dialogues.
+  - name: judge-granite-4.0-h-small-q4_k_m
+    url: https://huggingface.co/unsloth/granite-4.0-h-small-GGUF/resolve/4e408856bc7365edd7ea293f376b99bef81a45f4/granite-4.0-h-small-Q4_K_M.gguf
+    sha256: "b61f1ad43e8ce9af0fa68251a4c6df6ee633ec377c0b7601d9123f31d2b7fce5"
+    dest: models/llm/judge/granite-4.0-h-small-Q4_K_M.gguf
+    licence: Apache-2.0
+    extract: none
+  # Training environment (author's yes, 2026-12-06): AMD's PyTorch for Windows + ROCm, installed into bin/venv-train
+  # with configs/train-env-windows-rocm.txt (docs/SETUP.md). Training only, never used at runtime.
+  - name: rocm-torch-2.9.1
+    url: https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1/torch-2.9.1%2Brocm7.2.1-cp312-cp312-win_amd64.whl
+    sha256: "e88bf270163b48f7f27f7ea3db5ffb3be4ba107301933022bcb3c6ddedfeeabb"
+    dest: bin/wheels/rocm-7.2.1/torch-2.9.1+rocm7.2.1-cp312-cp312-win_amd64.whl
+    licence: BSD-3-Clause (PyTorch); bundled ROCm components under AMD's licences
+    extract: none
+  - name: rocm-sdk-core-7.2.1
+    url: https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1/rocm_sdk_core-7.2.1-py3-none-win_amd64.whl
+    sha256: "f68989d48df71cbfc3cb68bf705dc37c0f56e9666feddb59a1a0f5ff7539fe1c"
+    dest: bin/wheels/rocm-7.2.1/rocm_sdk_core-7.2.1-py3-none-win_amd64.whl
+    licence: AMD ROCm licences (in the wheel)
+    extract: none
+  - name: rocm-sdk-libraries-custom-7.2.1
+    url: https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1/rocm_sdk_libraries_custom-7.2.1-py3-none-win_amd64.whl
+    sha256: "c7fe0b0731af8896093ff69e11496830d3cb6a4aed73e895c60b7cbdc200be92"
+    dest: bin/wheels/rocm-7.2.1/rocm_sdk_libraries_custom-7.2.1-py3-none-win_amd64.whl
+    licence: AMD ROCm licences (in the wheel)
+    extract: none
+  - name: rocm-meta-7.2.1
+    url: https://repo.radeon.com/rocm/windows/rocm-rel-7.2.1/rocm-7.2.1.tar.gz
+    sha256: "9084902eaa69213a00a90784ad89e6e5fe73c702df0cc6cc3a70d777c7a6142b"
+    dest: bin/wheels/rocm-7.2.1/rocm-7.2.1.tar.gz
+    licence: AMD ROCm licences
+    extract: none
+  # llama.cpp source at the same tag as the binaries: convert_hf_to_gguf.py + gguf-py, to export the fine-tune.
+  - name: llama-cpp-src
+    url: https://github.com/ggml-org/llama.cpp/archive/refs/tags/b12924.zip
+    sha256: "083d727495a06f7b80057f42c9d0b685d311ec3893d15d131007c94a7023a96c"
+    dest: bin/llama.cpp-src
+    licence: MIT
+    extract: zip

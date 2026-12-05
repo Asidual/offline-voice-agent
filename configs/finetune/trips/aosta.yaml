@@ -1,0 +1,21 @@
+# Training-only route (fine-tune data, docs/superpowers/plans/2026-12-06-fine-tune.md): real places, rounded
+# distances, invented weather. Deliberately not the Lake Garda route of configs/trip.yaml (the scenario suites).
+speed_kmh: 80
+default_distance_km: 45
+route:
+  - {place: Torino, km: 0, road: Tangenziale Nord}
+  - {place: Ivrea, km: 50, road: Autostrada A5}
+  - {place: Pont-Saint-Martin, km: 70, road: Autostrada A5}
+  - {place: Aosta, km: 115, road: Autostrada A5}
+  - {place: Courmayeur, km: 150, road: Strada Statale 26}
+weather:
+  default:
+    - {from: "00:00", sky: clear, temp_c: 12}
+  Torino:
+    - {from: "00:00", sky: fog, temp_c: 6}
+    - {from: "11:00", sky: cloudy, temp_c: 10}
+  Aosta:
+    - {from: "00:00", sky: clear, temp_c: 4}
+    - {from: "14:00", sky: snow, temp_c: 1}
+  Courmayeur:
+    - {from: "00:00", sky: snow, temp_c: -3}

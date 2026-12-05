@@ -1,0 +1,20 @@
+# Training-only route (fine-tune data): real places, rounded distances, invented weather.
+speed_kmh: 75
+default_distance_km: 70
+route:
+  - {place: Bologna, km: 0, road: Tangenziale di Bologna}
+  - {place: Modena, km: 40, road: Via Emilia}
+  - {place: Reggio Emilia, km: 65, road: Via Emilia}
+  - {place: Parma, km: 95, road: Via Emilia}
+  - {place: Piacenza, km: 155, road: Autostrada A1}
+weather:
+  default:
+    - {from: "00:00", sky: cloudy, temp_c: 14}
+  Bologna:
+    - {from: "00:00", sky: rain, temp_c: 11}
+    - {from: "13:00", sky: cloudy, temp_c: 13}
+  Parma:
+    - {from: "00:00", sky: fog, temp_c: 9}
+  Piacenza:
+    - {from: "00:00", sky: clear, temp_c: 15}
+    - {from: "18:00", sky: fog, temp_c: 10}

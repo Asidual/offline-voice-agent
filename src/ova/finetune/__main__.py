@@ -1,0 +1,131 @@
+"""Fine-tune data commands: `uv run python -m ova.finetune <generate|judge|build> ...`.
+
+generate: start the writer (and a CPU llama-server with the agent's base model, for exact token counts),
+          plan N dialogues, write and replay them into <out>/dialogues.jsonl (resumable).
+judge:    start the judge and mark every usable, non-duplicate dialogue into <out>/verdicts.jsonl (resumable).
+build:    write <out>/dataset/train.jsonl, val.jsonl and stats.json.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import logging
+import sys
+from pathlib import Path
+
+from ova.config import load_config
+from ova.engines.llm import LlamaClient
+from ova.finetune.build import build, read_jsonl
+from ova.finetune.dedup import NearDuplicates, reference_lines
+from ova.finetune.generate import ExtraArgsServer, generate, server_cfg
+from ova.finetune.judge import judge_all
+from ova.finetune.plan import plan_cells
+from ova.finetune.writer import ChatClient
+
+WRITER_MODEL = Path("models/llm/writer/Qwen3.5-35B-A3B-Q4_K_M.gguf")
+JUDGE_MODEL = Path("models/llm/judge/granite-4.0-h-small-Q4_K_M.gguf")
+WRITER_PORT, TOKENIZER_PORT, JUDGE_PORT = 8090, 8091, 8092
+# Every scenario turn, dev and test: training dialogues must not be near-copies of any of them.
+SCENARIO_FILES = sorted(Path("scenarios").glob("suite-*.yaml"))
+
+
+def _dups() -> NearDuplicates:
+    return NearDuplicates(reference_lines(SCENARIO_FILES))
+
+
+def judge_cmd(args: argparse.Namespace) -> int:
+    cfg = load_config(args.config)
+    dups = _dups()
+    records = [
+        r for r in read_jsonl(args.out / "dialogues.jsonl")
+        if not r["problems"] and not any(dups.match(t["driver"]) for t in r["turns"])
+    ]  # fmt: skip
+    srv = ExtraArgsServer(
+        server_cfg(args.judge_model, JUDGE_PORT, args.slot_ctx * args.concurrency, cfg.llm.server_binary),
+        ["-np", str(args.concurrency)],
+    )
+    with srv:
+        client = ChatClient(f"http://127.0.0.1:{JUDGE_PORT}")
+
+        async def run() -> dict[str, int]:
+            try:
+                return await judge_all(records, cfg, client, args.out / "verdicts.jsonl", args.concurrency)
+            finally:
+                await client.aclose()
+
+        print(asyncio.run(run()))
+    return 0
+
+
+def build_cmd(args: argparse.Namespace) -> int:
+    stats = build(
+        read_jsonl(args.out / "dialogues.jsonl"), read_jsonl(args.out / "verdicts.jsonl"), _dups(),
+        args.out / "dataset", seed=args.seed,
+    )  # fmt: skip
+    print({k: v for k, v in stats.items() if k != "near_duplicates"})
+    return 0
+
+
+def generate_cmd(args: argparse.Namespace) -> int:
+    cfg = load_config(args.config)
+    cells = plan_cells(args.n, args.seed)[args.start :]
+    binary = cfg.llm.server_binary
+    writer_srv = ExtraArgsServer(
+        server_cfg(args.writer_model, WRITER_PORT, args.slot_ctx * args.concurrency, binary),
+        ["-np", str(args.concurrency)],
+    )
+    tok_cfg = server_cfg(cfg.llm.model_path, TOKENIZER_PORT, 2048, binary, n_gpu_layers=0)
+    tok_srv = ExtraArgsServer(tok_cfg, ["-dev", "none"])
+    with tok_srv, writer_srv:
+        tokenizer = LlamaClient(f"http://127.0.0.1:{TOKENIZER_PORT}", tok_cfg)
+        writer = ChatClient(f"http://127.0.0.1:{WRITER_PORT}")
+
+        async def run() -> dict[str, int]:
+            try:
+                return await generate(
+                    cells, cfg, writer, tokenizer.count_tokens, args.out / "dialogues.jsonl", args.concurrency
+                )
+            finally:
+                await writer.aclose()
+                await tokenizer.aclose()
+
+        counts = asyncio.run(run())
+    print(counts)
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    parser = argparse.ArgumentParser(prog="python -m ova.finetune")
+    sub = parser.add_subparsers(dest="command", required=True)
+    p = sub.add_parser("generate", help="write and replay training dialogues")
+    p.add_argument("--config", type=Path, default=Path("configs/default.yaml"))
+    p.add_argument("--n", type=int, required=True, help="dialogues in the plan")
+    p.add_argument("--start", type=int, default=0, help="skip the first cells of the plan")
+    p.add_argument("--seed", type=int, default=1)
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--concurrency", type=int, default=4)
+    p.add_argument("--slot-ctx", type=int, default=6144)
+    p.add_argument("--writer-model", type=Path, default=WRITER_MODEL)
+    p = sub.add_parser("judge", help="judge the replayed dialogues")
+    p.add_argument("--config", type=Path, default=Path("configs/default.yaml"))
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--concurrency", type=int, default=4)
+    p.add_argument("--slot-ctx", type=int, default=8192)
+    p.add_argument("--judge-model", type=Path, default=JUDGE_MODEL)
+    p = sub.add_parser("build", help="assemble train.jsonl / val.jsonl")
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--seed", type=int, default=0)
+    args = parser.parse_args(argv)
+    if args.command == "generate":
+        return generate_cmd(args)
+    if args.command == "judge":
+        return judge_cmd(args)
+    if args.command == "build":
+        return build_cmd(args)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

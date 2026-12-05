@@ -1,0 +1,17 @@
+# Training environment for Windows + AMD ROCm (LoRA fine-tune only; never used at runtime). See docs/SETUP.md.
+# Separate from the project's uv environment because these wheels are Windows/ROCm-specific (~2 GB).
+#   uv run python scripts/fetch_models.py --only rocm-torch-2.9.1   (and rocm-sdk-core-7.2.1,
+#     rocm-sdk-libraries-custom-7.2.1, rocm-meta-7.2.1, llama-cpp-src)
+#   uv venv --python 3.12 bin/venv-train
+#   uv pip install --python bin/venv-train/Scripts/python.exe -r configs/train-env-windows-rocm.txt
+bin/wheels/rocm-7.2.1/rocm-7.2.1.tar.gz
+bin/wheels/rocm-7.2.1/rocm_sdk_core-7.2.1-py3-none-win_amd64.whl
+bin/wheels/rocm-7.2.1/rocm_sdk_libraries_custom-7.2.1-py3-none-win_amd64.whl
+bin/wheels/rocm-7.2.1/torch-2.9.1+rocm7.2.1-cp312-cp312-win_amd64.whl
+transformers==5.25.0
+peft==0.22.0
+accelerate==1.16.0
+# GGUF export: llama.cpp's convert_hf_to_gguf.py (tag b12924) with its gguf-py package.
+bin/llama.cpp-src/llama.cpp-b12924/gguf-py
+sentencepiece==0.2.1
+protobuf==4.25.8

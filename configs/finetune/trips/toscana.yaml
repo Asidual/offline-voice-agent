@@ -1,0 +1,18 @@
+# Training-only route (fine-tune data): real places, rounded distances, invented weather.
+speed_kmh: 65
+default_distance_km: 50
+route:
+  - {place: Firenze, km: 0, road: Viale Europa}
+  - {place: Poggibonsi, km: 40, road: Raccordo Firenze-Siena}
+  - {place: Siena, km: 70, road: Raccordo Firenze-Siena}
+  - {place: Grosseto, km: 145, road: Strada Statale 223}
+weather:
+  default:
+    - {from: "00:00", sky: clear, temp_c: 18}
+  Firenze:
+    - {from: "00:00", sky: clear, temp_c: 16}
+    - {from: "15:00", sky: rain, temp_c: 14}
+  Siena:
+    - {from: "00:00", sky: cloudy, temp_c: 15}
+  Grosseto:
+    - {from: "00:00", sky: clear, temp_c: 21}
