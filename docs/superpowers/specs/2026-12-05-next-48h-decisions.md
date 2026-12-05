@@ -139,11 +139,11 @@ the question still open: what should the interviewer have understood when the de
 | Item | Proposed | Author |
 |---|---|---|
 | Training base | `Qwen/Qwen3-1.7B` safetensors at commit `70d244cc` (4.08 GB, Apache-2.0) | **yes** — fetched through the manifest (`qwen3-1.7b-hf-*`), sha256 match Hugging Face |
-| Writer | `unsloth/Qwen3.5-35B-A3B-GGUF`, `Qwen3.5-35B-A3B-Q4_K_M.gguf` (22 GB, Apache-2.0), already on disk from `small-beats-large` (no download) | not selected — to ask again |
-| Judge | `unsloth/granite-4.0-h-small-GGUF`, `granite-4.0-h-small-Q4_K_M.gguf` (19.6 GB, Apache-2.0; IBM Granite family, a different family from the writer) | not selected — to ask again |
-| Training environment | separate venv like the `small-beats-large` spike: torch 2.9.1+rocm7.2.1, transformers 5.25.0, peft 0.22.0, accelerate 1.16.0; llama.cpp `convert_hf_to_gguf.py` at tag b12924 + `gguf` | not selected — to ask again |
+| Writer | `unsloth/Qwen3.5-35B-A3B-GGUF`, `Qwen3.5-35B-A3B-Q4_K_M.gguf` (22 GB, Apache-2.0), already on disk from `small-beats-large` (no download) | **yes** (6 Dec, asked again) — hard link, sha256 = Hugging Face LFS |
+| Judge | `unsloth/granite-4.0-h-small-GGUF`, `granite-4.0-h-small-Q4_K_M.gguf` (19.6 GB, Apache-2.0; IBM Granite family, a different family from the writer) | **yes** (6 Dec) — fetched through the manifest, sha256 verified |
+| Training environment | separate venv like the `small-beats-large` spike: torch 2.9.1+rocm7.2.1, transformers 5.25.0, peft 0.22.0, accelerate 1.16.0; llama.cpp `convert_hf_to_gguf.py` at tag b12924 + `gguf` | **yes** (6 Dec) — `bin/venv-train/`, GPU visible, export chain tested |
 
-Without a writer there is no training data, and without the environment no training: steps 3–4 wait for these.
+All four approved; steps 3–4 are under way (plan: `docs/superpowers/plans/2026-12-06-fine-tune.md`).
 
 ## 8. Constraints that still hold
 

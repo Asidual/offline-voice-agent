@@ -34,17 +34,17 @@ def build(
         if d["problems"]:
             dropped["replay or writer problem"] += 1
             continue
+        hits = [(t["driver"], m) for t in d["turns"] if (m := dups.match(t["driver"])) is not None]
+        if hits:
+            dropped["near-duplicate of a scenario turn"] += 1
+            near += [{"id": d["id"], "line": line, "scenario_line": m[0], "score": round(m[1], 3)} for line, m in hits]
+            continue
         v = by_verdict.get(d["id"])
         if v is None:
             dropped["not judged"] += 1
             continue
         if not v["keep"]:
             dropped["judge"] += 1
-            continue
-        hits = [(t["driver"], m) for t in d["turns"] if (m := dups.match(t["driver"])) is not None]
-        if hits:
-            dropped["near-duplicate of a scenario turn"] += 1
-            near += [{"id": d["id"], "line": line, "scenario_line": m[0], "score": round(m[1], 3)} for line, m in hits]
             continue
         kept.append(d)
     ids = sorted(d["id"] for d in kept)

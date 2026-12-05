@@ -1,0 +1,244 @@
+"""LoRA fine-tune of Qwen3-1.7B on the replayed dialogues, then merge and export to GGUF Q4_K_M.
+
+Runs in the training environment (docs/SETUP.md), not the project's uv environment:
+
+    bin/venv-train/Scripts/python.exe -I scripts/train_lora.py --data data/finetune/v1/dataset --out models/llm/ft/v1
+
+Each example's prompt is rendered with the model's own chat template and enable_thinking=False, exactly as
+llama-server renders it at runtime (`scripts/train_lora.py --check-template` compares the two); the loss is on
+the target tokens only. After training: greedy decoding on the validation examples (exact JSON match and call
+match), merge of the adapter, `convert_hf_to_gguf.py` -> f16 GGUF -> `llama-quantize` Q4_K_M.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import random
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+os.environ["USE_HUB_KERNELS"] = "NO"  # otherwise transformers downloads kernels from the Hub on its own
+os.environ["HF_HUB_OFFLINE"] = "1"
+os.environ.setdefault("HF_HOME", str(REPO / "bin" / "hf-home"))
+
+import torch  # noqa: E402
+from peft import LoraConfig, PeftModel, get_peft_model  # noqa: E402
+from transformers import AutoModelForCausalLM, AutoTokenizer  # noqa: E402
+
+BASE = REPO / "models" / "llm" / "qwen3-1.7b-hf"
+CONVERT = REPO / "bin" / "llama.cpp-src" / "llama.cpp-b12924" / "convert_hf_to_gguf.py"
+QUANTIZE = REPO / "bin" / "llama.cpp" / "llama-quantize.exe"
+TARGETS = ("q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj")
+
+
+def read_jsonl(path: Path) -> list[dict]:
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def prompt_text(tok, messages: list[dict]) -> str:
+    return tok.apply_chat_template(messages, tokenize=False, add_generation_prompt=True, enable_thinking=False)
+
+
+def encode(tok, row: dict) -> tuple[list[int], list[int]]:
+    p_ids = tok(prompt_text(tok, row["messages"]), add_special_tokens=False)["input_ids"]
+    t_ids = tok(row["target"] + tok.eos_token, add_special_tokens=False)["input_ids"]
+    return p_ids + t_ids, [-100] * len(p_ids) + t_ids
+
+
+def batches(rows: list[tuple[list[int], list[int]]], max_tokens: int, rng: random.Random) -> list[list[int]]:
+    """Indices grouped by length so that a batch holds at most `max_tokens` (padded) tokens; shuffled."""
+    order = sorted(range(len(rows)), key=lambda i: len(rows[i][0]))
+    out, cur, width = [], [], 0
+    for i in order:
+        w = max(width, len(rows[i][0]))
+        if cur and w * (len(cur) + 1) > max_tokens:
+            out.append(cur)
+            cur, w = [], len(rows[i][0])
+        cur.append(i)
+        width = w
+    if cur:
+        out.append(cur)
+    rng.shuffle(out)
+    return out
+
+
+def collate(rows, idx, pad_id, dev):
+    width = max(len(rows[i][0]) for i in idx)
+    ids = torch.full((len(idx), width), pad_id)
+    labels = torch.full((len(idx), width), -100)
+    mask = torch.zeros((len(idx), width), dtype=torch.long)
+    for b, i in enumerate(idx):
+        x, y = rows[i]
+        ids[b, : len(x)] = torch.tensor(x)
+        labels[b, : len(y)] = torch.tensor(y)
+        mask[b, : len(x)] = 1
+    return ids.to(dev), labels.to(dev), mask.to(dev)
+
+
+@torch.no_grad()
+def val_loss(model, rows, max_tokens, pad_id, dev, dtype) -> float:
+    model.eval()
+    total, n = 0.0, 0
+    for idx in batches(rows, max_tokens, random.Random(0)):
+        ids, labels, mask = collate(rows, idx, pad_id, dev)
+        with torch.autocast("cuda", dtype=dtype):
+            out = model(input_ids=ids, attention_mask=mask, labels=labels)
+        k = int((labels[:, 1:] != -100).sum())
+        total, n = total + out.loss.item() * k, n + k
+    model.train()
+    return total / max(n, 1)
+
+
+@torch.no_grad()
+def val_decode(model, tok, val: list[dict], dev, dtype, limit: int) -> dict:
+    """Greedy decoding of validation targets: exact JSON match and call match (no grammar here)."""
+    model.eval()
+    exact = call_ok = parsed = 0
+    rows = val[:limit]
+    misses = []
+    for row in rows:
+        enc = tok(prompt_text(tok, row["messages"]), return_tensors="pt", add_special_tokens=False).to(dev)
+        with torch.autocast("cuda", dtype=dtype):
+            out = model.generate(**enc, max_new_tokens=160, do_sample=False)
+        text = tok.decode(out[0, enc["input_ids"].shape[1] :], skip_special_tokens=True).strip()
+        exact += text == row["target"]
+        try:
+            got, want = json.loads(text), json.loads(row["target"])
+            parsed += 1
+            same = got.get("call") == want["call"] and got.get("in_scope") == want["in_scope"]
+            call_ok += same
+            if not same and len(misses) < 15:
+                misses.append({"id": row["id"], "want": want, "got": got})
+        except (json.JSONDecodeError, AttributeError):
+            pass
+    model.train()
+    n = len(rows)
+    return {"n": n, "exact": exact / n, "parsed": parsed / n, "call_and_scope": call_ok / n, "misses": misses}
+
+
+def export_gguf(merged: Path, gguf_out: Path) -> None:
+    f16 = gguf_out.with_name(gguf_out.stem + "-f16.gguf")
+    # convert_hf_to_gguf.py imports its sibling modules, so it runs without -I (pinned llama.cpp source, b12924)
+    subprocess.run([sys.executable, str(CONVERT), str(merged), "--outtype", "f16", "--outfile", str(f16)], check=True)
+    subprocess.run([str(QUANTIZE), str(f16), str(gguf_out), "Q4_K_M"], check=True)
+    f16.unlink()
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--data", type=Path, required=True, help="directory with train.jsonl and val.jsonl")
+    ap.add_argument("--out", type=Path, required=True, help="run directory (adapter, merged model, report)")
+    ap.add_argument("--gguf", type=Path, default=None, help="Q4_K_M output (default <out>/model-q4_k_m.gguf)")
+    ap.add_argument("--epochs", type=float, default=2.0)
+    ap.add_argument("--lr", type=float, default=2e-4)
+    ap.add_argument("--rank", type=int, default=16)
+    ap.add_argument("--alpha", type=int, default=32)
+    ap.add_argument("--dropout", type=float, default=0.05)
+    ap.add_argument("--batch-tokens", type=int, default=12000, help="padded tokens per optimizer step")
+    ap.add_argument("--dtype", default="bfloat16", choices=["bfloat16", "float16"])
+    ap.add_argument("--eval-every", type=int, default=100)
+    ap.add_argument("--decode-limit", type=int, default=300)
+    ap.add_argument("--max-steps", type=int, default=0, help="stop early (smoke runs)")
+    ap.add_argument("--seed", type=int, default=42)
+    args = ap.parse_args()
+
+    if not torch.cuda.is_available():
+        print("no GPU visible to torch")
+        return 1
+    dev, dtype = torch.device("cuda"), getattr(torch, args.dtype)
+    torch.manual_seed(args.seed)
+    args.out.mkdir(parents=True, exist_ok=True)
+    report: dict = {"args": {k: str(v) for k, v in vars(args).items()}, "torch": torch.__version__,
+                    "device": torch.cuda.get_device_name(0)}  # fmt: skip
+
+    tok = AutoTokenizer.from_pretrained(BASE)
+    pad_id = tok.pad_token_id if tok.pad_token_id is not None else tok.eos_token_id
+    train_rows, val_rows = read_jsonl(args.data / "train.jsonl"), read_jsonl(args.data / "val.jsonl")
+    train = [encode(tok, r) for r in train_rows]
+    val = [encode(tok, r) for r in val_rows]
+    lengths = sorted(len(x) for x, _ in train)
+    report["data"] = {
+        "train_examples": len(train), "val_examples": len(val),
+        "train_tokens": sum(lengths), "target_tokens": sum(sum(t != -100 for t in y) for _, y in train),
+        "len_p50": lengths[len(lengths) // 2], "len_max": lengths[-1],
+    }  # fmt: skip
+    print(json.dumps(report["data"]), flush=True)
+
+    model = AutoModelForCausalLM.from_pretrained(BASE, dtype=dtype).to(dev)
+    model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+    model.enable_input_require_grads()
+    lcfg = LoraConfig(r=args.rank, lora_alpha=args.alpha, lora_dropout=args.dropout, task_type="CAUSAL_LM",
+                      target_modules=list(TARGETS))  # fmt: skip
+    model = get_peft_model(model, lcfg)
+    report["trainable_params"] = sum(p.numel() for p in model.parameters() if p.requires_grad)
+
+    rng = random.Random(args.seed)
+    steps_per_epoch = len(batches(train, args.batch_tokens, random.Random(0)))
+    total = math.ceil(steps_per_epoch * args.epochs)
+    if args.max_steps:
+        total = min(total, args.max_steps)
+    warmup = max(1, total // 30)
+    opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=args.lr, weight_decay=0.0)
+    sched = torch.optim.lr_scheduler.LambdaLR(
+        opt, lambda s: min(1.0, (s + 1) / warmup) * 0.5 * (1 + math.cos(math.pi * min(s, total) / total))
+    )
+    scaler = torch.amp.GradScaler("cuda", enabled=dtype == torch.float16)
+    report.update(steps=total, steps_per_epoch=steps_per_epoch)
+    print(f"{total} steps ({steps_per_epoch}/epoch), {report['trainable_params']:,} trainable", flush=True)
+
+    model.train()
+    torch.cuda.reset_peak_memory_stats()
+    log, step, tokens, t0 = [], 0, 0, time.perf_counter()
+    queue: list[list[int]] = []
+    while step < total:
+        if not queue:
+            queue = batches(train, args.batch_tokens, rng)
+        idx = queue.pop()
+        ids, labels, mask = collate(train, idx, pad_id, dev)
+        with torch.autocast("cuda", dtype=dtype):
+            loss = model(input_ids=ids, attention_mask=mask, labels=labels).loss
+        scaler.scale(loss).backward()
+        scaler.unscale_(opt)
+        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+        scaler.step(opt)
+        scaler.update()
+        opt.zero_grad(set_to_none=True)
+        sched.step()
+        step += 1
+        tokens += int(mask.sum())
+        entry = {"step": step, "loss": round(loss.item(), 4), "lr": sched.get_last_lr()[0]}
+        if step % args.eval_every == 0 or step == total:
+            entry["val_loss"] = round(val_loss(model, val, args.batch_tokens, pad_id, dev, dtype), 4)
+        elapsed = time.perf_counter() - t0
+        entry["tok_s"] = round(tokens / elapsed)
+        log.append(entry)
+        if step % 10 == 0 or "val_loss" in entry:
+            eta = elapsed / step * (total - step)
+            print(json.dumps(entry), f"eta {eta / 60:.0f} min", flush=True)
+    report.update(train_s=round(time.perf_counter() - t0), peak_mem_gb=round(torch.cuda.max_memory_allocated() / 1e9, 2),
+                  log=log)  # fmt: skip
+    model.save_pretrained(args.out / "adapter")
+    report["val_decode"] = val_decode(model, tok, val_rows, dev, dtype, args.decode_limit)
+    print(json.dumps({k: v for k, v in report["val_decode"].items() if k != "misses"}), flush=True)
+    (args.out / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    del model, opt
+    torch.cuda.empty_cache()
+    base = AutoModelForCausalLM.from_pretrained(BASE, dtype=torch.bfloat16)
+    merged = PeftModel.from_pretrained(base, args.out / "adapter").merge_and_unload()
+    merged.save_pretrained(args.out / "merged", safe_serialization=True)
+    tok.save_pretrained(args.out / "merged")
+    gguf = args.gguf or args.out / "model-q4_k_m.gguf"
+    export_gguf(args.out / "merged", gguf)
+    print(f"exported {gguf}", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
