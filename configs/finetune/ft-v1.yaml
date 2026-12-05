@@ -1,7 +1,9 @@
-# Fine-tune comparison (docs/superpowers/plans/2026-12-06-fine-tune.md): a full copy of configs/default.yaml
-# (the loader has no inheritance) with only config_id and llm.model_path changed. LoRA fine-tune v1.
+# Fine-tune comparison (docs/superpowers/plans/2026-12-06-fine-tune.md): a full copy of
+# configs/bench/strix-igpu.yaml with only config_id, backend_label and llm.model_path changed. LoRA fine-tune v1.
+# Relative paths resolve against this file's directory. ASR, VAD and TTS run on the CPU.
+# LLM fully offloaded to the Radeon 8050S iGPU through llama.cpp's Vulkan backend.
 config_id: ft-v1
-backend_label: vulkan-igpu
+backend_label: "Strix Halo iGPU (Vulkan) · Q4 · LoRA v1"
 
 audio:
   sample_rate: 16000
@@ -59,4 +61,4 @@ server:
 fences_path: ../fences.yaml
 persona_path: ../persona.yaml
 trip_path: ../trip.yaml
-trip_live: true  # the demo's trip advances with the system clock
+trip_live: false  # benchmarks need the fixed clock and position
