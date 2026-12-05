@@ -134,6 +134,17 @@ the question still open: what should the interviewer have understood when the de
 - Q5: yes: the 48-hour comparison uses the deterministic scores; the judge is validated later with the author's labels.
 - Q6: still open (it asks for the author's own words, not a yes).
 
+### Concrete picks put to the author (5 December)
+
+| Item | Proposed | Author |
+|---|---|---|
+| Training base | `Qwen/Qwen3-1.7B` safetensors at commit `70d244cc` (4.08 GB, Apache-2.0) | **yes** — fetched through the manifest (`qwen3-1.7b-hf-*`), sha256 match Hugging Face |
+| Writer | `unsloth/Qwen3.5-35B-A3B-GGUF`, `Qwen3.5-35B-A3B-Q4_K_M.gguf` (22 GB, Apache-2.0), already on disk from `small-beats-large` (no download) | not selected — to ask again |
+| Judge | `unsloth/granite-4.0-h-small-GGUF`, `granite-4.0-h-small-Q4_K_M.gguf` (19.6 GB, Apache-2.0; IBM Granite family, a different family from the writer) | not selected — to ask again |
+| Training environment | separate venv like the `small-beats-large` spike: torch 2.9.1+rocm7.2.1, transformers 5.25.0, peft 0.22.0, accelerate 1.16.0; llama.cpp `convert_hf_to_gguf.py` at tag b12924 + `gguf` | not selected — to ask again |
+
+Without a writer there is no training data, and without the environment no training: steps 3–4 wait for these.
+
 ## 8. Constraints that still hold
 
 Repository private; commit only with the author's OK (D2), never push without it; no employer material; every model
