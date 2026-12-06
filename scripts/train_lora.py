@@ -162,13 +162,19 @@ def main() -> int:
     ap.add_argument("--max-steps", type=int, default=0, help="stop early (smoke runs)")
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--imatrix", type=int, default=0, help="quantise with an importance matrix from N training rows")
-    ap.add_argument("--export-only", type=Path, default=None,
-                    help="skip training: export this HF model dir (e.g. the base) to --gguf")  # fmt: skip
+    ap.add_argument("--export-only", action="store_true",
+                    help="skip training: export the base model to --gguf through the fine-tune's own save path")  # fmt: skip
     args = ap.parse_args()
     if args.export_only:
+        # Load and save_pretrained like the merged fine-tune: the base checkpoint also stores a tied lm_head,
+        # which the converter would write as a separate output tensor (token_embd then drops to Q4_K).
         tok = AutoTokenizer.from_pretrained(BASE)
+        base = AutoModelForCausalLM.from_pretrained(BASE, dtype=torch.bfloat16)
+        base.save_pretrained(args.out / "merged", safe_serialization=True)
+        tok.save_pretrained(args.out / "merged")
+        del base
         rows = read_jsonl(args.data / "train.jsonl")
-        export_gguf(args.export_only, args.gguf, calibration(tok, rows, args.imatrix) if args.imatrix else None)
+        export_gguf(args.out / "merged", args.gguf, calibration(tok, rows, args.imatrix) if args.imatrix else None)
         print(f"exported {args.gguf}")
         return 0
 
