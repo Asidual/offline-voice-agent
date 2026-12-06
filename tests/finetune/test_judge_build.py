@@ -96,3 +96,38 @@ def test_build_keeps_only_clean_judged_unique_dialogues(tmp_path):
     assert len(rows) == 6 and {r["id"][:6] for r in rows} == {"d00000", "d00004"}
     assert len(read_jsonl(tmp_path / "val.jsonl")) == 3  # one whole dialogue, never split across files
     assert rows[0]["messages"] and rows[0]["target"]
+
+
+class _FakeJudge:
+    def __init__(self, raw: str) -> None:
+        self.raw, self.calls = raw, 0
+
+    async def complete(self, messages, schema, temperature, max_tokens):
+        self.calls += 1
+        return self.raw
+
+
+def test_recheck_judges_only_rejected_dialogues_once_and_build_uses_the_last_verdict(tmp_path):
+    import asyncio
+
+    from ova.finetune.judge import judge_all
+
+    out = tmp_path / "verdicts.jsonl"
+    out.write_text(
+        json.dumps({"id": "d00000", "keep": True, "problems": [], "raw": ""}) + "\n"
+        + json.dumps({"id": "d00001", "keep": False, "problems": ["R3: x"], "raw": ""}) + "\n",
+        encoding="utf-8",
+    )  # fmt: skip
+    judge = _FakeJudge(verdicts(True, True, True))
+    records = [record("d00000"), record("d00001")]
+    counts = asyncio.run(judge_all(records, CFG, judge, out, concurrency=2, recheck=True))
+    assert counts == {"judged": 1, "kept": 1} and judge.calls == 1
+    asyncio.run(judge_all(records, CFG, judge, out, concurrency=2, recheck=True))
+    assert judge.calls == 1  # already rechecked: never judged a third time
+    stats = build(records, read_jsonl(out), NearDuplicates([]), tmp_path / "ds")
+    assert stats["kept_dialogues"] == 2
+
+
+def test_judge_is_told_that_an_empty_refusal_is_the_right_form():
+    system = judge_messages(record(), CFG)[0][0]["content"]
+    assert "in_scope false with call null, say \"\" and remember null is the correct reply" in system

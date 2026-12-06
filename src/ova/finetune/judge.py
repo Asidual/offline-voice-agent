@@ -69,7 +69,8 @@ Keys of a result:
 
 A reply is ok only if all of these hold:
 1. in_scope is right (false only for requests outside driving, the trip, weather, time, climate, media, calls \
-and the vehicle).
+and the vehicle). For a request outside those, in_scope false with call null, say "" and remember null is the \
+correct reply (the car then speaks its own refusal): mark it ok.
 2. call is right: the function and arguments that do what the driver asked, using the driver's values; null \
 when nothing applies, when the answer is already in the conversation, or when the request is unclear (then say \
 asks one short question). No invented values: a relative change ("warmer", "louder") needs a value said earlier \
@@ -79,7 +80,8 @@ exactly as in the result (an arrival time is not the time now; minutes are not k
 plain, in the driver's language, and offers nothing extra.
 4. remember is a short fact only when this driver line states a lasting personal preference; otherwise null.
 
-For every reply, write the problem first ("" if none), then ok. Then say whether the driver's lines sound like \
+A problem must name something the reply gets wrong; if the reply already does what you would ask of it, it \
+is ok. For every reply, write the problem first ("" if none), then ok. Then say whether the driver's lines sound like \
 natural speech from a real driver."""
 
 
@@ -125,12 +127,23 @@ def verdict_ok(raw: str, ids: list[str]) -> tuple[bool, list[str]]:
     return not problems, problems
 
 
-async def judge_all(records: list[dict], cfg: AppConfig, client, out: Path, concurrency: int) -> dict[str, int]:
-    """Judge every usable record not yet in `out` (resumable): one line {id, keep, problems, raw} each."""
-    done = set()
+async def judge_all(
+    records: list[dict], cfg: AppConfig, client, out: Path, concurrency: int, recheck: bool = False
+) -> dict[str, int]:
+    """Judge every usable record not yet in `out` (resumable): one line {id, keep, problems, raw} each.
+    recheck: judge again, once, only the records whose verdict is not keep (after a judge prompt fix); the new
+    line is appended with "recheck": true and, being last, is the one `build` uses."""
+    last: dict[str, dict] = {}
     if out.exists():
-        done = {json.loads(line)["id"] for line in out.read_text(encoding="utf-8").splitlines() if line.strip()}
-    todo = [r for r in records if not r["problems"] and r["id"] not in done]
+        for line in out.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                v = json.loads(line)
+                last[v["id"]] = v
+    if recheck:
+        todo = [r for r in records if not r["problems"] and r["id"] in last
+                and not last[r["id"]]["keep"] and not last[r["id"]].get("recheck")]  # fmt: skip
+    else:
+        todo = [r for r in records if not r["problems"] and r["id"] not in last]
     sem = asyncio.Semaphore(concurrency)
     counts = {"judged": 0, "kept": 0}
 
@@ -143,7 +156,10 @@ async def judge_all(records: list[dict], cfg: AppConfig, client, out: Path, conc
                 raw = json.dumps({"error": repr(exc)})
         keep, problems = verdict_ok(raw, ids)
         with out.open("a", encoding="utf-8") as f:
-            f.write(json.dumps({"id": record["id"], "keep": keep, "problems": problems, "raw": raw}, ensure_ascii=False) + "\n")
+            line = {"id": record["id"], "keep": keep, "problems": problems, "raw": raw}
+            if recheck:
+                line["recheck"] = True
+            f.write(json.dumps(line, ensure_ascii=False) + "\n")
         counts["judged"] += 1
         counts["kept"] += keep
         if counts["judged"] % 25 == 0:

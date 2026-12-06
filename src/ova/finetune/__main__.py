@@ -50,7 +50,9 @@ def judge_cmd(args: argparse.Namespace) -> int:
 
         async def run() -> dict[str, int]:
             try:
-                return await judge_all(records, cfg, client, args.out / "verdicts.jsonl", args.concurrency)
+                return await judge_all(
+                    records, cfg, client, args.out / "verdicts.jsonl", args.concurrency, recheck=args.recheck
+                )
             finally:
                 await client.aclose()
 
@@ -114,6 +116,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--concurrency", type=int, default=4)
     p.add_argument("--slot-ctx", type=int, default=8192)
     p.add_argument("--judge-model", type=Path, default=JUDGE_MODEL)
+    p.add_argument("--recheck", action="store_true", help="judge the rejected dialogues once more")
     p = sub.add_parser("build", help="assemble train.jsonl / val.jsonl")
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--seed", type=int, default=0)
