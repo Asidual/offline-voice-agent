@@ -17,13 +17,13 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 os.environ["HF_HUB_OFFLINE"] = "1"
 
-from transformers import AutoTokenizer  # noqa: E402
+from transformers import AutoTokenizer
 
 
 def server_prompt(port: int, messages: list[dict]) -> str:
     body = json.dumps({"messages": messages, "chat_template_kwargs": {"enable_thinking": False}}).encode()
     req = urllib.request.Request(f"http://127.0.0.1:{port}/apply-template", body, {"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=30) as resp:  # noqa: S310 - localhost only
+    with urllib.request.urlopen(req, timeout=30) as resp:
         return json.load(resp)["prompt"]
 
 

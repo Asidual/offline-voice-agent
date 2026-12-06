@@ -27,13 +27,14 @@ os.environ["USE_HUB_KERNELS"] = "NO"  # otherwise transformers downloads kernels
 os.environ["HF_HUB_OFFLINE"] = "1"
 os.environ.setdefault("HF_HOME", str(REPO / "bin" / "hf-home"))
 
-import torch  # noqa: E402
-from peft import LoraConfig, PeftModel, get_peft_model  # noqa: E402
-from transformers import AutoModelForCausalLM, AutoTokenizer  # noqa: E402
+import torch
+from peft import LoraConfig, PeftModel, get_peft_model
+from transformers import AutoModelForCausalLM, AutoTokenizer
 
 BASE = REPO / "models" / "llm" / "qwen3-1.7b-hf"
 CONVERT = REPO / "bin" / "llama.cpp-src" / "llama.cpp-b12924" / "convert_hf_to_gguf.py"
 QUANTIZE = REPO / "bin" / "llama.cpp" / "llama-quantize.exe"
+IMATRIX = REPO / "bin" / "llama.cpp" / "llama-imatrix.exe"
 TARGETS = ("q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj")
 
 
@@ -122,12 +123,26 @@ def val_decode(model, tok, val: list[dict], dev, dtype, limit: int) -> dict:
     return {"n": n, "exact": exact / n, "parsed": parsed / n, "call_and_scope": call_ok / n, "misses": misses}
 
 
-def export_gguf(merged: Path, gguf_out: Path) -> None:
+def export_gguf(merged: Path, gguf_out: Path, calib: list[str] | None = None) -> None:
+    """HF model dir -> f16 GGUF -> Q4_K_M; with `calib`, the quantisation uses an importance matrix computed
+    by llama-imatrix on those texts (training prompts and targets, never scenario text)."""
     f16 = gguf_out.with_name(gguf_out.stem + "-f16.gguf")
     # convert_hf_to_gguf.py imports its sibling modules, so it runs without -I (pinned llama.cpp source, b12924)
     subprocess.run([sys.executable, str(CONVERT), str(merged), "--outtype", "f16", "--outfile", str(f16)], check=True)
-    subprocess.run([str(QUANTIZE), str(f16), str(gguf_out), "Q4_K_M"], check=True)
+    cmd = [str(QUANTIZE)]
+    if calib:
+        text = gguf_out.with_name(gguf_out.stem + "-calib.txt")
+        text.write_text("\n\n".join(calib), encoding="utf-8")
+        imatrix = gguf_out.with_name(gguf_out.stem + "-imatrix.gguf")
+        subprocess.run([str(IMATRIX), "-m", str(f16), "-f", str(text), "-o", str(imatrix), "-ngl", "99", "-c", "2048"],
+                       check=True)  # fmt: skip
+        cmd += ["--imatrix", str(imatrix)]
+    subprocess.run([*cmd, str(f16), str(gguf_out), "Q4_K_M"], check=True)
     f16.unlink()
+
+
+def calibration(tok, rows: list[dict], n: int) -> list[str]:
+    return [prompt_text(tok, r["messages"]) + r["target"] for r in rows[:n]]
 
 
 def main() -> int:
@@ -146,7 +161,16 @@ def main() -> int:
     ap.add_argument("--decode-limit", type=int, default=300)
     ap.add_argument("--max-steps", type=int, default=0, help="stop early (smoke runs)")
     ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--imatrix", type=int, default=0, help="quantise with an importance matrix from N training rows")
+    ap.add_argument("--export-only", type=Path, default=None,
+                    help="skip training: export this HF model dir (e.g. the base) to --gguf")  # fmt: skip
     args = ap.parse_args()
+    if args.export_only:
+        tok = AutoTokenizer.from_pretrained(BASE)
+        rows = read_jsonl(args.data / "train.jsonl")
+        export_gguf(args.export_only, args.gguf, calibration(tok, rows, args.imatrix) if args.imatrix else None)
+        print(f"exported {args.gguf}")
+        return 0
 
     if not torch.cuda.is_available():
         print("no GPU visible to torch")
@@ -235,7 +259,7 @@ def main() -> int:
     merged.save_pretrained(args.out / "merged", safe_serialization=True)
     tok.save_pretrained(args.out / "merged")
     gguf = args.gguf or args.out / "model-q4_k_m.gguf"
-    export_gguf(args.out / "merged", gguf)
+    export_gguf(args.out / "merged", gguf, calibration(tok, train_rows, args.imatrix) if args.imatrix else None)
     print(f"exported {gguf}", flush=True)
     return 0
 
