@@ -38,6 +38,16 @@ IMATRIX = REPO / "bin" / "llama.cpp" / "llama-imatrix.exe"
 TARGETS = ("q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj")
 
 
+def keep_awake() -> None:
+    """Ask Windows not to sleep on idle while this process runs (reverted when it exits; no setting changes).
+    A standby froze an earlier run for hours. Closing the lid still suspends the machine."""
+    if sys.platform == "win32":
+        import ctypes
+
+        es_continuous, es_system_required = 0x80000000, 0x00000001
+        ctypes.windll.kernel32.SetThreadExecutionState(es_continuous | es_system_required)
+
+
 def read_jsonl(path: Path) -> list[dict]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
@@ -50,6 +60,17 @@ def encode(tok, row: dict) -> tuple[list[int], list[int]]:
     p_ids = tok(prompt_text(tok, row["messages"]), add_special_tokens=False)["input_ids"]
     t_ids = tok(row["target"] + tok.eos_token, add_special_tokens=False)["input_ids"]
     return p_ids + t_ids, [-100] * len(p_ids) + t_ids
+
+
+def target_loss(model, ids, mask, labels):
+    """Mean cross-entropy over the target tokens. The vocabulary projection runs on the target positions only:
+    full-sequence logits (152k vocabulary, fp32) took most of the memory, and on this iGPU an allocation past
+    the shared-memory limit failed silently (frozen loss, garbage weights) instead of raising."""
+    inner = model.get_base_model() if hasattr(model, "get_base_model") else model
+    hidden = inner.model(input_ids=ids, attention_mask=mask).last_hidden_state
+    keep = labels[:, 1:] != -100
+    logits = inner.lm_head(hidden[:, :-1][keep]).float()
+    return torch.nn.functional.cross_entropy(logits, labels[:, 1:][keep])
 
 
 def batches(rows: list[tuple[list[int], list[int]]], max_tokens: int, rng: random.Random) -> list[list[int]]:
@@ -89,9 +110,9 @@ def val_loss(model, rows, max_tokens, pad_id, dev, dtype) -> float:
     for idx in batches(rows, max_tokens, random.Random(0)):
         ids, labels, mask = collate(rows, idx, pad_id, dev)
         with torch.autocast("cuda", dtype=dtype):
-            out = model(input_ids=ids, attention_mask=mask, labels=labels)
+            loss = target_loss(model, ids, mask, labels)
         k = int((labels[:, 1:] != -100).sum())
-        total, n = total + out.loss.item() * k, n + k
+        total, n = total + loss.item() * k, n + k
     model.train()
     return total / max(n, 1)
 
@@ -165,6 +186,7 @@ def main() -> int:
     ap.add_argument("--export-only", action="store_true",
                     help="skip training: export the base model to --gguf through the fine-tune's own save path")  # fmt: skip
     args = ap.parse_args()
+    keep_awake()
     if args.export_only:
         # Load and save_pretrained like the merged fine-tune: the base checkpoint also stores a tied lm_head,
         # which the converter would write as a separate output tensor (token_embd then drops to Q4_K).
@@ -225,6 +247,7 @@ def main() -> int:
     model.train()
     torch.cuda.reset_peak_memory_stats()
     log, step, tokens, t0 = [], 0, 0, time.perf_counter()
+    losses: list[float] = []
     queue: list[list[int]] = []
     while step < total:
         if not queue:
@@ -232,7 +255,7 @@ def main() -> int:
         idx = queue.pop()
         ids, labels, mask = collate(train, idx, pad_id, dev)
         with torch.autocast("cuda", dtype=dtype):
-            loss = model(input_ids=ids, attention_mask=mask, labels=labels).loss
+            loss = target_loss(model, ids, mask, labels)
         scaler.scale(loss).backward()
         scaler.unscale_(opt)
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
@@ -242,6 +265,14 @@ def main() -> int:
         sched.step()
         step += 1
         tokens += int(mask.sum())
+        # Guard against the silent-failure mode seen on this GPU: a loss that never changes or exploding weights.
+        losses.append(loss.item())
+        if not math.isfinite(losses[-1]) or (len(losses) >= 4 and len(set(losses[-4:])) == 1):
+            raise RuntimeError(f"training is not progressing (losses {losses[-4:]}); see the docstring of target_loss")
+        if step == 1 or step % 50 == 0:
+            biggest = max(float(p.detach().abs().max()) for p in model.parameters() if p.requires_grad)
+            if not biggest < 100:
+                raise RuntimeError(f"LoRA weights out of range at step {step}: max |w| = {biggest}")
         entry = {"step": step, "loss": round(loss.item(), 4), "lr": sched.get_last_lr()[0]}
         if step % args.eval_every == 0 or step == total:
             entry["val_loss"] = round(val_loss(model, val, args.batch_tokens, pad_id, dev, dtype), 4)
