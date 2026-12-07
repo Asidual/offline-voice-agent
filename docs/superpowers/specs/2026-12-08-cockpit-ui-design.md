@@ -108,8 +108,8 @@ agree. When `metrics` arrives, the page redraws the turn's bars from `metrics.ti
 | `partial`, `transcript` (existing) | as today | | heard panel, teal caption |
 | `rules` (new) | after the fences pre-check, and after each post-check that hits | `stage: "pre"\|"post"`, `hit: null \| {rule, kind}` | rules panel, Rules lane; a hit turns the core rose and marks Model/Action as skipped |
 | `context` (new) | at each LLM request | `pass`, `facts: [str]`, `history_turns: int` | "using: n facts, m past turns" under Decision |
-| `llm_delta` (new) | each streamed chunk | `pass`, `text` | the four-row form, token pulses in the core, Model lane |
-| `llm_done` (new) | end of each pass | `pass`, `gen_tokens`, `decode_tps` | Model lane label; the stamp's "token n of m" |
+| `llm_delta` (new) | each streamed chunk | `pass`, `i` (1-based chunk index in the pass), `text` | the four-row form, token pulses in the core, Model lane |
+| `llm_done` (new) | end of each pass | `pass`, `gen_tokens`, `decode_tps`, `header_at` (the `i` at which `in_scope` and `call` were complete, or null) | Model lane label; the stamp's "token n of m" |
 | `tool_call` (existing, extended) | a call ran | adds `t_ms`, `pass`, `result` (tool data or error code) | Action / Looked up panel, Action lane, tile highlight |
 | `pending_call` (existing, extended) | a gated call is held | adds `t_ms` | held gate (dashed), core stops with a dashed ring |
 | `answer` (new) | the code resolves a held call | `answer: "yes"\|"no"`, `call: {name, arguments}` | "Your answer · Code", gate released or cancelled, Model lane "not called, 0 tokens" |
@@ -170,8 +170,9 @@ microphone stream that is sent to the server.
 
 ### Server pieces
 
-- `pipeline/turn.py` and `pipeline/session.py` emit the new events through the existing sink; the trace and its
-  values are unchanged.
+- `pipeline/turn.py` and `pipeline/session.py` emit the new events through the existing sink. Existing trace events and
+  values are unchanged (the report's numbers stay comparable); typed turns add one value, `typed_text`, so the session
+  files have the typed words (voice turns already carry `transcript`).
 - `server/recorder.py` (new): wraps the client sink, writes `events.jsonl`, `metrics.csv` and `transcript.md`; a write
   failure is logged and never ends the session (as for traces).
 - `server/app.py`: routes `/`, `/engineering`, `/api/scenery`; the `trip` ticker; the `record` and `trip_restart`
