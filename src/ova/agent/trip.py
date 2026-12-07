@@ -4,15 +4,19 @@ One invented route (`configs/trip.yaml`): places with km marks from km 0 and the
 The vehicle state holds the trip: `destination`, `trip_from_km` (route km mark where the trip started),
 `trip_km_done` and `clock` (HH:MM). A destination on the route is `|D - S|` km away in the direction of
 travel; any other destination is `default_distance_km` away, off the route (the position stays at the
-start mark). Tests and benchmarks use the fixed state; the demo's live mode takes the clock from the
-system and advances the position at `speed_kmh` from the moment the trip started.
+start mark). Tests and benchmarks use the fixed state. The demo's live mode takes the clock from a
+callable (the system clock, or a `SimClock` that runs `scale` times faster and can be paused) and advances
+the position at `speed_kmh` from the moment the trip started. It starts at `start_place` (default: the
+route start) and heads for the last place of the route (from the last place: the first).
+`Trip.snapshot` is the read-only view of the trip that the demo's cockpit shows.
 """
 
 from __future__ import annotations
 
+import time
 import unicodedata
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 from itertools import pairwise
 from pathlib import Path
 from typing import Literal
@@ -87,22 +91,72 @@ def _hhmm(minutes: int) -> str:
     return f"{minutes // 60:02d}:{minutes % 60:02d}"
 
 
+class SimClock:
+    """A pausable clock that runs `scale` times faster than real time: `() -> datetime`.
+
+    Returns `start` plus the unpaused real seconds since creation, times `scale`.
+    """
+
+    def __init__(
+        self, start: datetime, scale: float, monotonic: Callable[[], float] = time.monotonic
+    ) -> None:
+        self.start, self.scale, self._monotonic = start, scale, monotonic
+        self._elapsed = 0.0  # real seconds run before the current stretch
+        self._since: float | None = monotonic()  # start of the current stretch; None while paused
+
+    @property
+    def paused(self) -> bool:
+        return self._since is None
+
+    def pause(self) -> None:
+        if self._since is not None:
+            self._elapsed += self._monotonic() - self._since
+            self._since = None
+
+    def resume(self) -> None:
+        if self._since is None:
+            self._since = self._monotonic()
+
+    def __call__(self) -> datetime:
+        real = self._elapsed + (0.0 if self._since is None else self._monotonic() - self._since)
+        return self.start + timedelta(seconds=real * self.scale)
+
+
 class Trip:
     def __init__(
-        self, cfg: TripCfg, live: bool = False, now: Callable[[], datetime] = datetime.now
+        self,
+        cfg: TripCfg,
+        live: bool = False,
+        now: Callable[[], datetime] = datetime.now,
+        start_place: str | None = None,
     ) -> None:
         self.cfg, self.live, self._now = cfg, live, now
         self._marks = {_key(w.place): w.km for w in cfg.route}
         self._anchor: datetime | None = None  # live mode: when the current trip started
+        self._start_km = 0
+        if start_place is not None:
+            if _key(start_place) not in self._marks:
+                raise ValueError(f"trip_start_place {start_place} is not on the route")
+            self._start_km = self._marks[_key(start_place)]
+
+    def pause(self) -> None:
+        if isinstance(self._now, SimClock):
+            self._now.pause()
+
+    def resume(self) -> None:
+        if isinstance(self._now, SimClock):
+            self._now.resume()
 
     # --- state changes ------------------------------------------------------------------
 
     def start_session(self, state: VehicleState) -> None:
-        """Live mode only: the demo starts on the default route, at its start, now."""
+        """Live mode only: the demo starts at the start place, heading for the route's last place (the first, from the last), now."""
         if not self.live:
             return
-        state.destination = self.cfg.route[-1].place
-        state.trip_from_km, state.trip_km_done = 0, 0
+        first, last = self.cfg.route[0], self.cfg.route[-1]
+        # North (the route's last place) unless the start is already there: then the first place.
+        state.destination = (first if self._start_km >= last.km else last).place
+        state.trip_from_km, state.trip_km_done = self._start_km, 0
         self._anchor = self._now()
         state.clock = _hhmm(self._anchor.hour * 60 + self._anchor.minute)
 
@@ -164,6 +218,27 @@ class Trip:
             band = self._weather(state.destination, eta)
             data = {"place": state.destination, "at": eta, "sky": band.sky, "temp_c": band.temp_c}
         return ToolResult(ok=True, data=data)
+
+    def snapshot(self, state: VehicleState) -> dict:
+        """The trip as the cockpit shows it (advances a live trip first)."""
+        self._advance(state)
+        mark = self._dest_mark(state)
+        eta = self.read(state, "trip_eta")
+        pos = None if state.destination is not None and mark is None else self._position(state)
+        heading = None if mark is None else ("north" if mark > state.trip_from_km else "south")
+        return {
+            "from": next((w.place for w in self.cfg.route if w.km == state.trip_from_km), None),
+            "to": state.destination,
+            "km_done": state.trip_km_done,
+            "km_total": 0 if state.destination is None else self._total(state),
+            "clock": state.clock,
+            "eta": eta.data["eta"] if eta.ok else None,
+            "speed_kmh": self.cfg.speed_kmh,
+            "time_scale": self._now.scale if isinstance(self._now, SimClock) else 1.0,
+            "fixed": not self.live,
+            "position_km": pos,
+            "heading": heading,
+        }
 
     # --- geometry -----------------------------------------------------------------------
 

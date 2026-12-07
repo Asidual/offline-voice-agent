@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class _Cfg(BaseModel):
@@ -95,6 +95,11 @@ class AppConfig(_Cfg):
     # Demo only: the trip follows the system clock and advances in real time (ova.agent.trip).
     # Benchmarks refuse it, so their runs stay reproducible.
     trip_live: bool = False
+    # Live demo only: the trip runs `trip_time_scale` times faster than real time, starts at a place on
+    # the route (default: the route start) and at a simulated clock time HH:MM today (default: now).
+    trip_time_scale: float = Field(default=1.0, gt=0)
+    trip_start_place: str | None = None
+    trip_start_clock: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
 
 
 class Persona(_Cfg):

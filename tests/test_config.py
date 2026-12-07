@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from pydantic import ValidationError
 
 from ova.config import load_config, load_persona
 
@@ -51,3 +52,31 @@ def test_default_config_points_at_fetched_audio_models_and_user_voices():
     assert cfg.tts.model_dir == root / "models" / "tts" / "piper"
     assert cfg.tts_user is not None
     assert cfg.tts_user.model_dir == root / "models" / "tts" / "piper-users"
+
+
+def _with(tmp_path, **top):
+    raw = yaml.safe_load(Path("configs/default.yaml").read_text(encoding="utf-8"))
+    raw.update(top)
+    p = tmp_path / "c.yaml"
+    p.write_text(yaml.safe_dump(raw), encoding="utf-8")
+    return load_config(p)
+
+
+def test_demo_trip_defaults():
+    for name in ("default", "demo-base"):
+        cfg = load_config(Path(f"configs/{name}.yaml"))
+        assert (cfg.trip_time_scale, cfg.trip_start_place, cfg.trip_start_clock) == (8, "Salò", "21:00")
+
+
+def test_trip_time_scale_must_be_positive(tmp_path):
+    assert _with(tmp_path, trip_time_scale=2.5).trip_time_scale == 2.5
+    with pytest.raises(ValidationError):
+        _with(tmp_path, trip_time_scale=0)
+
+
+def test_trip_start_clock_must_be_hhmm(tmp_path):
+    assert _with(tmp_path, trip_start_clock="09:05").trip_start_clock == "09:05"
+    with pytest.raises(ValidationError):
+        _with(tmp_path, trip_start_clock="9pm")
+    with pytest.raises(ValidationError):
+        _with(tmp_path, trip_start_clock="24:00")

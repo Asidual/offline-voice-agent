@@ -62,3 +62,7 @@ fences_path: fences.yaml
 persona_path: persona.yaml
 trip_path: trip.yaml
 trip_live: true  # the demo's trip advances with the system clock
+# Only the live demo reads these: the trip runs 8x faster than real time from Salò at 21:00 (simulated).
+trip_time_scale: 8
+trip_start_place: Salò
+trip_start_clock: "21:00"

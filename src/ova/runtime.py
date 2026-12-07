@@ -9,12 +9,13 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Callable
+from datetime import datetime
 
 from ova.agent.confirm import Confirm
 from ova.agent.fences import Fences
 from ova.agent.grammar import build_gbnf
 from ova.agent.memory import Memory
-from ova.agent.trip import Trip, load_trip
+from ova.agent.trip import SimClock, Trip, load_trip
 from ova.agent.vehicle import FUNCTIONS, VehicleState
 from ova.config import AppConfig, load_persona
 from ova.engines.asr import MoonshineASR
@@ -57,11 +58,22 @@ class Runtime:
             grammar=self.grammar,
             splitter_cfg=cfg.splitter,
             first_token_budget_ms=cfg.llm.first_token_budget_ms,
-            trip=Trip(self.trip_cfg, live=cfg.trip_live),
+            trip=self._trip(),
             confirm=self.confirm,
         )
         deps.trip.start_session(deps.vehicle)
         return deps, SileroVAD(cfg.vad), self.asr
+
+    def _trip(self) -> Trip:
+        cfg = self.cfg
+        if not cfg.trip_live:
+            return Trip(self.trip_cfg)
+        start = datetime.now()
+        if cfg.trip_start_clock is not None:
+            hour, minute = cfg.trip_start_clock.split(":")
+            start = start.replace(hour=int(hour), minute=int(minute), second=0, microsecond=0)
+        clock = SimClock(start, cfg.trip_time_scale)  # one per session
+        return Trip(self.trip_cfg, live=True, now=clock, start_place=cfg.trip_start_place)
 
     async def aclose(self) -> None:
         await self.llm.aclose()
