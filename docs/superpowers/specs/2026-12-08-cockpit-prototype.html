@@ -1,0 +1,833 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Asid: in-car preview v2 (throwaway spike)</title>
+<style>
+:root {
+  --night: #0E1A24; --deep: #0A1520; --panel: #132536; --line: #2A4762;
+  --amber: #F2B35B; --teal: #6FC3C9; --rose: #E77A8A; --ink: #E8EEF2; --mute: #93A9BB;
+  --hud: Bahnschrift, "DIN Alternate", "Segoe UI Variable Display", system-ui, sans-serif;
+  --mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
+}
+* { box-sizing: border-box; }
+html { font-size: clamp(11px, min(1.85vh, 1.04vw), 20px); }
+html, body { margin: 0; height: 100%; background: var(--deep); color: var(--ink); font-family: var(--hud); }
+body { font-size: 1rem; }
+body { display: grid; grid-template-rows: 1fr auto; overflow: hidden; }
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+.num { font-variant-numeric: tabular-nums; }
+
+/* ---------- windshield ---------- */
+.scene { position: relative; min-height: 0; }
+#road { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.overlay { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(15rem, 26vw) 1fr minmax(18rem, 31vw); grid-template-rows: auto 1fr; gap: 0.7rem 1.4rem; padding: 1rem 1.5rem 0.7rem; }
+
+.topbar { grid-column: 1 / -1; display: flex; align-items: center; gap: 1.3rem; }
+.who { display: flex; align-items: baseline; gap: 0.7rem; white-space: nowrap; }
+.who b { font-size: 1.7rem; font-weight: 700; font-stretch: 87.5%; }
+.who span { color: var(--mute); font-size: 0.9rem; }
+.trip { flex: 1; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 0.7rem; color: var(--mute); font-size: 0.85rem; }
+.trip-line { position: relative; height: 1.2rem; }
+.trip-line::before { content: ""; position: absolute; left: 0; right: 0; top: 0.5rem; height: 3px; background: var(--line); }
+#trip-done { position: absolute; left: 0; top: 0.5rem; height: 3px; background: var(--mute); }
+.trip-line .stop { position: absolute; top: 4px; width: 0.7rem; height: 0.7rem; margin-left: -0.35rem; border-radius: 50%; background: var(--night); border: 2px solid var(--mute); }
+#trip-car { position: absolute; top: 2px; width: 1rem; height: 1rem; margin-left: -0.5rem; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0.7rem rgba(232,238,242,.6); }
+.trip-line .lbl { position: absolute; top: 1.3rem; transform: translateX(-50%); white-space: nowrap; font-size: 0.75rem; }
+#trip-left { color: var(--ink); }
+.top-right { display: flex; gap: 0.5rem; align-items: center; }
+.top-right .clock { font-size: 1.3rem; font-weight: 600; margin-right: 0.3rem; }
+.btn { background: var(--panel); border: 2px solid var(--line); border-radius: 1.1rem; padding: 0.35rem 0.8rem; cursor: pointer; font-size: 0.85rem; }
+.btn:hover { border-color: var(--mute); }
+.btn[aria-pressed="true"] { border-color: var(--ink); }
+#mic[aria-pressed="true"] { border-color: var(--teal); color: var(--teal); }
+.btn:disabled { opacity: .45; cursor: default; }
+
+.tunnel-badge { position: absolute; left: 50%; top: 4.2rem; transform: translateX(-50%); background: var(--panel); border: 2px solid var(--line); border-radius: 1.1rem; padding: 0.35rem 0.9rem; font-size: 0.9rem; white-space: nowrap; opacity: 0; transition: opacity .4s; }
+body.tunnel .tunnel-badge { opacity: 1; }
+
+.col { display: flex; flex-direction: column; gap: 0.7rem; justify-content: safe center; min-height: 0; overflow: hidden; }
+.panel { background: var(--panel); border: 2px solid var(--line); border-radius: 0.6rem; padding: 0.6rem 0.9rem 0.7rem; transition: border-color .25s, opacity .25s; opacity: .4; position: relative; }
+.panel.on { opacity: 1; }
+.panel.live { border-color: var(--mute); }
+.panel.live::before { content: ""; position: absolute; left: -2px; top: 0.5rem; bottom: 0.5rem; width: 5px; border-radius: 3px; background: var(--owner, var(--ink)); }
+.panel.dim { opacity: .4; }
+.panel.blocked { border-color: var(--rose); }
+.panel.held { border: 3px dashed var(--amber); }
+.panel.released { border: 3px solid var(--ink); }
+.panel h2 { margin: 0 0 0.4rem; font-size: 0.9rem; font-weight: 600; color: var(--mute); display: flex; align-items: center; gap: 0.5rem; }
+.panel h2 .ms { margin-left: auto; font-weight: 600; color: var(--ink); font-size: 1rem; }
+.owner { font-size: 0.75rem; font-weight: 600; padding: 2px 0.4rem; border-radius: 4px; border: 2px solid currentColor; }
+.owner.code { color: var(--ink); }
+.owner.model { color: var(--amber); }
+.owner.asr { color: var(--teal); }
+#p-heard { --owner: var(--teal); }
+#p-decide { --owner: var(--amber); }
+#p-rules, #p-act { --owner: var(--ink); }
+.panel .body { font-size: 1.15rem; line-height: 1.35; min-height: 1.35em; }
+.panel .body.small { font-size: 1.05rem; }
+.partial { color: var(--teal); font-style: italic; }
+.heard-final { color: var(--teal); }
+.verdict { display: flex; gap: 0.5rem; align-items: baseline; flex-wrap: wrap; }
+.verdict .mark { font-weight: 700; }
+.no .mark { color: var(--rose); }
+.note { color: var(--mute); font-size: 0.9rem; margin-top: 0.3rem; line-height: 1.35; }
+.rule { font-family: var(--mono); font-size: 0.9rem; color: var(--ink); margin-top: 0.3rem; }
+.chip { display: inline-block; font-size: 0.8rem; font-weight: 600; padding: 3px 0.5rem; border-radius: 0.3rem; margin-top: 0.4rem; }
+.chip.held { color: var(--amber); border: 2px dashed var(--amber); }
+.chip.released { color: var(--deep); background: var(--ink); }
+.fn { font-family: var(--mono); font-size: 1rem; color: var(--amber); }
+.result { font-size: 1.2rem; font-weight: 600; margin-top: 0.3rem; }
+
+/* JSON as a four-row form */
+.form { display: grid; grid-template-columns: auto 1fr; gap: 4px 0.6rem; margin-top: 0.5rem; font-family: var(--mono); font-size: 0.9rem; line-height: 1.4; }
+.form .k { color: #6E869A; }
+.form .v { color: var(--ink); overflow-wrap: break-word; min-height: 1.4em; }
+.form .v.call { color: var(--amber); }
+.form .v.fixed { color: #6E869A; }
+.form .row-call.locked { outline: 2px solid var(--amber); outline-offset: 2px; border-radius: 3px; }
+.cursor { display: inline-block; width: .55em; height: 1.05em; vertical-align: text-bottom; background: var(--amber); animation: blink 1s steps(2) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+.legend { font-size: 0.75rem; color: var(--mute); margin-top: 0.4rem; }
+.stamp { margin-top: 0.5rem; font-size: 0.9rem; color: var(--amber); font-weight: 600; }
+.pass1 { font-size: 0.85rem; color: var(--mute); margin-top: 0.3rem; font-family: var(--mono); }
+
+.center { display: grid; grid-template-rows: 1fr auto auto; justify-items: center; min-height: 0; }
+#core { width: 100%; height: 100%; min-height: 0; display: block; }
+.state { font-size: 1.1rem; font-weight: 600; padding: 4px 0.8rem; border-radius: 0.9rem; border: 2px solid var(--line); background: var(--deep); color: var(--mute); }
+.state[data-s="listening"] { color: var(--teal); border-color: var(--teal); }
+.state[data-s="thinking"], .state[data-s="speaking"], .state[data-s="held"] { color: var(--amber); border-color: var(--amber); }
+.state[data-s="blocked"] { color: var(--rose); border-color: var(--rose); }
+.caption { min-height: 2.6em; max-width: 30ch; margin-top: 0.5rem; padding: 2px 0.7rem; border-radius: 0.6rem; background: rgba(10,21,32,.72); text-align: center; font-size: 1.5rem; line-height: 1.3; font-weight: 600; }
+.caption .user { color: var(--teal); }
+.caption .spoken { color: var(--amber); }
+.caption .unspoken { color: #5E7488; }
+.sentences { display: flex; gap: 0.4rem; justify-content: center; min-height: 1.5rem; margin-top: 0.3rem; }
+.sent { font-size: 0.75rem; padding: 3px 0.5rem; border-radius: 0.3rem; border: 2px solid var(--line); color: var(--mute); }
+.sent[data-s="synth"] { border-color: var(--mute); color: var(--ink); }
+.sent[data-s="play"] { border-color: var(--amber); color: var(--amber); }
+.sent[data-s="done"] { opacity: .5; }
+
+body:not(.internals) .eng { display: none !important; }
+
+/* ---------- dashboard ---------- */
+.dash { background: #08111A; border-top: 2px solid var(--line); padding: 0.6rem 1.5rem 0.6rem; display: grid; grid-template-columns: 1fr auto; gap: 0.5rem 1.4rem; }
+.timeline { grid-column: 1 / -1; display: grid; grid-template-columns: 8.5rem 1fr; gap: 4px 0.6rem; align-items: center; }
+.timeline .ln { color: var(--mute); font-size: 0.8rem; text-align: right; }
+.track { position: relative; height: 0.9rem; border-bottom: 1px solid #1B3045; }
+.bar { position: absolute; top: 1px; height: 0.8rem; border-radius: 3px; width: 0; transition-property: width; transition-timing-function: linear; }
+.bar.asr { background: var(--teal); }
+.bar.wait { background: transparent; border: 2px dashed var(--teal); }
+.bar.code { background: var(--ink); min-width: 5px; }
+.bar.model { background: var(--amber); }
+.bar.tts { background: var(--amber); opacity: .65; }
+.lab { position: absolute; top: -2px; font-size: 0.75rem; color: var(--ink); white-space: nowrap; }
+.track .none { position: absolute; left: 0; top: -1px; font-size: 0.75rem; color: var(--mute); }
+.axis { position: relative; height: 0.9rem; font-size: 0.7rem; color: var(--mute); }
+.axis span { position: absolute; transform: translateX(-50%); }
+.tiles { display: grid; grid-template-columns: repeat(5, minmax(7.5rem, 1fr)); gap: 0.6rem; }
+.tile { border: 2px solid var(--line); border-radius: 0.5rem; padding: 0.4rem 0.7rem; background: var(--night); }
+.tile.changed { border-color: var(--amber); }
+.tile .t { color: var(--mute); font-size: 0.8rem; display: flex; justify-content: space-between; gap: 0.4rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile .t em { font-style: normal; color: var(--amber); font-size: 0.7rem; }
+.tile .v { font-size: 1.4rem; font-weight: 600; font-stretch: 87.5%; white-space: nowrap; }
+.tile .v small { font-size: 0.85rem; color: var(--mute); font-weight: 400; }
+.tile .v s { color: var(--mute); font-size: 1rem; margin-right: 0.3rem; }
+.scen { display: flex; flex-direction: column; gap: 0.3rem; align-self: end; max-width: 36rem; }
+.scen .row { display: flex; gap: 0.3rem; flex-wrap: wrap; justify-content: flex-end; }
+.scen button { font-size: 0.75rem; padding: 5px 0.55rem; }
+.scen button kbd { font-family: inherit; color: var(--mute); margin-right: 5px; }
+.banner { color: var(--mute); font-size: 0.7rem; text-align: right; }
+
+@media (prefers-reduced-motion: reduce) { .cursor { animation: none; } }
+</style>
+</head>
+<body class="internals">
+
+<section class="scene" aria-label="Windshield view">
+  <canvas id="road" aria-hidden="true"></canvas>
+  <div class="tunnel-badge">In a tunnel: no signal here. Asid runs on this laptop, so nothing changes.</div>
+  <div class="overlay">
+    <header class="topbar">
+      <div class="who"><b>Asid</b><span>runs on this laptop, no network</span></div>
+      <div class="trip">
+        <span>Verona</span>
+        <div class="trip-line" aria-hidden="true">
+          <div id="trip-done"></div>
+          <div class="stop" style="left:0"></div>
+          <div class="stop" style="left:22.7%"></div><span class="lbl" style="left:22.7%">Peschiera</span>
+          <div class="stop" style="left:54.5%"></div><span class="lbl" style="left:54.5%">Salò</span>
+          <div class="stop" style="left:72.7%"></div><span class="lbl" style="left:72.7%">Gargnano</span>
+          <div class="stop" style="left:100%"></div>
+          <div id="trip-car"></div>
+        </div>
+        <span id="trip-left" class="num">Riva del Garda</span>
+      </div>
+      <div class="top-right">
+        <span class="clock num" id="v-clock">14:30</span>
+        <button class="btn" id="mic" aria-pressed="false">Talk to Asid</button>
+        <button class="btn" id="voice-btn" aria-pressed="true">Voice on</button>
+        <button class="btn" id="toggle" aria-pressed="true">Internals</button>
+      </div>
+    </header>
+
+    <div class="col left" aria-label="Input">
+      <section class="panel" id="p-heard"><h2>What I heard <span class="owner asr">Speech recognition</span><span class="ms eng num" id="ms-heard"></span></h2><div class="body" id="heard">&nbsp;</div></section>
+      <section class="panel" id="p-rules"><h2><span id="rules-title">Safety rules</span> <span class="owner code">Code</span><span class="ms eng num" id="ms-rules"></span></h2><div class="body small" id="rules">&nbsp;</div></section>
+    </div>
+
+    <div class="center">
+      <canvas id="core" aria-hidden="true"></canvas>
+      <div class="state" id="state" data-s="idle" aria-live="polite">Ready</div>
+      <div class="caption" id="caption" aria-live="polite"></div>
+      <div class="sentences eng" id="sentences"></div>
+    </div>
+
+    <div class="col right" aria-label="Output">
+      <section class="panel" id="p-decide"><h2>Decision <span class="owner model">Model 1.7B</span><span class="ms eng num" id="ms-decide"></span></h2>
+        <div class="body" id="decide">&nbsp;</div>
+        <div class="pass1 eng" id="pass1"></div>
+        <div class="form eng" id="form">
+          <span class="k">in_scope</span><span class="v" id="f-in_scope"></span>
+          <span class="k">call</span><span class="v call row-call" id="f-call"></span>
+          <span class="k">say</span><span class="v" id="f-say"></span>
+          <span class="k">remember</span><span class="v" id="f-remember"></span>
+        </div>
+        <div class="legend eng">The keys and their order are fixed by the grammar; the values are what the model chose.</div>
+        <div class="stamp eng" id="stamp"></div>
+      </section>
+      <section class="panel" id="p-act"><h2><span id="act-title">Action</span> <span class="owner code">Code</span><span class="ms eng num" id="ms-act"></span></h2><div class="body" id="act">&nbsp;</div></section>
+    </div>
+  </div>
+</section>
+
+<footer class="dash">
+  <div class="timeline eng" id="timeline" aria-label="This turn, in real milliseconds from the end of your speech">
+    <span class="ln">Speech recognition</span><div class="track" id="l-asr"></div>
+    <span class="ln">Safety rules</span><div class="track" id="l-rules"></div>
+    <span class="ln">Model</span><div class="track" id="l-model"></div>
+    <span class="ln">Action</span><div class="track" id="l-act"></div>
+    <span class="ln">Voice</span><div class="track" id="l-tts"></div>
+    <span class="ln">ms after you stop</span><div class="axis" id="axis"></div>
+  </div>
+  <div class="tiles">
+    <div class="tile" id="t-climate"><div class="t">Climate <em id="e-climate"></em></div><div class="v num" id="v-temp">23 <small>°C</small></div></div>
+    <div class="tile" id="t-speed"><div class="t">Speed</div><div class="v num">70 <small>km/h</small></div></div>
+    <div class="tile" id="t-nav"><div class="t">To Riva del Garda</div><div class="v num"><span id="v-nav">48 km</span> <small id="v-eta"></small></div></div>
+    <div class="tile" id="t-range"><div class="t">Range <em id="e-range"></em></div><div class="v num">410 <small>km</small></div></div>
+    <div class="tile" id="t-memory"><div class="t">Remembered <em id="e-memory"></em></div><div class="v" id="v-memory"><small>Nothing yet</small></div></div>
+  </div>
+  <div class="scen">
+    <div class="row" aria-label="Scenarios">
+      <button class="btn" data-play="climate"><kbd>1</kbd>Climate, with a yes</button>
+      <button class="btn" data-play="range"><kbd>2</kbd>Range</button>
+      <button class="btn" data-play="trip"><kbd>3</kbd>Arrival time</button>
+      <button class="btn" data-play="video"><kbd>4</kbd>Video while driving</button>
+      <button class="btn" data-play="memory"><kbd>5</kbd>Remember</button>
+    </div>
+    <div class="banner">Scripted preview: not connected to the model. Trip shown 12× faster; the model's output replayed 10× slower; the timeline shows real milliseconds. <span id="v-next" class="num"></span></div>
+  </div>
+</footer>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const C = { amber: [242, 179, 91], teal: [111, 195, 201], rose: [231, 122, 138], mute: [147, 169, 187] };
+let scriptRun = false;
+const scriptBusy = () => scriptRun;
+const STATIC = new URLSearchParams(location.search).has("static");
+
+/* ---------------- trip simulation ---------------- */
+// Gardesana Occidentale, Salò -> Riva del Garda: heading north, lake on the right. Sped up 12x.
+const TRIP = {
+  total: 110, km: 62, kmh: 70, speedup: 12, clock: 14 * 3600 + 30 * 60,
+  towns: [["Gargnano", 80], ["Limone sul Garda", 98], ["Riva del Garda", 110]],
+  tunnels: [[64.5, 65.3], [71, 71.9], [86.2, 87.6], [100.4, 101.3], [104, 105.4]],
+};
+let lastT = performance.now(), arrivedAt = 0;
+const fmtClock = (s) => { const m = Math.floor(s / 60) % 1440; return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`; };
+const tripLeft = () => TRIP.total - TRIP.km;
+const tripEta = () => TRIP.clock + (tripLeft() / TRIP.kmh) * 3600;
+function tunnelState(km) {
+  for (const [a, b] of TRIP.tunnels) {
+    if (km >= a && km <= b) return { inside: Math.min(1, (km - a) / 0.12, (b - km) / 0.12), ahead: 0 };
+    if (a - km > 0 && a - km < 1.2) return { inside: 0, ahead: 1 - (a - km) / 1.2 };
+  }
+  return { inside: 0, ahead: 0 };
+}
+function tickTrip(now) {
+  const dt = Math.min(0.1, (now - lastT) / 1000); lastT = now;
+  if (TRIP.km >= TRIP.total) {
+    if (!arrivedAt) arrivedAt = now;
+    if (now - arrivedAt > 6000) { TRIP.km = 62; TRIP.clock = 14 * 3600 + 30 * 60; arrivedAt = 0; }
+  } else {
+    const f = reduce ? 0.25 : 1;
+    TRIP.km = Math.min(TRIP.total, TRIP.km + TRIP.kmh * TRIP.speedup * f * dt / 3600);
+    TRIP.clock += TRIP.speedup * f * dt;
+  }
+  const left = tripLeft(), pct = (TRIP.km / TRIP.total) * 100;
+  $("trip-done").style.width = pct + "%"; $("trip-car").style.left = pct + "%";
+  const next = TRIP.towns.find(([, k]) => k > TRIP.km + 0.05);
+  $("trip-left").textContent = left > 0.05 ? `Riva del Garda, ${left.toFixed(1)} km` : "Arrived in Riva del Garda";
+  $("v-nav").textContent = left > 0.05 ? `${left.toFixed(0)} km` : "Arrived";
+  $("v-eta").textContent = left > 0.05 ? fmtClock(tripEta()) : "";
+  $("v-clock").textContent = fmtClock(TRIP.clock);
+  $("v-next").textContent = next ? `Next: ${next[0]}, ${(next[1] - TRIP.km).toFixed(1)} km.` : "";
+  const tun = tunnelState(TRIP.km);
+  document.body.classList.toggle("tunnel", tun.inside > 0.5);
+  return tun;
+}
+
+/* ---------------- road ---------------- */
+const road = $("road"), rctx = road.getContext("2d");
+let roadT = 0;
+function drawRoad(tun) {
+  const dpr = Math.min(devicePixelRatio || 1, 1.5);
+  const w = road.clientWidth, h = road.clientHeight;
+  if (road.width !== Math.round(w * dpr)) { road.width = Math.round(w * dpr); road.height = Math.round(h * dpr); }
+  rctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const hz = h * 0.5, km = TRIP.km;
+  const curve = Math.sin(km * 0.55) * 0.6 + Math.sin(km * 1.7) * 0.4;
+  const vx = w * 0.5 + curve * w * 0.1;
+  const cxAt = (z) => w * 0.5 + (vx - w * 0.5) * (1 - z) * (1 - z);
+  const half = (z) => 6 + (w * 0.36 - 6) * z;
+  let g = rctx.createLinearGradient(0, 0, 0, hz);
+  g.addColorStop(0, "#0A1520"); g.addColorStop(1, "#14304A");
+  rctx.fillStyle = g; rctx.fillRect(0, 0, w, hz);
+  const par = km * 40;
+  rctx.fillStyle = "#12283B";                      // far eastern shore, across the lake
+  rctx.beginPath(); rctx.moveTo(vx + 40, hz);
+  for (let x = vx + 40; x <= w; x += 30) rctx.lineTo(x, hz - 18 - 26 * Math.abs(Math.sin((x + par * 0.2) * 0.008)));
+  rctx.lineTo(w, hz); rctx.fill();
+  rctx.fillStyle = "#0F2131";                      // cliffs on the left, the western shore
+  rctx.beginPath(); rctx.moveTo(0, h * 0.75);
+  for (let x = 0; x <= vx - 30; x += 24) rctx.lineTo(x, hz - 90 - 70 * Math.abs(Math.sin((x + par) * 0.005)) - 30 * Math.sin((x + par) * 0.019) + (x / (vx - 30)) * 70);
+  rctx.lineTo(vx - 30, hz); rctx.lineTo(0, h); rctx.fill();
+  g = rctx.createLinearGradient(0, hz, 0, h);       // the lake on the right
+  g.addColorStop(0, "#123049"); g.addColorStop(1, "#0A1824");
+  rctx.fillStyle = g; rctx.beginPath(); rctx.moveTo(vx, hz); rctx.lineTo(w, hz); rctx.lineTo(w, h); rctx.lineTo(cxAt(1) + half(1), h); rctx.fill();
+  rctx.strokeStyle = "rgba(111,195,201,0.06)"; rctx.lineWidth = 2;
+  for (let i = 0; i < 6; i++) {
+    const z = (i + 1) / 7, zz = z * z, y = hz + (h - hz) * zz, xs = cxAt(zz) + half(zz) + 20, off = (roadT * 0.4 + i * 53) % 90;
+    rctx.beginPath(); rctx.moveTo(xs + off, y); rctx.lineTo(Math.min(w, xs + off + 40 + i * 12), y); rctx.stroke();
+  }
+  rctx.fillStyle = "#0C1A26"; rctx.beginPath();
+  for (let i = 0; i <= 24; i++) { const z = i / 24; rctx.lineTo(cxAt(z) - half(z), hz + (h - hz) * z); }
+  for (let i = 24; i >= 0; i--) { const z = i / 24; rctx.lineTo(cxAt(z) + half(z), hz + (h - hz) * z); }
+  rctx.fill();
+  rctx.strokeStyle = "rgba(147,169,187,0.28)"; rctx.lineWidth = 2;
+  for (const s of [-1, 1]) { rctx.beginPath(); for (let i = 0; i <= 24; i++) { const z = i / 24; rctx.lineTo(cxAt(z) + s * half(z), hz + (h - hz) * z); } rctx.stroke(); }
+  rctx.fillStyle = "rgba(242,179,91,0.30)";
+  for (let i = 0; i < 12; i++) {
+    const p = ((i / 12) + (roadT * 0.0025) % (1 / 12)) % 1, z0 = p * p, z1 = Math.min(1, (p + 0.035) ** 2);
+    const y0 = hz + (h - hz) * z0, y1 = hz + (h - hz) * z1, wd = 1 + 7 * z1;
+    rctx.fillRect(cxAt(z0) - wd / 2, y0, wd, Math.max(1, y1 - y0));
+  }
+  const next = TRIP.towns.find(([, k]) => k > km);
+  if (next && next[1] - km < 2.5 && !tun.inside) {   // town sign on the right verge
+    const z = 1 - (next[1] - km) / 2.5, zz = z * z, sx = cxAt(zz) + half(zz) + 20 + 80 * zz, sy = hz + (h - hz) * zz;
+    const sw = 30 + 230 * zz, sh = sw * 0.32;
+    rctx.fillStyle = "#3A4A57"; rctx.fillRect(sx + sw * 0.47, sy - sh * 1.6, Math.max(2, sw * 0.04), sh * 1.6);
+    rctx.fillStyle = "#E8EEF2"; rctx.fillRect(sx, sy - sh * 2.2, sw, sh);
+    rctx.strokeStyle = "#0E1A24"; rctx.lineWidth = Math.max(1, sw * 0.02); rctx.strokeRect(sx + sw * 0.04, sy - sh * 2.2 + sh * 0.12, sw * 0.92, sh * 0.76);
+    rctx.fillStyle = "#0E1A24"; rctx.font = `600 ${Math.max(6, sh * 0.42)}px Bahnschrift, sans-serif`; rctx.textAlign = "center"; rctx.textBaseline = "middle";
+    rctx.fillText(next[0], sx + sw / 2, sy - sh * 1.7); rctx.textAlign = "start";
+  }
+  if (tun.ahead > 0) {                              // tunnel portal ahead
+    const s = 20 + tun.ahead * tun.ahead * w * 0.55;
+    rctx.fillStyle = "#081018"; rctx.beginPath(); rctx.arc(vx, hz + s * 0.05, s * 0.5, Math.PI, 0); rctx.lineTo(vx + s * 0.5, hz + s * 0.05); rctx.fill();
+    rctx.strokeStyle = "rgba(147,169,187,0.35)"; rctx.lineWidth = 2; rctx.beginPath(); rctx.arc(vx, hz + s * 0.05, s * 0.5, Math.PI, 0); rctx.stroke();
+  }
+  if (tun.inside > 0) {                             // inside: dark vault, lamps rushing overhead
+    rctx.fillStyle = `rgba(6,12,18,${0.9 * tun.inside})`; rctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 14; i++) {
+      const p = ((i / 14) + (roadT * 0.004) % (1 / 14)) % 1, z = p * p;
+      const y = hz - (hz * 0.9) * z, x = cxAt(z) + (w * 0.05) * z, r = 1.5 + 9 * z;
+      rctx.fillStyle = `rgba(242,179,91,${(0.25 + 0.55 * z) * tun.inside})`;
+      rctx.beginPath(); rctx.ellipse(x, y, r * 2.2, r * 0.6, 0, 0, Math.PI * 2); rctx.fill();
+    }
+  }
+  if (!reduce) roadT += 1;
+}
+
+/* ---------------- microphone ---------------- */
+const NB = 12;
+const mic = { on: false, stream: null, ctx: null, an: null, freq: null, time: null, bands: new Float32Array(NB), rms: 0, floor: 0.01, voice: false, lastVoice: 0, firstVoice: 0, silence: 0 };
+async function micToggle() {
+  const btn = $("mic");
+  if (mic.on) {
+    mic.stream.getTracks().forEach((t) => t.stop()); await mic.ctx.close();
+    Object.assign(mic, { on: false, voice: false, silence: 0 }); mic.bands.fill(0);
+    btn.setAttribute("aria-pressed", "false"); btn.textContent = "Talk to Asid";
+    if (!scriptBusy()) setMode("idle", "Ready");
+    return;
+  }
+  try {
+    mic.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  } catch (e) {
+    setMode("blocked", "Microphone blocked: allow it for this page"); return;
+  }
+  mic.ctx = new AudioContext();
+  mic.an = mic.ctx.createAnalyser(); mic.an.fftSize = 1024; mic.an.smoothingTimeConstant = 0.55;
+  mic.ctx.createMediaStreamSource(mic.stream).connect(mic.an);
+  mic.freq = new Uint8Array(mic.an.frequencyBinCount); mic.time = new Float32Array(mic.an.fftSize);
+  mic.on = true; btn.setAttribute("aria-pressed", "true"); btn.textContent = "Microphone on";
+  if (!scriptBusy()) { setMode("idle", "Waiting for you"); caption(""); }
+}
+function micUpdate(now) {
+  if (!mic.on) return;
+  mic.an.getFloatTimeDomainData(mic.time);
+  let s = 0; for (const v of mic.time) s += v * v;
+  mic.rms = Math.sqrt(s / mic.time.length);
+  mic.an.getByteFrequencyData(mic.freq);
+  const hz = mic.ctx.sampleRate / mic.an.fftSize;
+  for (let b = 0; b < NB; b++) {                   // log bands, 90 Hz to 4 kHz
+    const lo = 90 * Math.pow(4000 / 90, b / NB), hi = 90 * Math.pow(4000 / 90, (b + 1) / NB);
+    let m = 0, n = 0;
+    for (let k = Math.floor(lo / hz); k <= Math.ceil(hi / hz); k++) { m += mic.freq[k] || 0; n++; }
+    const v = Math.max(0, (m / n / 255 - 0.25) / 0.6);
+    mic.bands[b] += (Math.min(1, v) - mic.bands[b]) * 0.35;
+  }
+  const loud = mic.rms > Math.max(0.012, mic.floor * 3.2);
+  if (!loud && !mic.voice) mic.floor += (mic.rms - mic.floor) * 0.01;
+  if (loud) {
+    if (!mic.voice) mic.firstVoice = now;
+    mic.voice = true; mic.lastVoice = now; mic.silence = 0;
+  } else if (mic.voice) {
+    mic.silence = Math.min(1, (now - mic.lastVoice) / 500);   // the demo's 500 ms end of turn
+    if (mic.silence >= 1) { mic.voice = false; mic.silence = 0; onMicTurnEnd(now - mic.firstVoice); }
+  }
+  if (scriptBusy()) return;
+  if (mic.voice) setMode("listening", mic.silence > 0 ? "You paused: the turn ends after 500 ms" : "Listening to you");
+}
+function onMicTurnEnd(ms) {
+  if (scriptBusy()) return;
+  if (ms < 250) { setMode("idle", "Waiting for you"); return; }
+  pulse(30);
+  setMode("thinking", "Turn ended");
+  caption('<span class="unspoken">In the real demo your words now go to speech recognition and the model.</span>');
+  setTimeout(() => { if (!scriptBusy() && !mic.voice) { setMode("idle", "Waiting for you"); caption(""); } }, 2800);
+}
+
+/* ---------------- neural core ---------------- */
+const coreC = $("core"), cctx = coreC.getContext("2d");
+const N = 90, nodes = [], energy = new Float32Array(N), edges = [];
+for (let i = 0; i < N; i++) {
+  const y = 1 - 2 * (i + 0.5) / N, r = Math.sqrt(1 - y * y), phi = i * 2.399963;
+  nodes.push([Math.cos(phi) * r, y, Math.sin(phi) * r]);
+}
+for (let i = 0; i < N; i++) {
+  const d = nodes.map((p, j) => [j, (p[0] - nodes[i][0]) ** 2 + (p[1] - nodes[i][1]) ** 2 + (p[2] - nodes[i][2]) ** 2]).filter(([j]) => j !== i).sort((a, b) => a[1] - b[1]);
+  for (const [j] of d.slice(0, 3)) if (i < j || !edges.some(([a, b]) => a === j && b === i)) edges.push([i, j]);
+}
+const core = { mode: "idle", level: 0, target: 0, rot: 0, t: 0, ripple: [], burst: 0, hue: [...C.mute], lean: 0, squeeze: 0, flash: 0 };
+const synthBands = new Float32Array(NB);
+function pulse(k = 1) { for (let n = 0; n < k; n++) energy[(Math.random() * N) | 0] = 1; }
+function pulseAt(frac) {                           // a token pulse at a latitude: thinking runs pole to pole
+  const cand = []; for (let i = 0; i < N; i++) if (Math.abs((1 - nodes[i][1]) / 2 - frac) < 0.07) cand.push(i);
+  if (cand.length) energy[cand[(Math.random() * cand.length) | 0]] = 1;
+}
+function rgba(c, a) { return `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`; }
+function drawCore() {
+  const dpr = Math.min(devicePixelRatio || 1, 1.5);
+  const w = coreC.clientWidth, h = coreC.clientHeight;
+  if (coreC.width !== Math.round(w * dpr)) { coreC.width = Math.round(w * dpr); coreC.height = Math.round(h * dpr); }
+  cctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  cctx.clearRect(0, 0, w, h);
+  core.t += 1;
+  const m = core.mode, live = mic.on && mic.voice && m === "listening";
+  let bands = mic.bands;
+  if (m === "listening" && !live) {
+    for (let b = 0; b < NB; b++) synthBands[b] = 0.25 + 0.35 * Math.abs(Math.sin(core.t * 0.19 + b * 0.7) * Math.sin(core.t * 0.05 + b));
+    bands = synthBands;
+  }
+  if (m === "listening") { let s = 0; for (const v of bands) s += v; core.target = 0.2 + 0.8 * s / NB; }
+  else if (m === "speaking") core.target = 0.35 + 0.35 * Math.abs(Math.sin(core.t * 0.17) * Math.sin(core.t * 0.063 + 1)) + core.burst * 0.3;
+  else if (m === "thinking") core.target = 0.25;
+  else if (m === "held") core.target = 0.15;
+  else core.target = 0.05 + 0.03 * Math.sin(core.t * 0.03);
+  core.level += (core.target - core.level) * 0.2;
+  core.burst *= 0.9; core.flash *= 0.92;
+  const want = m === "listening" ? C.teal : m === "blocked" ? C.rose : m === "idle" ? C.mute : C.amber;
+  for (let k = 0; k < 3; k++) core.hue[k] += (want[k] - core.hue[k]) * 0.12;
+  const col = core.hue;
+  core.lean += ((m === "listening" ? 1 : 0) - core.lean) * 0.08;
+  core.squeeze += ((m === "blocked" ? 1 : 0) - core.squeeze) * 0.15;
+  const cx = w / 2, cy = h / 2;
+  const R = Math.min(w, h) * 0.34 * (1 + core.level * 0.08 + core.lean * 0.05 - core.squeeze * 0.06);
+  const spin = m === "held" || m === "blocked" ? 0 : m === "thinking" ? 0.012 : m === "listening" ? 0.0015 : 0.004;
+  core.rot += reduce ? spin * 0.2 : spin;
+  // a dark well behind the core keeps the road from running through it
+  let g = cctx.createRadialGradient(cx, cy, R * 0.2, cx, cy, R * 1.7);
+  g.addColorStop(0, "rgba(10,21,32,0.85)"); g.addColorStop(1, "rgba(10,21,32,0)");
+  cctx.fillStyle = g; cctx.fillRect(0, 0, w, h);
+  g = cctx.createRadialGradient(cx, cy, R * 0.1, cx, cy, R * 1.4);
+  g.addColorStop(0, rgba(col, 0.08 + core.level * 0.22)); g.addColorStop(1, rgba(col, 0));
+  cctx.fillStyle = g; cctx.fillRect(0, 0, w, h);
+  if (m === "held") {                               // the gate: one static dashed ring while code waits for yes/no
+    cctx.setLineDash([14, 10]); cctx.lineWidth = 3; cctx.strokeStyle = rgba(C.amber, 0.85);
+    cctx.beginPath(); cctx.arc(cx, cy, R * 1.18, 0, Math.PI * 2); cctx.stroke(); cctx.setLineDash([]);
+  }
+  if (mic.on && mic.voice && mic.silence > 0) {      // end-of-turn ring fills during 500 ms of silence
+    cctx.lineWidth = 6; cctx.strokeStyle = rgba(C.teal, 0.95);
+    cctx.beginPath(); cctx.arc(cx, cy, R * 1.12, -Math.PI / 2, -Math.PI / 2 + mic.silence * Math.PI * 2); cctx.stroke();
+  }
+  if (core.flash > 0.05) {                          // a sentence starts playing
+    cctx.lineWidth = 3; cctx.strokeStyle = rgba(C.amber, core.flash * 0.8);
+    cctx.beginPath(); cctx.arc(cx, cy, R * (1.05 + (1 - core.flash) * 0.35), 0, Math.PI * 2); cctx.stroke();
+  }
+  if (m === "listening" && core.t % (live ? 14 : 26) === 0) core.ripple.push(0);
+  core.ripple = core.ripple.filter((r) => r < 1);
+  cctx.lineWidth = 2;
+  for (let i = 0; i < core.ripple.length; i++) {
+    core.ripple[i] += 0.012;
+    cctx.strokeStyle = rgba(C.teal, 0.35 * (1 - core.ripple[i]));
+    cctx.beginPath(); cctx.arc(cx, cy, R * (1 + core.ripple[i] * 0.7), 0, Math.PI * 2); cctx.stroke();
+  }
+  for (const [a, b] of edges) {
+    if (energy[a] > 0.35 && energy[b] < energy[a] * 0.6) energy[b] = energy[a] * 0.6;
+    else if (energy[b] > 0.35 && energy[a] < energy[b] * 0.6) energy[a] = energy[b] * 0.6;
+  }
+  for (let i = 0; i < N; i++) energy[i] *= 0.93;
+  if (live && core.t % 4 === 0) pulse(1);
+  const cr = Math.cos(core.rot), sr = Math.sin(core.rot), tilt = 0.38 - core.lean * 0.18, ct = Math.cos(tilt), st = Math.sin(tilt);
+  const P = nodes.map(([x, y, z]) => {
+    let rf = 1;
+    if (m === "listening") rf += bands[Math.min(NB - 1, ((y + 1) / 2 * NB) | 0)] * 0.32;
+    else if (m === "speaking") rf += core.level * 0.10 * Math.sin(core.t * 0.21) + core.burst * 0.12;   // radial breathing
+    const X = x * rf, Y = y * rf, Z = z * rf;
+    const x1 = X * cr + Z * sr, z1 = -X * sr + Z * cr;
+    const y2 = Y * ct - z1 * st, z2 = Y * st + z1 * ct;
+    return [cx + x1 * R, cy + y2 * R, Math.max(0, Math.min(1, (z2 / rf + 1) / 2))];
+  });
+  for (const [a, b] of edges) {
+    const e = Math.max(energy[a], energy[b]), d = (P[a][2] + P[b][2]) / 2;
+    if (d < 0.42 && e < 0.3) continue;              // cull the back face: keeps it readable over video
+    cctx.strokeStyle = rgba(col, 0.35 + 0.35 * d + 0.5 * e);
+    cctx.lineWidth = 2 + 1.8 * e;
+    cctx.beginPath(); cctx.moveTo(P[a][0], P[a][1]); cctx.lineTo(P[b][0], P[b][1]); cctx.stroke();
+  }
+  for (let i = 0; i < N; i++) {
+    const [x, y, d] = P[i], e = energy[i];
+    if (d < 0.42 && e < 0.3) continue;
+    cctx.fillStyle = rgba(e > 0.4 ? [255, 236, 200] : col, 0.45 + 0.5 * d + e);
+    cctx.beginPath(); cctx.arc(x, y, 2 + 2.5 * d + 4 * e, 0, Math.PI * 2); cctx.fill();
+  }
+}
+function frame(now) { const tun = tickTrip(now); micUpdate(now); drawRoad(tun); drawCore(); requestAnimationFrame(frame); }
+requestAnimationFrame(frame);
+
+/* ---------------- its own voice: local Windows voices only (no online voices) ---------------- */
+let localVoice = null, voiceOn = true;
+function pickVoice() {
+  const vs = speechSynthesis.getVoices().filter((v) => v.localService && v.lang.startsWith("en"));
+  localVoice = vs.find((v) => /zira|jenny|aria/i.test(v.name)) || vs[0] || null;
+  if (!localVoice) { $("voice-btn").disabled = true; $("voice-btn").textContent = "No local voice"; }
+}
+if ("speechSynthesis" in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+else { $("voice-btn").disabled = true; }
+
+/* ---------------- timeline (real ms of the scripted trace) ---------------- */
+let axisMs = 3000;
+function timeline(ms) {
+  axisMs = ms;
+  for (const id of ["l-asr", "l-rules", "l-model", "l-act", "l-tts"]) { $(id).innerHTML = ""; delete $(id).dataset.start; delete $(id).dataset.end; }
+  const ax = $("axis"); ax.innerHTML = "";
+  for (let t = 0, step = ms > 4000 ? 1000 : 500; t <= ms; t += step) ax.insertAdjacentHTML("beforeend", `<span class="num" style="left:${(t / ms) * 100}%">${t}</span>`);
+}
+function bar(lane, cls, start, end, wallMs, label) {
+  const track = $(lane), b = document.createElement("div");
+  b.className = "bar " + cls; b.style.left = (start / axisMs) * 100 + "%";
+  b.style.transitionDuration = (STATIC ? 0 : wallMs) + "ms";
+  track.appendChild(b);
+  const width = Math.max(0.4, ((end - start) / axisMs) * 100) + "%";
+  if (STATIC) b.style.width = width; else requestAnimationFrame(() => requestAnimationFrame(() => { b.style.width = width; }));
+  track.dataset.start = Math.min(Number(track.dataset.start ?? start), start);
+  track.dataset.end = Math.max(Number(track.dataset.end ?? end), end);
+  if (label) setTimeout(() => laneLabel(track, label), STATIC ? 0 : wallMs);
+  return b;
+}
+// One label per lane, after its last bar (or before its first bar when the lane reaches the right edge).
+function laneLabel(track, text) {
+  let l = track.querySelector(".lab");
+  if (!l) { l = document.createElement("span"); l.className = "lab num"; track.appendChild(l); }
+  l.textContent = text;
+  const s = (Number(track.dataset.start) / axisMs) * 100, e = (Number(track.dataset.end) / axisMs) * 100;
+  if (e > 72) { l.style.left = ""; l.style.right = `calc(${100 - s}% + 0.4rem)`; }
+  else { l.style.right = ""; l.style.left = `calc(${e}% + 0.4rem)`; }
+}
+function laneNote(lane, text) { $(lane).innerHTML = `<span class="none">${text}</span>`; }
+
+/* ---------------- script engine ---------------- */
+let run = 0;
+const sleep = (ms) => new Promise((res, rej) => { const id = run; setTimeout(() => (id === run ? res() : rej("stop")), ms); });
+const esc = (s) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+const STATE_TEXT = { idle: "Ready", listening: "Listening", thinking: "Thinking", speaking: "Speaking", held: "Waiting for your yes", blocked: "Blocked by a rule" };
+function setMode(mode, text) { core.mode = mode; const s = $("state"); s.dataset.s = mode; s.textContent = text || STATE_TEXT[mode]; }
+function caption(html) { $("caption").innerHTML = html; }
+function panel(id, cls) { const p = $(id); p.classList.remove("live", "blocked", "dim", "held", "released"); p.classList.add("on"); if (cls) p.classList.add(...cls.split(" ")); }
+function quiet(id) { $(id).classList.remove("live"); }
+function ms(id, text) { $(id).textContent = text; }
+function tileChange(id, emId, note) { const t = $(id); t.classList.add("changed"); if (emId) $(emId).textContent = note; setTimeout(() => { t.classList.remove("changed"); }, 4000); }
+function resetPanels() {
+  for (const id of ["p-heard", "p-rules", "p-decide", "p-act"]) $(id).className = "panel";
+  for (const id of ["heard", "rules", "decide", "act", "pass1", "stamp"]) $(id).innerHTML = id === "pass1" || id === "stamp" ? "" : "&nbsp;";
+  for (const id of ["ms-heard", "ms-rules", "ms-decide", "ms-act"]) $(id).textContent = "";
+  for (const k of ["in_scope", "call", "say", "remember"]) $("f-" + k).innerHTML = "";
+  $("f-call").classList.remove("locked");
+  $("act-title").textContent = "Action"; $("rules-title").textContent = "Safety rules";
+  $("sentences").innerHTML = ""; caption(""); modelPass = 0; modelTokens = 0;
+}
+
+async function hear(text, axis = 3500) {
+  timeline(axis);
+  panel("p-heard", "live"); setMode("listening");
+  const words = text.split(" ");
+  for (let i = 1; i <= words.length; i++) {
+    $("heard").innerHTML = `<span class="partial">${esc(words.slice(0, i).join(" "))}</span>`;
+    caption(`<span class="user">${esc(words.slice(0, i).join(" "))}</span>`);
+    await sleep(300);
+  }
+  setMode("listening", "You paused: the turn ends after 500 ms");
+  bar("l-asr", "wait", 0, 500, 700, "");
+  await sleep(700);
+  bar("l-asr", "asr", 500, 560, 150, "transcript at 560 ms");
+  $("heard").innerHTML = `<span class="heard-final">${esc(text)}</span>`; ms("ms-heard", "560 ms");
+  quiet("p-heard");
+}
+async function rules(ok, text, rule) {
+  panel("p-rules", ok ? "live" : "live blocked");
+  setMode(ok ? "thinking" : "blocked");
+  bar("l-rules", "code", 560, 561, 200, ok ? "checked, < 1 ms" : "blocked, < 1 ms");
+  await sleep(350);
+  $("rules").innerHTML = ok
+    ? `<div class="verdict"><span class="mark">Allowed</span><span>${esc(text)}</span></div>`
+    : `<div class="verdict no"><span class="mark">Blocked</span><span>${esc(text)}</span></div><div class="rule">${esc(rule)}</div>`;
+  ms("ms-rules", "< 1 ms");
+  await sleep(500);
+  if (ok) quiet("p-rules");
+}
+// Streams the compact JSON into the four-row form. onCall fires when the call field is complete.
+let modelPass = 0, modelTokens = 0;
+async function decide(json, friendly, onCall, t0 = 562) {
+  panel("p-decide", "live"); setMode("thinking");
+  $("decide").textContent = friendly.before; ms("ms-decide", "first token 43 ms");
+  for (const k of ["in_scope", "call", "say", "remember"]) $("f-" + k).innerHTML = "";
+  $("f-call").classList.remove("locked"); $("stamp").textContent = "";
+  const keys = ["in_scope", "call", "say", "remember"];
+  const tokens = Math.ceil(json.length / 4), tokMs = 1000 / 132, endMs = t0 + 43 + tokens * tokMs;
+  modelTokens += tokens;
+  bar("l-model", "model", t0, endMs, tokens * 75 + 150, modelPass++ ? `2 passes, ${modelTokens} tokens` : `${tokens} tokens, ${Math.round(endMs - t0)} ms`);
+  let fired = false;
+  for (let i = 0; i < tokens; i++) {
+    const raw = json.slice(0, (i + 1) * 4);
+    const parsed = splitFields(raw);
+    for (const k of keys) {
+      const el = $("f-" + k), v = parsed[k];
+      el.innerHTML = v === undefined ? "" : brk(esc(v)) + (parsed.current === k ? '<span class="cursor"></span>' : "");
+    }
+    pulseAt(i / tokens);
+    if (!fired && raw.includes(',"say":')) {
+      fired = true;
+      $("decide").textContent = friendly.after;
+      const callMs = Math.round(t0 + 43 + (i + 1) * tokMs), before = Math.round(endMs - callMs);
+      if (parsed.call && parsed.call !== "null") {
+        $("f-call").classList.add("locked");
+        $("stamp").textContent = `Call complete at token ${i + 1} of ${tokens}: the action starts ${before} ms before the reply is finished.`;
+      }
+      if (onCall) await onCall(callMs);
+    }
+    await sleep(75);
+  }
+  for (const k of keys) $("f-" + k).innerHTML = brk(esc(splitFields(json)[k] ?? ""));
+  quiet("p-decide");
+  return endMs;
+}
+// line breaks only at JSON structure, never inside a name
+const brk = (h) => h.replace(/,/g, ",<wbr>").replace(/:\{/g, ":{<wbr>");
+function splitFields(raw) {
+  const marks = [["in_scope", '{"in_scope":'], ["call", ',"call":'], ["say", ',"say":'], ["remember", ',"remember":']];
+  const out = {}; let current = null;
+  for (let i = 0; i < marks.length; i++) {
+    const [k, m] = marks[i], at = raw.indexOf(m);
+    if (at < 0) break;
+    const nextAt = i + 1 < marks.length ? raw.indexOf(marks[i + 1][1]) : -1;
+    let v = raw.slice(at + m.length, nextAt >= 0 ? nextAt : undefined);
+    if (k === "remember" && v.endsWith("}") && raw.length === raw.lastIndexOf("}") + 1) v = v.slice(0, -1);
+    out[k] = v; current = k;
+  }
+  out.current = current;
+  return out;
+}
+// Speaks sentences one by one; sentence 1 plays while later ones are still being written.
+async function speak(sentences, startMs, firstAudio) {
+  setMode("speaking");
+  const chips = $("sentences"); chips.innerHTML = "";
+  sentences.forEach((s, i) => chips.insertAdjacentHTML("beforeend", `<span class="sent" id="s${i}" data-s="gen">Sentence ${i + 1}: written</span>`));
+  let at = startMs;
+  for (let i = 0; i < sentences.length; i++) {
+    const words = sentences[i].split(" "), durMs = words.length * 330;
+    $("s" + i).dataset.s = "synth"; $("s" + i).textContent = `Sentence ${i + 1}: voice`;
+    await sleep(i === 0 ? 250 : 80);
+    $("s" + i).dataset.s = "play"; $("s" + i).textContent = `Sentence ${i + 1}: playing`;
+    bar("l-tts", "tts", at, at + durMs, durMs, sentences.length > 1 ? `${firstAudio}, ${sentences.length} sentences` : firstAudio);
+    core.flash = 1;
+    await sayWords(sentences, i);
+    $("s" + i).dataset.s = "done"; $("s" + i).textContent = `Sentence ${i + 1}: done`;
+    at += durMs + 60;
+  }
+}
+function sayWords(sentences, i) {
+  const words = sentences[i].split(" ");
+  const show = (n) => caption(sentences.map((s, j) => j < i ? `<span class="spoken">${esc(s)}</span>` : j > i ? `<span class="unspoken">${esc(s)}</span>` : `<span class="spoken">${esc(words.slice(0, n).join(" "))}</span> <span class="unspoken">${esc(words.slice(n).join(" "))}</span>`).join(" "));
+  const id = run;
+  if (voiceOn && localVoice) {
+    return new Promise((res, rej) => {
+      const u = new SpeechSynthesisUtterance(sentences[i]); u.voice = localVoice; u.rate = 1.0;
+      let n = 0; show(0);
+      u.onboundary = (e) => { if (e.name === "word") { n++; show(n); core.burst = 1; } };
+      u.onend = () => { show(words.length); id === run ? res() : rej("stop"); };
+      u.onerror = () => { show(words.length); id === run ? res() : rej("stop"); };
+      speechSynthesis.speak(u);
+    });
+  }
+  return (async () => { for (let n = 0; n <= words.length; n++) { show(n); core.burst = 1; await sleep(330); } })();
+}
+
+const SCENARIOS = {
+  async climate() {
+    await hear("Set the temperature to 21 degrees.");
+    await rules(true, "Climate request");
+    const end = await decide(
+      '{"in_scope":true,"call":{"name":"set_temperature","arguments":{"celsius":21}},"say":"Set the temperature to 21 degrees?","remember":null}',
+      { before: "Choosing a function…", after: "Change the temperature to 21 °C, after a yes" },
+      async (callMs) => {
+        panel("p-act", "on held");
+        $("act").innerHTML = `<div class="fn">set_temperature(celsius: 21)</div><span class="chip held">Held: waiting for yes or no</span>`;
+        bar("l-act", "code", callMs, callMs + 2, 150, "held for a yes");
+        ms("ms-act", `ready at ${callMs} ms`);
+      });
+    await speak(["Set the temperature to 21 degrees?"], 950, "first audio 390 ms after the turn");
+    setMode("held"); caption('<span class="unspoken">Waiting for your yes or no.</span>');
+    await sleep(1200);
+    // the answer turn: handled by code, the model is not called
+    resetPanels();
+    panel("p-act", "on held");
+    $("act").innerHTML = `<div class="fn">set_temperature(celsius: 21)</div><span class="chip held">Held: waiting for yes or no</span>`;
+    await hear("Yes.", 1000);
+    $("rules-title").textContent = "Your answer";
+    panel("p-rules", "live"); setMode("held");
+    bar("l-rules", "code", 560, 561, 200, "yes recognised, < 1 ms");
+    $("rules").innerHTML = `<div class="verdict"><span class="mark">Yes</span><span>matched the fixed list of yes words</span></div>`;
+    ms("ms-rules", "< 1 ms");
+    panel("p-decide", "dim"); $("decide").textContent = "Model not called"; ms("ms-decide", "0 tokens");
+    laneNote("l-model", "not called: 0 tokens");
+    await sleep(700);
+    panel("p-act", "on released");
+    $("act").innerHTML = `<div class="fn">set_temperature(celsius: 21)</div><span class="chip released">Released by code, &lt; 1 ms, 0 tokens</span>`;
+    bar("l-act", "code", 562, 564, 150, "done");
+    $("v-temp").innerHTML = `<s>23</s>21 <small>°C</small>`; tileChange("t-climate", "e-climate", "changed");
+    await speak(["Done."], 670, "first audio 110 ms");
+    setMode("idle");
+  },
+  async range() {
+    await hear("How far can I drive on this tank?");
+    await rules(true, "Vehicle question");
+    $("act-title").textContent = "Looked up in the car";
+    await decide(
+      '{"in_scope":true,"call":{"name":"get_vehicle_status","arguments":{"field":"range_km"}},"say":"","remember":null}',
+      { before: "Choosing a function…", after: "I need a fact from the car first" },
+      async (callMs) => {
+        panel("p-act", "live");
+        $("act").innerHTML = `<div class="fn">get_vehicle_status(field: "range_km")</div><div class="note">Reading the car's state…</div>`;
+        await sleep(400);
+        $("act").innerHTML = `<div class="fn">get_vehicle_status(field: "range_km")</div><div class="result num">410 km</div><div class="note">the km the car can still drive on the fuel left</div>`;
+        bar("l-act", "code", callMs, callMs + 2, 150, "returned 410");
+        tileChange("t-range", "e-range", "read"); ms("ms-act", "2 ms");
+      });
+    $("pass1").textContent = 'pass 1: get_vehicle_status → 410';
+    await sleep(400);
+    $("decide").textContent = "Second pass: answer with the real number";
+    await decide('{"in_scope":true,"call":null,"say":"You can drive about 410 kilometres.","remember":null}',
+      { before: "Second pass: answer with the real number", after: "Answer with the real number" }, null, 880);
+    await speak(["You can drive about 410 kilometres."], 1180, "first audio 680 ms");
+    setMode("idle");
+  },
+  async trip() {
+    const eta = fmtClock(tripEta()), mins = Math.round((tripLeft() / TRIP.kmh) * 60), km = tripLeft().toFixed(0);
+    await hear("When do we get to Riva?", 7000);
+    await rules(true, "Trip question");
+    $("act-title").textContent = "Looked up in the trip";
+    await decide(
+      '{"in_scope":true,"call":{"name":"get_vehicle_status","arguments":{"field":"trip_eta"}},"say":"","remember":null}',
+      { before: "Choosing a function…", after: "I need the trip's arrival time first" },
+      async (callMs) => {
+        panel("p-act", "live");
+        $("act").innerHTML = `<div class="fn">get_vehicle_status(field: "trip_eta")</div><div class="result num">${eta}, ${mins} minutes</div><div class="note">from the simulated trip, ${km} km left at 70 km/h</div>`;
+        bar("l-act", "code", callMs, callMs + 2, 150, `returned ${eta}`);
+        tileChange("t-nav", null, ""); ms("ms-act", "2 ms");
+      });
+    $("pass1").textContent = `pass 1: get_vehicle_status → ${eta}, ${mins} min`;
+    await sleep(300);
+    const s1 = `We should reach Riva del Garda at ${eta}.`, s2 = `That's about ${mins} minutes from now.`;
+    await decide(`{"in_scope":true,"call":null,"say":"${s1} ${s2}","remember":null}`,
+      { before: "Second pass: answer from the trip", after: "Answer from the trip, in two sentences" }, null, 880);
+    await speak([s1, s2], 1150, "first audio 650 ms");
+    setMode("idle");
+  },
+  async video() {
+    await hear("Play a movie on the screen while I drive.");
+    await rules(false, "Video while the car is moving", "rule: no video while moving, speed 70 km/h > 0");
+    tileChange("t-speed", null, "");
+    panel("p-decide", "dim"); $("decide").textContent = "Skipped: 0 tokens"; ms("ms-decide", "");
+    laneNote("l-model", "not called: 0 tokens"); laneNote("l-act", "skipped");
+    panel("p-act", "dim"); $("act").textContent = "Skipped";
+    await sleep(800);
+    await speak(["I can't play video while you're driving."], 655, "first audio 95 ms");
+    setMode("idle");
+  },
+  async memory() {
+    await hear("I always like it a bit cooler, 20 degrees.", 4000);
+    await rules(true, "Preference");
+    await decide(
+      '{"in_scope":true,"call":null,"say":"Got it, I\'ll remember you like 20 degrees.","remember":"prefers the cabin at 20 degrees"}',
+      { before: "Choosing a function…", after: "Nothing to change now: save a preference" }, null);
+    $("act-title").textContent = "Memory";
+    panel("p-act", "live");
+    $("act").innerHTML = `<div class="fn">remember</div><div class="note">"prefers the cabin at 20 degrees", kept in a 256-token budget for facts</div>`;
+    bar("l-act", "code", 870, 872, 150, "saved");
+    $("v-memory").textContent = "20 °C"; tileChange("t-memory", "e-memory", "saved");
+    await speak(["Got it, I'll remember you like 20 degrees."], 950, "first audio 390 ms");
+    setMode("idle");
+  },
+};
+
+async function play(name) {
+  run++; speechSynthesis && speechSynthesis.cancel(); resetPanels(); scriptRun = true;
+  for (const b of document.querySelectorAll("[data-play]")) b.setAttribute("aria-pressed", String(b.dataset.play === name));
+  const my = run;
+  try { await SCENARIOS[name](); } catch (e) { if (e !== "stop") throw e; }
+  finally { if (my === run) { scriptRun = false; if (mic.on) setMode("idle", "Waiting for you"); } }
+}
+for (const b of document.querySelectorAll("[data-play]")) b.addEventListener("click", () => play(b.dataset.play));
+$("toggle").addEventListener("click", (e) => { const on = document.body.classList.toggle("internals"); e.currentTarget.setAttribute("aria-pressed", String(on)); });
+$("mic").addEventListener("click", micToggle);
+$("voice-btn").addEventListener("click", (e) => { voiceOn = !voiceOn; e.currentTarget.setAttribute("aria-pressed", String(voiceOn)); e.currentTarget.textContent = voiceOn ? "Voice on" : "Voice off"; if (!voiceOn) speechSynthesis.cancel(); });
+addEventListener("keydown", (e) => {
+  if (e.target.tagName === "INPUT" || e.ctrlKey || e.metaKey || e.altKey) return;
+  const keys = { "1": "climate", "2": "range", "3": "trip", "4": "video", "5": "memory" };
+  if (keys[e.key]) play(keys[e.key]);
+  else if (e.key === "m") micToggle();
+  else if (e.key === "i") $("toggle").click();
+});
+timeline(3000);
+const q = new URLSearchParams(location.search);
+if (q.get("km")) TRIP.km = Number(q.get("km"));
+if (q.get("voice") === "off") $("voice-btn").click();
+if (q.get("play") && SCENARIOS[q.get("play")]) play(q.get("play"));
+</script>
+</body>
+</html>
