@@ -103,6 +103,34 @@ evaluation runner):
 - **Comparison:** base vs prompt-revised vs fine-tuned on dev first; the test split once at the end (D5), with
   latency, since a fine-tune can change output length.
 
+### Result of the first fine-tune (LoRA v1, 6–7 December)
+
+Data: 1377 dialogues written (generation stopped early; resumable), 1190 pass the deterministic checks, 786 after
+near-duplicate removal, 411 kept by the judge (after one re-check with a fixed judge prompt). 2492 training and 131
+validation examples. Training: LoRA r16 / alpha 32 on every linear layer, 2 epochs (550 steps, 3.6 h on the iGPU),
+validation loss 0.156 → 0.127.
+
+Export control: the base model through our own export chain first scored worse than the GGUF in use (183/198 calls).
+The cause was the export, not the model: quantising without an importance matrix, and the checkpoint's stored tied
+`lm_head` written as a separate tensor. Exported the same way as the fine-tune, the base matches the GGUF in use
+exactly, so the comparison below changes only the weights.
+
+Dev split, text mode, 3 repeats (`configs/finetune/`):
+
+| | base (our export) | LoRA v1 |
+|---|---:|---:|
+| model call accuracy | 192/198 | **195/198** |
+| refusals | 36/36 | 36/36 |
+| mentions | 60/63 | 60/63 |
+| state | 123/126 | 123/126 |
+| `range_km` questions | 15/18 | **18/18** |
+| TTFA p50 / p95, model text (GPU free) | 395 / 792 ms | 412 / 824 ms |
+
+Misses: v1 fixes "Where am I headed again?" (the base re-ran `navigate_to`) and "my usual" volume after 10 turns; it
+adds one: "Set the volume the way I like it" (a preference stated two turns earlier) gets "I don't know what you
+mean" in all three repeats. Both miss "cloudy" against the frozen scenario's "cloud" (open question for the author).
+The Italian suite has only test scenarios, so Italian is measured only in the final test run.
+
 ## 6. Step 5: the interview UI (open)
 
 Today's pages show *how long* each stage takes but not *what happens* inside a turn. The new UI should show how the
