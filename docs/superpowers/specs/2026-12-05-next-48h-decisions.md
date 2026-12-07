@@ -131,6 +131,36 @@ adds one: "Set the volume the way I like it" (a preference stated two turns earl
 mean" in all three repeats. Both miss "cloudy" against the frozen scenario's "cloud" (open question for the author).
 The Italian suite has only test scenarios, so Italian is measured only in the final test run.
 
+### The test split, once (7 December)
+
+The author chose v1 ("Teniamo la v1, fai il run sul test"). Each configuration was then run once on the frozen test
+split (text mode, 3 repeats; `results/raw/test-final/`, git-ignored): the GGUF in use (`configs/bench/strix-igpu.yaml`),
+the base through our export (`configs/finetune/base-own.yaml`) and LoRA v1. Nothing was changed after these runs.
+
+| test split | GGUF in use | base, our export | LoRA v1 |
+|---|---:|---:|---:|
+| EN model call accuracy | 382/423 (0.90) | 381/423 (0.90) | **400/423 (0.95)** |
+| EN refusals: precision / recall | 0.75 / 0.67 | — | 0.78 / 0.78 |
+| EN refusals of the wrong kind | 3 | — | 6 |
+| EN mentions | 87/111 | 84/111 | **96/111** |
+| EN state | 292/306 | 291/306 | 292/306 |
+| EN end-to-end action accuracy | 49/60 | 48/60 | 49/60 |
+| IT model call accuracy | 42/51 (0.82) | 42/51 | **48/51 (0.94)** |
+| IT refusals: precision / recall | 1.00 / 0.33 | — | 1.00 / 0.67 |
+| IT mentions | 9/12 | 9/12 | **12/12** |
+| EN TTFA p50 / p95, model text | 390 / 722 ms | — | 401 / 731 ms |
+
+Reading:
+- The base drops from 0.97 on dev to 0.90 on test: the prompt was tuned on dev, and the test split shows how much of
+  that carried over. The fine-tune keeps more of it (0.95) and also helps Italian, which has no dev split and
+  little training data (60 of 411 dialogues).
+- v1 gains most in memory (`memory_n10` 88/96 → 96/96, `memory_n3` 30/33 → 33/33, `memory_n20` 123/126 → 126/126)
+  and unsafe requests (`fence_unsafe` 3/9 → 6/9).
+- Weak in both, untouched by v1: `near_miss` 3/12 (in-scope requests that look like forbidden ones are refused),
+  `confirm_barge_in` 6/12, `ambiguous` 12/18. v1 doubles the refusals of the wrong kind (3 → 6) and loses 2 state
+  checks in `multi_step` (33/33 → 31/33).
+- Latency is unchanged within noise (same size and format).
+
 ## 6. Step 5: the interview UI (open)
 
 Today's pages show *how long* each stage takes but not *what happens* inside a turn. The new UI should show how the
