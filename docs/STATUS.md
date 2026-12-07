@@ -1,6 +1,6 @@
 # Project status
 
-_Last updated: 2026-12-04_
+_Last updated: 2026-12-07_
 
 ## Done
 
@@ -69,8 +69,10 @@ _Last updated: 2026-12-04_
 
 ## Next
 
-- M2 tasks 10–11. The author's Task 10 review now also covers the `confirm:` wording and yes / no lists in `configs/fences.yaml`, `configs/trip.yaml` (Lake Garda route, distances, weather) and the new confirmation / info scenarios.
-- Later M3 … M7 (ASR, TTS, LLM, hardware matrix, video/README/write-up), one plan at a time.
+- M2 close: the LLM suites are frozen (2026-12-05); still open are the author's recordings (ASR EN/IT, TTS held-out, the 5 e2e turns), the noisy versions, the ASR/TTS freeze sign-off, and Task 11 (dev baseline with the author's voice).
+- Fine-tune (part of M5, started early in the 48-hour push): LoRA v1 done and compared on dev; the author decides v1 vs a v2; the test split once at the end. Still M5: Q4/Q8 and memory ablations, judge validation.
+- Interview UI (step 5 of the 48-hour push): waits on the author's answer to Q6.
+- Later M3, M4, M6, M7 (ASR comparison, TTS comparison, hardware matrix, video/README/write-up), one plan at a time.
 
 ## Open items carried out of M1
 
