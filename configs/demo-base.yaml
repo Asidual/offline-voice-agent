@@ -1,0 +1,64 @@
+# Demo with the base LLM (the unsloth Qwen3-1.7B Q4_K_M) instead of LoRA v1: configs/default.yaml with only
+# config_id and llm.model_path changed. Relative paths resolve against this file's directory.
+# All model paths point at what scripts/fetch_models.py installs (models/manifest.yaml).
+# Loading the config does not require the files to exist.
+config_id: default-base
+backend_label: vulkan-igpu
+
+audio:
+  sample_rate: 16000
+  frame_ms: 20
+
+vad:
+  model_path: ../models/vad/silero_vad.onnx
+  end_of_turn_silence_ms: 500
+  min_speech_ms: 250
+  threshold: 0.5
+
+asr:
+  model_dir: ../models/asr/moonshine
+  partial_interval_ms: 400
+
+llm:
+  server_binary: ../bin/llama.cpp/llama-server.exe
+  model_path: ../models/llm/qwen3-1.7b-q4_k_m.gguf
+  port: 8080
+  ctx: 4096
+  n_gpu_layers: 99
+  temperature: 0.2
+  seed: 42
+  max_tokens: 200
+  first_token_budget_ms: 1500
+
+tts:
+  model_dir: ../models/tts/piper
+  speaker_id: 0
+  speed: 1.0
+
+# Multi-speaker voices that speak the simulated user's turns in the benchmark harness (not the agent).
+tts_user:
+  model_dir: ../models/tts/piper-users
+  speaker_id: 0
+  speed: 1.0
+
+memory:
+  enabled: true
+  db_path: ../data/memory.sqlite
+  history_budget_tokens: 1024
+  facts_budget_tokens: 256
+
+splitter:
+  first_min_chars: 25
+  max_chars: 200
+
+session:
+  barge_in_min_speech_ms: 300
+
+server:
+  host: 127.0.0.1
+  port: 8765
+
+fences_path: fences.yaml
+persona_path: persona.yaml
+trip_path: trip.yaml
+trip_live: true  # the demo's trip advances with the system clock

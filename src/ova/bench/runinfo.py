@@ -145,8 +145,10 @@ def host_info() -> Info:
 
 
 def _manifest_assets() -> list[dict]:
+    """Downloaded assets, then locally built models (`built:`, no URL; fetch_models skips them)."""
     raw = yaml.safe_load(MANIFEST.read_text(encoding="utf-8"))
-    return list(raw.get("assets") or [])
+    built = [{**b, "url": None} for b in raw.get("built") or []]
+    return list(raw.get("assets") or []) + built
 
 
 def _field(cfg: AppConfig, dotted: str) -> Path | None:

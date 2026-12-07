@@ -91,3 +91,15 @@ def test_extract_strip_top_drops_the_archive_root_directory(tmp_path):
     assert (tmp_path / "out" / "sub" / "tokens.txt").read_bytes() == b"t"
     fm.extract(archive, "tar.bz2", tmp_path / "out2")
     assert (tmp_path / "out2" / "pkg" / "model.onnx").exists()
+
+
+def test_built_entries_are_never_fetched(tmp_path):
+    """Locally built models (manifest `built:` section) have no URL: fetch_models ignores them."""
+    path = tmp_path / "manifest.yaml"
+    path.write_text(
+        MANIFEST
+        + "built:\n  - name: local\n    sha256: abc\n    dest: models/local.gguf\n"
+        + "    licence: MIT\n    recipe: scripts/train_lora.py\n",
+        encoding="utf-8",
+    )
+    assert [e["name"] for e in fm.load_manifest(path)] == ["first", "second"]

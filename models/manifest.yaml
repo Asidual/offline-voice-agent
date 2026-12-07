@@ -158,3 +158,12 @@ assets:
     dest: bin/llama.cpp-src
     licence: MIT
     extract: zip
+
+# Models built locally from fetched assets (docs/ASSETS.md). fetch_models.py never downloads these;
+# the sha256 identifies the file the published numbers were measured with (copy it to another PC).
+built:
+  - name: qwen3-1.7b-lora-v1-q4_k_m
+    sha256: "a9c1a90b6bad3eb7cb0167567a840b6fdaa58e9943eda32718e5483504bf7b7e"
+    dest: models/llm/ft/v1/model-q4_k_m.gguf
+    licence: Apache-2.0
+    recipe: scripts/train_lora.py --data data/finetune/v1/dataset --out models/llm/ft/v1 (docs/SETUP.md, Fine-tune)

@@ -21,7 +21,9 @@ def test_system_info_models_and_quant():
     info = sysinfo.build_system_info(load_config(CONFIG), None, None, 1.5)
     assert [m["role"] for m in info["models"]] == ["LLM", "VAD", "ASR", "TTS (agent voice)"]
     llm = info["models"][0]
-    assert llm["quant"] == "q4_k_m" and llm["asset"] == "qwen3-1.7b-q4_k_m" and llm["licence"] == "Apache-2.0"
+    # The demo runs LoRA v1, built locally: found in the manifest's `built` section, not `assets`.
+    assert llm["quant"] == "q4_k_m" and llm["licence"] == "Apache-2.0"
+    assert llm["asset"] == "qwen3-1.7b-lora-v1-q4_k_m"
     assert info["models"][2]["quant"] == "int8"  # from the asset URL's archive name
     assert info["host"] == {"cpu": "test-cpu"} and info["engines_load_s"] == 1.5
     assert info["settings"]["end_of_turn_silence_ms"] == 500 and info["settings"]["ctx"] == 4096
