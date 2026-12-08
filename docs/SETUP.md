@@ -24,7 +24,7 @@ Python must be 3.12: AMD's PyTorch-on-Windows (ROCm) builds, needed later for th
 
 1. `git clone https://github.com/Asidual/offline-voice-agent.git` (private; needs access).
 2. `uv sync`
-3. Fetch assets listed in `docs/ASSETS.md`: `uv run python scripts/fetch_models.py` (verifies sha256).
+3. Fetch assets listed in `docs/ASSETS.md` (verifies sha256): for the demo and the benchmark, `uv run python scripts/fetch_models.py --only <name>` for `llama-cpp-vulkan-win`, `qwen3-1.7b-q4_k_m`, `silero-vad`, `moonshine-base-en`, `piper-agent-voice` (about 1.5 GB), plus `piper-user-voices` and `demand-tcar-16k` for the benchmark's synthetic and noisy user turns. Without `--only` the script fetches every entry, fine-tune assets included (tens of GB).
 4. `uv run pytest -q`, then `uv run pytest --run-models -q`. Node.js (`node` on the PATH) is needed only by the tests that run the browser code: `tests/server/test_cockpit_js.py` (the cockpit's state, scene, bands and timeline) and `test_stats_percentile_matches_numpy` in `tests/server/test_ws.py` (`engineering/stats.js`); without it they are skipped, and nothing at runtime uses it.
 
 ### LLM engine (llama.cpp)
