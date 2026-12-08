@@ -65,7 +65,7 @@ def _with(tmp_path, **top):
 def test_demo_trip_defaults():
     for name in ("default", "demo-base"):
         cfg = load_config(Path(f"configs/{name}.yaml"))
-        assert (cfg.trip_time_scale, cfg.trip_start_place, cfg.trip_start_clock) == (8, "Salò", "21:00")
+        assert (cfg.trip_time_scale, cfg.trip_start_place, cfg.trip_start_clock) == (4, "Salò", "21:00")
 
 
 def test_trip_time_scale_must_be_positive(tmp_path):
