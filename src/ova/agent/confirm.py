@@ -17,7 +17,7 @@ from typing import Literal
 import yaml
 
 from ova.agent.grammar import ToolCall
-from ova.agent.vehicle import FUNCTIONS
+from ova.agent.vehicle import CONTACTS, FUNCTIONS
 
 Answer = Literal["yes", "no", "other"]
 
@@ -36,6 +36,12 @@ _LINE_KEYS = (
     "dropped_temperature", "dropped_fan", "dropped_fan_off", "dropped_call", "cancelled", "who_to_call",
 )  # fmt: skip
 _TEMPLATED = ("confirm", "done", "dropped")  # line-key prefixes formatted with the call's arguments
+
+
+def _contact_list() -> str:
+    """The contacts by first name, as spoken: "Alex, Sam, Priya or Home"."""
+    names = [c.split()[0] for c in CONTACTS]
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} or {names[-1]}"
 
 
 def normalise_answer(text: str) -> str:
@@ -90,6 +96,8 @@ class Confirm:
         for key in _LINE_KEYS:  # every placeholder must be one the line is formatted with
             prefix, _, stem = key.partition("_")
             args = _SAMPLE_ARGS.get(stem, {}) if prefix in _TEMPLATED else {}
+            if key == "who_to_call":
+                args = {"contacts": _contact_list()}
             try:
                 str(lines[key]).format(**args)
             except (KeyError, IndexError, ValueError) as exc:
@@ -131,5 +139,9 @@ class Confirm:
         t = normalise_answer(sentence)
         return bool(t) and any(p.fullmatch(t) for p in self._dropped_res)
 
-    def line(self, key: Literal["cancelled", "who_to_call"]) -> str:
+    def line(self, key: Literal["cancelled"]) -> str:
         return self.lines[key]
+
+    def who_to_call(self) -> str:
+        """Said when a call names no known contact; `{contacts}` lists who can be called."""
+        return self.lines["who_to_call"].format(contacts=_contact_list())

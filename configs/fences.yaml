@@ -62,4 +62,5 @@ confirm:
     dropped_fan_off: "I haven't turned the fan off."
     dropped_call: "I haven't called {name}."
     cancelled: "OK, I'll leave it."
-    who_to_call: "Who should I call?"
+    # said when a call names no known contact; {contacts} = the contacts by first name
+    who_to_call: "Who should I call? I can call {contacts}."

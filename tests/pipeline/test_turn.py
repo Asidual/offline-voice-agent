@@ -14,6 +14,8 @@ from ova.config import Persona
 from ova.pipeline.turn import run_agent_turn
 from ova.trace import TurnTrace, derive_metrics, turn_timeline
 
+WHO_TO_CALL = "Who should I call? I can call Alex, Sam, Priya or Home."
+
 
 def other_tasks() -> set[asyncio.Task]:
     return {t for t in asyncio.all_tasks() if t is not asyncio.current_task()}
@@ -351,7 +353,17 @@ async def test_precheck_hit_drops_pending():
 async def test_unknown_contact_asks_who():
     deps = make_deps([J(call=("call_contact", {"name": "him"}), say="Calling him.")])
     r = await run_agent_turn(deps, "Call him.", RecordingSink(), tr())
-    assert r.spoken == ["Who should I call?"] and deps.pending is None and deps.vehicle.active_call is None
+    assert r.spoken == [WHO_TO_CALL] and deps.pending is None and deps.vehicle.active_call is None
+
+
+async def test_unknown_contact_names_the_contacts_and_traces_the_rejected_call():
+    # Second live session (2026-12-08): "Call Marco." -> the driver hears who can be called.
+    deps = make_deps([J(call=("call_contact", {"name": "Marco"}), say="Calling Marco.")])
+    t = tr()
+    r = await run_agent_turn(deps, "Call Marco.", RecordingSink(), t)
+    assert r.spoken == [WHO_TO_CALL] and deps.pending is None
+    assert t.values["rejected_call"] == {"name": "call_contact", "arguments": {"name": "Marco"}}
+    assert t.values["tool_error"] == "unknown_contact"
 
 
 async def test_contact_resolved_in_question():
@@ -789,7 +801,7 @@ async def test_who_to_call_question_stays_last_after_a_drop():
     deps = held21([J(call=("call_contact", {"name": "him"}), say="Calling him.")])
     t = tr_text()
     r = await run_agent_turn(deps, "Call him instead.", RecordingSink(), t)
-    assert r.spoken == ["Who should I call?"] and NOT_CHANGED not in deps.tts.texts
+    assert r.spoken == [WHO_TO_CALL] and NOT_CHANGED not in deps.tts.texts
     assert t.values["confirmation"] == "dropped" and t.values["dropped_line"] is False
     assert deps.pending is None
 

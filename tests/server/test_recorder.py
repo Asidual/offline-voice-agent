@@ -205,6 +205,7 @@ async def test_transcript_blocks_for_other_turns(tmp_path):
     rec.write(t)
     t = tr()
     t.set("typed_text", "Call Zed")
+    t.set("rejected_call", {"name": "call_contact", "arguments": {"name": "Zed"}})
     t.set("tool_error", "unknown_contact")
     rec.write(t)
     md = (rec.folder / "transcript.md").read_text(encoding="utf-8")
@@ -216,7 +217,7 @@ async def test_transcript_blocks_for_other_turns(tmp_path):
         "- Flags: interrupted, excluded (barged_in)\n"
     ) in md
     assert "- Rules: blocked by `off_topic` (out_of_scope)\n- Decision: out of scope\n" in md
-    assert "- Action: failed: unknown_contact\n" in md
+    assert '- Decision: in scope; call `call_contact` {"name": "Zed"}\n- Action: failed: unknown_contact\n' in md
     assert "- Flags:" not in md.split("## ")[3]  # the third block has none
 
 
@@ -474,3 +475,11 @@ def test_forwarded_trace_blanks_the_dropped_call_words(tmp_path):
     rec.write(make_trace(confirmation="dropped",
                          dropped_call={"name": "call_contact", "arguments": {"name": "Sam Okafor"}}))
     assert writer.traces[0].values["dropped_call"] == {"name": "call_contact", "arguments": {"name": ""}}
+
+
+def test_forwarded_trace_blanks_the_rejected_call_words(tmp_path):
+    writer = ListWriter()
+    rec = recorder(tmp_path, writer=writer)
+    rec.write(make_trace(tool_error="unknown_contact",
+                         rejected_call={"name": "call_contact", "arguments": {"name": "Marco"}}))
+    assert writer.traces[0].values["rejected_call"] == {"name": "call_contact", "arguments": {"name": ""}}

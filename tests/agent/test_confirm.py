@@ -40,7 +40,7 @@ def test_question_and_done_lines(confirm):
     assert confirm.done(ToolCall("set_fan", {"level": 0})) == "Done, the fan is off."
     assert confirm.done(ToolCall("call_contact", {"name": "Priya Natarajan"})) == "Calling Priya Natarajan."
     assert confirm.line("cancelled") == "OK, I'll leave it."
-    assert confirm.line("who_to_call") == "Who should I call?"
+    assert confirm.who_to_call() == "Who should I call? I can call Alex, Sam, Priya or Home."
 
 
 def test_repo_fences_file_loads(confirm):
@@ -82,6 +82,13 @@ def test_from_yaml_rejects_unknown_template_placeholder(tmp_path):
     def bad(c):
         c["lines"]["confirm_temperature"] = "I'll set it to {celcius} degrees. Shall I go ahead?"
     with pytest.raises(ValueError, match="confirm_temperature"):
+        Confirm.from_yaml(_write(tmp_path, bad))
+
+
+def test_from_yaml_rejects_unknown_who_to_call_placeholder(tmp_path):
+    def bad(c):
+        c["lines"]["who_to_call"] = "Who should I call? I can call {contact_list}."
+    with pytest.raises(ValueError, match="who_to_call"):
         Confirm.from_yaml(_write(tmp_path, bad))
 
 

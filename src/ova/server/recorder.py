@@ -269,7 +269,7 @@ class SessionRecorder:
                     out.values[key] = _blank(out.values[key])
             if "tool_args" in out.values:
                 out.values["tool_args"] = _blank(out.values["tool_args"])
-            for key in ("pending_call", "dropped_call"):
+            for key in ("pending_call", "dropped_call", "rejected_call"):
                 held = out.values.get(key)
                 if isinstance(held, dict) and "arguments" in held:
                     out.values[key] = {**held, "arguments": _blank(held["arguments"])}
@@ -281,9 +281,10 @@ class SessionRecorder:
         heard = f'- Typed: "{typed}"' if typed else f'- Heard: "{values.get("transcript", "")}"'
         refusal = values.get("refusal")
         rule = values.get("fence_rule")
-        pending = values.get("pending_call")
-        name = values.get("tool_name") or (pending or {}).get("name")
-        args = values.get("tool_args") if values.get("tool_name") else (pending or {}).get("arguments")
+        # the call the model chose: run, held for a yes, or rejected before holding (unknown contact)
+        chosen = values.get("pending_call") or values.get("rejected_call") or {}
+        name = values.get("tool_name") or chosen.get("name")
+        args = values.get("tool_args") if values.get("tool_name") else chosen.get("arguments")
         if values.get("in_scope") is False or refusal == "out_of_scope":
             decision = "out of scope"
         elif name:
