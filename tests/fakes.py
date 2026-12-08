@@ -191,5 +191,15 @@ def make_deps(outputs: list[str], **overrides: Any) -> AgentDeps:
     return AgentDeps(**fields)
 
 
+# Events of the live cockpit (spec 2026-12-08); tests of the older event sequences leave them out.
+COCKPIT_EVENTS = frozenset(
+    {"rules", "context", "llm_delta", "llm_done", "answer", "sentence", "memory_saved"}
+)
+
+
+def without_cockpit(events: list[dict]) -> list[dict]:
+    return [e for e in events if e["type"] not in COCKPIT_EVENTS]
+
+
 def tr() -> TurnTrace:
     return TurnTrace("t1", "test", "text")

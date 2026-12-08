@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from fakes import TRIP_PATH, FakeASR, FakeVAD, J, RecordingSink, make_deps
+from fakes import TRIP_PATH, FakeASR, FakeVAD, J, RecordingSink, make_deps, without_cockpit
 
 from ova.agent.trip import Trip, load_trip
 from ova.bench.scenarios import Expect, Scenario, Turn
@@ -74,9 +74,10 @@ async def test_text_turn_runs_and_echoes_transcript():
     sink.events.clear()
     await c.on_text("  set the volume to 7 ")
     await until(lambda: "vehicle_state" in kinds(sink))
-    assert kinds(sink) == ["transcript", "tool_call", "say", "metrics", "vehicle_state"]
-    assert sink.events[0] == {"type": "transcript", "text": "set the volume to 7"}
-    assert sink.events[3]["input"] == "text"
+    events = without_cockpit(sink.events)
+    assert [e["type"] for e in events] == ["transcript", "tool_call", "say", "metrics", "vehicle_state"]
+    assert events[0] == {"type": "transcript", "text": "set the volume to 7"}
+    assert events[3]["input"] == "text"
     await c.close()
 
 

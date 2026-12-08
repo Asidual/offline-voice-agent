@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from fakes import FakeASR, FakeVAD, J, make_deps
+from fakes import FakeASR, FakeVAD, J, make_deps, without_cockpit
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
@@ -90,10 +90,11 @@ def test_audio_turn_over_ws():
             msg = ws.receive()
             if msg.get("text") is not None:
                 events.append(json.loads(msg["text"]))
-    events = [e for e in events if e["type"] != "partial"]  # partials depend on decode timing
+    events = [e for e in without_cockpit(events) if e["type"] != "partial"]  # partials depend on decode timing
     kinds = [e["type"] for e in events]
     assert kinds == ["transcript", "tool_call", "say", "metrics", "vehicle_state"]
-    assert events[1] == {"type": "tool_call", "name": "set_volume", "arguments": {"level": 7}, "ok": True}
+    assert {k: events[1][k] for k in ("type", "name", "arguments", "ok")} == {
+        "type": "tool_call", "name": "set_volume", "arguments": {"level": 7}, "ok": True}
     assert events[3]["backend"] == "vulkan-igpu" and "ttfa_ms" in events[3]["metrics"]
 
 
@@ -217,6 +218,7 @@ def test_text_message_over_ws():
             msg = ws.receive()
             if msg.get("text") is not None:
                 events.append(json.loads(msg["text"]))
+    events = without_cockpit(events)
     assert [e["type"] for e in events] == ["transcript", "tool_call", "say", "metrics", "vehicle_state"]
     assert events[0]["text"] == "set the volume to 7" and events[3]["input"] == "text"
 

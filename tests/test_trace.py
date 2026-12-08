@@ -1,3 +1,5 @@
+import time
+
 from ova.trace import TraceWriter, TurnTrace, derive_metrics
 
 
@@ -78,3 +80,15 @@ def test_turn_timeline_without_origin_is_empty():
     from ova.trace import turn_timeline
 
     assert turn_timeline({"events": {"llm_request": 5}}) == {}
+
+
+def test_ms_since_origin():
+    t = TurnTrace("t1", "cfg", "text")
+    assert t.ms_since_origin() is None
+    t.mark("text_injected")
+    assert t.ms_since_origin() >= 0
+    # the audio origin wins over the injected text
+    t2 = TurnTrace("t2", "cfg", "audio")
+    t2.mark("text_injected", 0)
+    t2.mark("vad_end_of_turn", time.perf_counter_ns() - 50_000_000)
+    assert 49 <= t2.ms_since_origin() < 1000

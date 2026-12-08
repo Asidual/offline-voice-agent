@@ -29,6 +29,12 @@ class TurnTrace:
     def set(self, key: str, value: Any) -> None:
         self.values[key] = value
 
+    def ms_since_origin(self) -> float | None:
+        """ms from the turn's origin (`vad_end_of_turn`, else `text_injected`) to now; None before
+        either is marked."""
+        origin = next((self.events[k] for k in ("vad_end_of_turn", "text_injected") if k in self.events), None)
+        return None if origin is None else (time.perf_counter_ns() - origin) / NS_PER_MS
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "turn_id": self.turn_id,

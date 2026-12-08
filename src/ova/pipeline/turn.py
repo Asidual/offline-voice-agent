@@ -26,7 +26,7 @@ import numpy as np
 from ova.agent.confirm import Confirm
 from ova.agent.fences import FenceHit, Fences
 from ova.agent.grammar import AgentOutput, ToolCall, parse_output
-from ova.agent.memory import Memory
+from ova.agent.memory import Memory, MemoryContext
 from ova.agent.prompt import build_messages
 from ova.agent.say_stream import SayStreamParser
 from ova.agent.splitter import SentenceSplitter
@@ -97,9 +97,16 @@ async def run_agent_turn(
 class _Speaker:
     """Speaks queued lines in order from a consumer task (synthesis runs in a worker thread)."""
 
-    def __init__(self, tts: SpeechSynth, sink: AudioSink, trace: TurnTrace) -> None:
-        self._tts, self._sink, self._trace = tts, sink, trace
-        self._queue: asyncio.Queue[str | None] = asyncio.Queue()
+    def __init__(
+        self,
+        tts: SpeechSynth,
+        sink: AudioSink,
+        trace: TurnTrace,
+        event: Callable[..., dict],
+    ) -> None:
+        self._tts, self._sink, self._trace, self._event = tts, sink, trace, event
+        # Lines to speak, in order; a dict is an event to send at its place in that order.
+        self._queue: asyncio.Queue[str | dict | None] = asyncio.Queue()
         self.spoken: list[str] = []
         self._fillers: set[int] = set()
         self._on_sent: dict[int, Callable[[], None]] = {}  # line index -> called once its audio is out
@@ -119,6 +126,10 @@ class _Speaker:
         self.spoken.append(text)
         self._queue.put_nowait(text)
 
+    def queue_event(self, event: dict) -> None:
+        """Send `event` once the lines queued before it have been spoken (and before later ones)."""
+        self._queue.put_nowait(event)
+
     def text(self, sent_only: bool) -> str:
         """The spoken lines (without fillers) joined; `sent_only` = audio already at the sink."""
         n = self._n_sent if sent_only else len(self.spoken)
@@ -127,12 +138,18 @@ class _Speaker:
     async def _run(self) -> None:
         try:
             while (text := await self._queue.get()) is not None:
+                if isinstance(text, dict):
+                    await self._sink.send_event(text)
+                    continue
+                index = self._n_sent
                 self._trace.mark("tts_start")
+                await self._sink.send_event(self._event("sentence", index=index, text=text, stage="tts"))
                 samples = await asyncio.to_thread(self._tts.synthesize, text)
                 self._trace.mark("tts_first_audio")
                 await self._sink.send_event({"type": "say", "text": text})
                 await self._sink.send_audio(samples, self._tts.sample_rate)
                 self._trace.mark("first_audio_out")
+                await self._sink.send_event(self._event("sentence", index=index, text=text, stage="sent"))
                 if (on_sent := self._on_sent.pop(self._n_sent, None)) is not None:
                     on_sent()
                 self._n_sent += 1
@@ -165,10 +182,14 @@ def _compact(in_scope: bool, call: ToolCall | None, say: str, remember: str | No
     return json.dumps(out, separators=(",", ":"), ensure_ascii=False)
 
 
+def _hit(hit: FenceHit | None) -> dict | None:
+    return None if hit is None else {"rule": hit.rule, "kind": hit.kind}
+
+
 class _Turn:
     def __init__(self, deps: AgentDeps, user_text: str, sink: AudioSink, trace: TurnTrace) -> None:
         self.d, self.user_text, self.sink, self.trace = deps, user_text, sink, trace
-        self.speaker = _Speaker(deps.tts, sink, trace)
+        self.speaker = _Speaker(deps.tts, sink, trace, self._event)
         # What actually happened, for memory: the executed call, the spoken text.
         self.in_scope = True
         self.call: ToolCall | None = None  # executed this turn
@@ -179,6 +200,22 @@ class _Turn:
         self.output: AgentOutput | None = None
         self.fence: FenceHit | None = None
         self.muted = False  # model text is no longer spoken (a scripted line replaced it)
+        self.ctx: MemoryContext | None = None  # the memory context of this turn's prompts
+        self.stored_fact: str | None = None  # the fact `_store` saved, for the memory_saved event
+
+    def _event(self, kind: str, **fields: object) -> dict:
+        """A cockpit event: `type`, `turn_id` and `t_ms` (ms since the turn's origin, None before
+        one is marked) ahead of `fields`."""
+        ms = self.trace.ms_since_origin()
+        return {
+            "type": kind,
+            "turn_id": self.trace.turn_id,
+            "t_ms": None if ms is None else round(ms, 1),
+            **fields,
+        }
+
+    async def _emit(self, kind: str, **fields: object) -> None:
+        await self.sink.send_event(self._event(kind, **fields))
 
     async def run(self) -> TurnResult:
         try:
@@ -194,6 +231,8 @@ class _Turn:
         self._forget_unasked()
         self._record_spoken()
         self._store(self.speaker.text(sent_only=False), interrupted=False)
+        if self.stored_fact is not None:
+            await self._emit("memory_saved", fact=self.stored_fact)
         return TurnResult(self.speaker.spoken, self.output, self.fence, interrupted=False)
 
     def _forget_unasked(self) -> None:
@@ -207,6 +246,7 @@ class _Turn:
         d = self.d
         pending, d.pending, d.pending_asked = d.pending, None, False  # lives for one answered turn
         hit = d.fences.precheck(self.user_text)
+        await self._emit("rules", stage="pre", hit=_hit(hit))
         if hit is not None:
             if pending is not None:
                 self.trace.set("confirmation", "dropped")
@@ -216,6 +256,12 @@ class _Turn:
         try:
             if pending is not None:
                 answer = d.confirm.classify(self.user_text)
+                if answer in ("yes", "no"):
+                    await self._emit(
+                        "answer",
+                        answer=answer,
+                        call={"name": pending.name, "arguments": pending.arguments},
+                    )
                 if answer == "yes":
                     self.trace.set("confirmation", "confirmed")
                     await self._run_confirmed(pending)
@@ -225,7 +271,8 @@ class _Turn:
                     self._mute(d.confirm.line("cancelled"))
                     return
                 self.trace.set("confirmation", "dropped")
-            messages = build_messages(d.persona, d.functions, d.memory.context(), self.user_text)
+            self.ctx = d.memory.context()
+            messages = build_messages(d.persona, d.functions, self.ctx, self.user_text)
             out, raw = await self._pass(messages, 1)
             if self.tool_data is not None and not self.muted:
                 messages = messages + [
@@ -247,11 +294,15 @@ class _Turn:
     async def _pass(self, messages: list[dict], n: int) -> tuple[AgentOutput, str]:
         """One streamed LLM call; speaks its `say` as it arrives. Returns (output, raw text)."""
         t, d = self.trace, self.d
+        if self.ctx is not None:  # before the request is marked: sending it is not LLM time
+            facts = [ln.removeprefix("- ") for ln in self.ctx.facts_text.splitlines()]
+            await self._emit("context", **{"pass": n}, facts=facts, history_turns=len(self.ctx.history) // 2)
         t.mark("llm_request" if n == 1 else "llm_request_pass2")
         t.set("llm_passes", n)
         say_parser = SayStreamParser()
         splitter = SentenceSplitter(d.splitter_cfg.first_min_chars, d.splitter_cfg.max_chars)
         raw, header_done = "", False
+        n_delta, header_at = 0, None
         stream = d.llm.stream(messages, d.grammar)
         first = asyncio.ensure_future(_next_event(stream))
         try:
@@ -265,8 +316,11 @@ class _Turn:
                 if isinstance(event, TextDelta):
                     t.mark("llm_first_token")
                     raw += event.text
+                    n_delta += 1
+                    await self._emit("llm_delta", **{"pass": n}, i=n_delta, text=event.text)
                     if not header_done and _SAY_KEY in raw:
                         header_done = True
+                        header_at = n_delta
                         head = raw[: raw.index(_SAY_KEY)] + ',"say":"","remember":null}'
                         await self._on_header(parse_output(head), n)
                     chars = say_parser.feed(event.text)
@@ -280,6 +334,13 @@ class _Turn:
                         value = getattr(event, key)
                         if value is not None:  # unreported timings stay absent, never 0
                             t.set(prefix + key, value)
+                    await self._emit(
+                        "llm_done",
+                        **{"pass": n},
+                        gen_tokens=event.gen_tokens,
+                        decode_tps=event.decode_tps,
+                        header_at=header_at,
+                    )
                 event = await _next_event(stream)
         finally:
             if not first.done():  # cancelled while waiting for the first token
@@ -311,13 +372,14 @@ class _Turn:
         if call.name in self.d.confirm.gated:
             await self._propose(call)
             return
-        result = await self._run_tool(call)
+        result = await self._run_tool(call, n)
         if result.ok and any(f.name == call.name and f.needs_result for f in self.d.functions):
             # Pass 1 cannot know the result, so its `say` is not spoken; pass 2 answers.
             self.tool_data = result.data
 
-    async def _run_tool(self, call: ToolCall) -> ToolResult:
-        """Execute `call`; on failure speak the tool-error (or no-trip) line instead of model text."""
+    async def _run_tool(self, call: ToolCall, n: int | None = None) -> ToolResult:
+        """Execute `call` (from pass `n`; None when the driver's yes ran it); on failure speak the
+        tool-error (or no-trip) line instead of model text."""
         t = self.trace
         t.mark("tool_start")
         result = execute(self.d.vehicle, call.name, call.arguments, self.d.trip)
@@ -326,8 +388,13 @@ class _Turn:
         t.set("tool_name", call.name)
         t.set("tool_args", call.arguments)
         t.set("tool_ok", result.ok)
-        await self.sink.send_event(
-            {"type": "tool_call", "name": call.name, "arguments": call.arguments, "ok": result.ok}
+        await self._emit(
+            "tool_call",
+            name=call.name,
+            arguments=call.arguments,
+            ok=result.ok,
+            result=result.data if result.ok else {"error": result.error},
+            **{"pass": n},
         )
         if not result.ok:
             t.set("tool_error", result.error)
@@ -354,9 +421,7 @@ class _Turn:
                 d.pending_asked = True
 
         t.set("pending_call", {"name": pending.name, "arguments": pending.arguments})
-        await self.sink.send_event(
-            {"type": "pending_call", "name": pending.name, "arguments": pending.arguments}
-        )
+        await self._emit("pending_call", name=pending.name, arguments=pending.arguments)
         self._mute(question, on_sent=asked)
 
     async def _run_confirmed(self, pending: ToolCall) -> None:
@@ -370,6 +435,7 @@ class _Turn:
             return
         hit = self.d.fences.postcheck(sentence)
         if hit is not None:
+            self.speaker.queue_event(self._event("rules", stage="post", hit=_hit(hit)))
             self._fence(hit)
             return
         self.speaker.say(sentence)
@@ -398,6 +464,7 @@ class _Turn:
             self.d.memory.add_turn(self.user_text, assistant, interrupted)
             if self.remember is not None and not interrupted:
                 self.d.memory.add_fact(self.remember)
+                self.stored_fact = self.remember
         except Exception as exc:
             log.exception("storing the turn failed")
             self.trace.set("memory_error", repr(exc))
