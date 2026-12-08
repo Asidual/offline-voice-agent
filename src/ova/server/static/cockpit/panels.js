@@ -360,6 +360,10 @@ function renderTiles(st) {
     text("v-nav", "No destination");
     text("v-eta", "");
   }
+  // a held navigation: the destination that waits for the driver's yes, in the held style
+  const navHold = st.turn.gate === "held" ? globalThis.OvaCockpitState.heldNavLine(st.turn.action) : "";
+  text("v-nav-hold", navHold);
+  $("t-nav").classList.toggle("held", !!navHold);
   // a look-up lights the tile it read
   const a = st.turn.action;
   const key = a && a.ok && a.name === "get_vehicle_status" ? `${st.turn.id}:${a.arguments && a.arguments.field}` : null;

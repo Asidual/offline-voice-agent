@@ -819,6 +819,22 @@ def test_held_tile_line():
     assert held_tile_line({"name": "set_fan", "arguments": {"level": 0}}) == "fan off · waiting for yes"
     assert held_tile_line({"name": "call_contact", "arguments": {"name": "Sam Okafor"}}) == ""
     assert held_tile_line(None) == ""
+    assert held_tile_line({"name": "navigate_to", "arguments": {"destination": "Salò"}}) == ""
+
+
+def held_nav_line(call):
+    return call_js("state.js", "return M.heldNavLine(args);", call)
+
+
+def test_held_nav_line():
+    assert held_nav_line({"name": "navigate_to", "arguments": {"destination": "Salò"}}) == "→ Salò · waiting for yes"
+    assert held_nav_line({"name": "set_temperature", "arguments": {"celsius": 21}}) == ""
+    assert held_nav_line(None) == ""
+
+
+def test_dropped_navigation_notice():
+    nav = {"name": "navigate_to", "arguments": {"destination": "Twitch"}}
+    assert run_state([*held(nav), *dropped_turn(nav)])["notice"]["text"] == "Destination not changed: no yes heard."
 
 
 def test_dropped_answer_lanes():

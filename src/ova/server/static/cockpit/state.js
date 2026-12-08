@@ -268,11 +268,18 @@
     return "";
   }
 
+  // The Trip tile's line while a navigation is held ("" for any other call, or no held call).
+  function heldNavLine(call) {
+    const dest = call && call.name === "navigate_to" && call.arguments ? call.arguments.destination : null;
+    return typeof dest === "string" ? `→ ${dest} · waiting for yes` : "";
+  }
+
   // The notice when the code drops a held call: the driver also hears it, after the reply.
   const DROPPED_NOTICE = {
     set_temperature: "Temperature not changed: no yes heard.",
     set_fan: "Fan not changed: no yes heard.",
     call_contact: "Call not made: no yes heard.",
+    navigate_to: "Destination not changed: no yes heard.",
   };
 
   function notify(st, text, sticky = false) {
@@ -486,7 +493,7 @@
     return st;
   }
 
-  const api = { PENDING, FORM_KEYS, newState, applyEvent, parseForm, timeScaleLabel, heldTileLine };
+  const api = { PENDING, FORM_KEYS, newState, applyEvent, parseForm, timeScaleLabel, heldTileLine, heldNavLine };
   if (typeof module !== "undefined" && module.exports) module.exports = api; // tests (node)
   root.OvaCockpitState = api;
 })(typeof window !== "undefined" ? window : globalThis);
