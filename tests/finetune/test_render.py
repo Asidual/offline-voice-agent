@@ -179,3 +179,8 @@ async def test_a_pass_two_number_not_in_the_result_is_a_problem():
     reply = R({"name": "get_vehicle_status", "arguments": {"field": "fuel_percent"}})
     out = await render_dialogue([DialogueTurn("How much fuel is left?", reply)], deps, pass_two)
     assert out.problems and "73" in out.problems[0]
+
+
+def test_check_reply_flags_a_claimed_save_without_remember():
+    assert "claims to remember" in " ".join(check_reply(Reply(True, None, "Noted, I'll remember that.", None), 1))
+    assert check_reply(Reply(True, None, "Noted, I'll remember that.", "likes 22 degrees"), 1) == []

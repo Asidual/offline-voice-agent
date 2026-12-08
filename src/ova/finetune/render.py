@@ -31,6 +31,8 @@ _NEEDS_RESULT = {f.name for f in FUNCTIONS if f.needs_result}
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 _NOT_PLAIN = re.compile(r"[*#`\n\r\t]|^\s*[-•]\s")
 _NUMBER = re.compile(r"-?\d+(?::\d{2})?")
+# A reply that says it saved something: only true when `remember` is set (live session 2026-12-08: "Noted.").
+_CLAIMS_SAVE = re.compile(r"\b(noted|i('ve| have) saved|saved (that|it)|i('ll| will) remember|remembered)\b")
 # First words of the car's yes phrases: a line starting with one, not recognised as a whole-line yes, still
 # answers the question, so the reply must repeat the call (the runtime then asks again) instead of claiming it.
 _YES_START = {"yes", "yeah", "yep", "yup", "sure", "ok", "okay", "go", "do", "si", "sì", "certo", "va", "procedi"}
@@ -113,6 +115,8 @@ def check_reply(reply: Reply, pass_n: int) -> list[str]:
             problems.append("say has more than two sentences")
         if len(reply.say) > MAX_SAY_CHARS:
             problems.append(f"say is longer than {MAX_SAY_CHARS} characters")
+    if reply.remember is None and _CLAIMS_SAVE.search(reply.say.casefold()):
+        problems.append("claims to remember without remember")
     if reply.remember is not None and (len(reply.remember) > MAX_REMEMBER_CHARS or not reply.remember.strip()):
         problems.append(f"remember must be a short fact (1-{MAX_REMEMBER_CHARS} characters)")
     return problems

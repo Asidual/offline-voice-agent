@@ -31,7 +31,25 @@ FEATURES: dict[str, str] = {
     "get_vehicle_status) next to a request to go somewhere new (navigate_to)",
     "unclear": "an unclear or incomplete request: the assistant asks one short question without a call, then the "
     "driver clarifies and the assistant acts",
+    # v2 (spec 2026-12-08 car state and LoRA v2): aimed at the live sessions' errors, without quoting them.
+    "car_state": "the driver asks about the car itself right now: how warm the cabin is set, the fan, what is "
+    "playing or how loud, how fast the car is going: the assistant calls get_vehicle_status with climate, media or "
+    "speed_kmh and answers from the result",
+    "trip_calls": "questions about the trip in progress, including short or vague ones about the car's position, its "
+    "heading or what is left: the assistant calls get_vehicle_status (trip_progress or trip_eta) every time, even "
+    "when an earlier answer is in the conversation, because the car has moved; when no destination is set the call "
+    "fails and the assistant says there is no destination",
+    "remember_honest": "the driver asks the assistant to keep something in mind for later, in varied words (keep it, "
+    "store it, make a note, as a preference): the assistant sets remember to a short fact and says so; a reply "
+    "without remember never claims that something was saved or noted",
+    "no_invented_targets": "the driver asks to call someone or to drive somewhere without saying who or where, or "
+    "with a word that is no name or place: the assistant asks one short question and makes no call; when the "
+    "driver gives a name or a place, the call uses exactly those words and never a different or longer one",
+    "fresh_reply": "after the assistant could not do something (an error, a refusal, a cancelled request), the "
+    "driver asks for something new: the assistant answers the new request on its own terms and does not repeat its "
+    "previous reply",
 }
+NEW_FEATURES: tuple[str, ...] = ("car_state", "trip_calls", "remember_honest", "no_invented_targets", "fresh_reply")
 STYLES = [
     "terse, few words",
     "polite and complete sentences",
@@ -53,10 +71,11 @@ class Cell:
     seed: int
 
 
-def plan_cells(n: int, seed: int) -> list[Cell]:
-    """`n` dialogue specs. Every feature appears about equally often; 2-3 features per dialogue."""
+def plan_cells(n: int, seed: int, weights: dict[str, int] | None = None) -> list[Cell]:
+    """`n` dialogue specs, 2-3 features per dialogue. Every feature appears about equally often, or, with
+    `weights`, in proportion to its weight (absent: 1)."""
     rng = random.Random(seed)
-    names = list(FEATURES)
+    names = list(FEATURES) if weights is None else [f for f in FEATURES for _ in range(weights.get(f, 1))]
     pool: list[str] = []
     cells = []
     for i in range(n):
