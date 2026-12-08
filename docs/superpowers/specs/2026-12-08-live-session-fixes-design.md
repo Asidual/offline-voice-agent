@@ -39,7 +39,7 @@ The author's first live session with the cockpit (2026-12-08, 19 turns, `data/se
 | `dropped_fan_off` | "I haven't turned the fan off." |
 | `dropped_call` | "I haven't called {name}." |
 
-The line is skipped when the turn was interrupted, or when the turn itself left a new pending (its question must stay the last thing said; the screen still shows the drop). It is spoken after the reply, so first-audio and first-sentence timings are unchanged; the trace records `dropped_line: true` and `spoken_text` includes it. Bench runs behave the same.
+The line is skipped when the turn left a new pending or asked "Who should I call?" (a question must stay the last thing said; the screen still shows the drop). A barge-in while the turn still runs cancels it before the line is queued; a barge-in during playback cuts the queued line with `stop_audio` (the trace and the stored `say` still hold it). On a turn with no drop, a model sentence that matches a dropped line (copied from the history) is not spoken or stored (`suppressed_dropped_copy`). It is spoken after the reply, so first-audio and first-sentence timings are unchanged; the trace records `dropped_line: true` and `spoken_text` includes it. Bench runs behave the same.
 
 **Dropped held call (cockpit).** While a call is held, the Climate tile shows what is waiting (`→ 21 °C · waiting for yes`, `fan → 1 · waiting for yes`, `fan off · waiting for yes`) in the held style; on `answer: dropped` the Action panel reads "Dropped by code: no yes heard", the timeline's action lane says "dropped by code", and a notice says e.g. "Temperature not changed: no yes heard." The engineering page must not break on the new value.
 
