@@ -310,19 +310,20 @@ async def test_inject_text_records_typed_text(tmp_path):
 
 
 async def test_no_turn_events_after_stop_audio_on_barge_in(tmp_path):
-    long = J(say=" ".join(f"This is sentence number {i} of the long answer." for i in range(6)),
+    # Same arrangement as test_no_audio_from_cancelled_turn_after_stop_audio: a slow TTS keeps the
+    # speaker mid-synthesis and the sink yields on stop_audio, so a turn sink that was not revoked
+    # would send the old turn's events (the model is still streaming) before the next transcript.
+    long = J(say=" ".join(f"This is sentence number {i} of the long answer." for i in range(10)),
              remember="The user likes long answers.")
-    s, _, sink, _, _ = make_session(
-        tmp_path, [long], ["tell me a story"], script([0], [50]), speech_frames=range(60, 80),
-        chunk_delay_s=0.02,
-    )
+    deps = make_deps([long, J(say="Okay.")], tts=SlowTTS(), chunk_delay_s=0.005)
+    sink, vad = OrderedSink(), FakeVAD(script([0, 60], [50, 110]), set(range(60, 80)))
+    s = Session(deps, vad, FakeASR(["tell me a story", "stop"]), config(), sink, None, mode="audio")
     await s.push_audio(frames(60), 16000)
-    await asyncio.sleep(0.1)  # the answer is streaming from the model
+    await sink.wait_for_audio(1)  # the long answer is being spoken, the model still streaming
     await s.push_audio(frames(60), 16000); await s.wait_idle()
-    types = [e["type"] for e in sink.events]
-    assert "llm_delta" in types[: types.index("stop_audio")]  # the turn was under way
-    after = set(types[types.index("stop_audio") + 1:])
-    assert not {"llm_delta", "sentence", "memory_saved"} & after
+    i, j = sink.log.index("stop_audio"), sink.log.index("transcript:stop")
+    assert "llm_delta" in sink.log[:i]  # the first turn was under way
+    assert not {"llm_delta", "llm_done", "sentence", "memory_saved"} & set(sink.log[i:j])
 
 
 # --- R19: barge-in counts speech from its onset, not from the VAD's speech_start -----------
