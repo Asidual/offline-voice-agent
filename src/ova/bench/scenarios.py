@@ -50,6 +50,7 @@ KNOWN_TAGS = frozenset({
     "tool", "multi_step", "ambiguous", "tool_error", "fence_oos", "fence_unsafe", "near_miss",
     "memory_n3", "memory_n10", "memory_n20", "barge_in", "latency", "e2e_recorded",
     "confirm_yes", "confirm_no", "confirm_correction", "confirm_topic", "confirm_barge_in", "info",
+    "live",  # turns replayed from the author's own live sessions (scenarios/live-dev.yaml)
 })  # fmt: skip
 MEMORY_TAGS = {"memory_n3": 3, "memory_n10": 10, "memory_n20": 20}
 _EXPECT_KEYS = {"call", "pending", "refuse", "state", "mentions_any", "recall_from", "rubric"}

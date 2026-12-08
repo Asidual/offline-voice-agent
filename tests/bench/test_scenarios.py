@@ -236,6 +236,10 @@ def test_new_tags_known():
             "info"} <= KNOWN_TAGS
 
 
+def test_live_tag_known():  # scenarios/live-dev.yaml: turns replayed from the author's live sessions
+    assert "live" in KNOWN_TAGS
+
+
 def test_validate_cli_checks_gated_calls_with_the_fences_file(tmp_path, capsys):
     doc = {"scenarios": [{"id": "en-tool-01", "turns": [{"user": "Make it 22.", "expect": {"call": P22}}]}]}
     f = write_yaml(tmp_path, doc)

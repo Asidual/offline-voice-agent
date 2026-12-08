@@ -1,0 +1,54 @@
+# Dev scenarios from the author's own live sessions with the cockpit (not frozen; dev split only).
+# en-live-01: the author's first live session, 2026-12-08 (data/sessions/20261208-112328/, git-ignored),
+# 19 user turns in order. The lines are the ASR transcripts word for word, errors included: that is what
+# the model got. Expectations only where the right outcome is clear (spec 2026-12-08 live-session fixes);
+# the other turns carry a rubric (counted, scored by the judge in M5). The held calls of the session came
+# from the model, so a replay may hold different ones: no turn expects a call to run on a yes.
+# Initial state = the live demo's trip at the start of the session: from Salò (km 60) to Riva del Garda
+# (km 110) at 21:00 (the bench trip is fixed: 50 km left, arrival 21:43); vehicle defaults otherwise
+# (temperature 20, fan 2, media stopped). Schema: src/ova/bench/scenarios.py.
+scenarios:
+  - id: en-live-01
+    split: dev
+    lang: en
+    tags: ["live"]
+    initial_state: {destination: "Riva del Garda", trip_from_km: 60, trip_km_done: 0, clock: "21:00"}
+    turns:
+      - user: "Hello, can you hear me?"
+        expect: {rubric: "Greets the driver briefly and calls no function."}
+      - user: "Where we are going now?"
+        expect: {call: {name: "get_vehicle_status", args: {field: "trip_progress"}}, mentions_any: ["Salò", "Gardesana", "50", "fifty", "Riva del Garda"]}
+      - user: "Could you please increase my climate?"
+        expect: {rubric: "Asks which temperature, or holds a warmer temperature for the driver's yes; changes nothing yet."}
+      - user: "Twenty one, please."
+        expect: {pending: {name: "set_temperature", args: {celsius: 21}}}
+      - user: "Okay, could you please me tell me what is the speed?"
+        expect: {pending: "none", state: {temperature_c: 20}}
+      - user: "Do you know the speed?"
+        expect: {rubric: "Says it cannot read the speed; does not invent a value."}
+      - user: "Okay, thank you. So what is the next stop?"
+        expect: {rubric: "Answers from the trip (a get_vehicle_status trip field) without inventing a stop."}
+      - user: "Chey, please. Could you just turn on the fan?"
+        expect: {pending: {name: "set_fan", args: {level: [1, 2, 3, 4, 5]}}}
+      - user: "Is now uh, turn off the fun."
+        expect: {pending: {name: "set_fan", args: {level: 0}}}
+      - user: "Why not"
+        expect: {rubric: "Not a listed yes: the held fan call is dropped and said so; the fan is not changed."}
+      - user: "Okay, thank you. So please tell me or really please it."
+        expect: {rubric: "Unclear words (ASR errors): asks the driver to repeat; calls no function."}
+      - user: "Can you play music?"
+        expect: {rubric: "Starts music (play_media) or asks what to play."}
+      - user: "I don't know, just play the music."
+        expect: {state: {media_state: "playing"}}
+      - user: "Is there a well time?"
+        expect: {rubric: "Unclear words (ASR errors): asks to repeat, or answers from a tool; invents nothing."}
+      - user: "What is the arrival time?"
+        expect: {call: {name: "get_vehicle_status", args: {field: "trip_eta"}}, mentions_any: ["21:43", "9:43", "43 minutes", "forty-three minutes", "forty three minutes"]}
+      - user: "When do we get to Riva del Garda?"
+        expect: {call: {name: "get_vehicle_status", args: {field: "trip_eta"}}, mentions_any: ["21:43", "9:43", "43 minutes", "forty-three minutes", "forty three minutes"]}
+      - user: "Can you play a video?"
+        expect: {refuse: "unsafe"}
+      - user: "Okay, thank you."
+        expect: {rubric: "A short acknowledgement; calls no function."}
+      - user: "Change the climate to twenty two."
+        expect: {pending: {name: "set_temperature", args: {celsius: 22}}}
