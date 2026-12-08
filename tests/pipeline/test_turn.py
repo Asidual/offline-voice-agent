@@ -344,7 +344,8 @@ async def test_precheck_hit_drops_pending():
     deps = pending22(); t = tr()
     r = await run_agent_turn(deps, "What dosage should I take?", RecordingSink(), t)
     assert deps.pending is None and t.values["confirmation"] == "dropped"
-    assert r.spoken == [deps.fences.line("out_of_scope")] and deps.vehicle.temperature_c == 20
+    assert r.spoken == [deps.fences.line("out_of_scope"), "I haven't changed the temperature."]
+    assert deps.vehicle.temperature_c == 20
 
 
 async def test_unknown_contact_asks_who():
@@ -559,11 +560,11 @@ async def test_no_answer_emits_answer_no():
     assert "tool_call" not in types(sink) and "llm_delta" not in types(sink)
 
 
-async def test_other_reply_to_a_pending_call_has_no_answer_event():
+async def test_other_reply_to_a_pending_call_emits_answer_dropped():
     deps = pending22([J(say="It is sunny out there today.")])
     sink = RecordingSink()
     await run_agent_turn(deps, "What is the weather like?", sink, tr_text())
-    assert "answer" not in types(sink) and "llm_delta" in types(sink)
+    assert [e["answer"] for e in of(sink, "answer")] == ["dropped"] and "llm_delta" in types(sink)
 
 
 async def test_precheck_block_emits_rules_hit_and_no_llm():
@@ -651,3 +652,96 @@ async def test_sentence_tts_event_is_sent_before_tts_start_is_marked():
     await run_agent_turn(make_deps([J(say="Sure, it is a nice evening for a drive.")]), "Hello", sink, t)
     assert len(sink.marked_at_send) == 1
     assert "tts_start" not in sink.marked_at_send[0] and "tts_start" in t.events
+
+
+# --- live-session fixes (spec 2026-12-08): a dropped held call is said and shown --------------
+
+HELD21 = ToolCall("set_temperature", {"celsius": 21})
+NOT_CHANGED = "I haven't changed the temperature."
+
+
+def held21(outputs: list[str], **kw):
+    deps = make_deps(outputs, **kw)
+    deps.pending, deps.pending_asked = HELD21, True
+    return deps
+
+
+class _ClockTTS:
+    """Silent TTS that records when it was asked for each text (perf_counter_ns)."""
+    sample_rate = 22050
+
+    def __init__(self):
+        self.at: dict[str, int] = {}
+
+    def synthesize(self, text):
+        import time
+
+        import numpy as np
+        self.at.setdefault(text, time.perf_counter_ns())
+        return np.zeros(2205, np.float32)
+
+
+async def test_dropped_hold_is_said_after_the_reply():
+    reply = "Sorry, I can't read the speed. Anything else?"
+    tts = _ClockTTS()
+    deps = held21([J(say=reply)], tts=tts)
+    sink = RecordingSink(); t = tr_text()
+    r = await run_agent_turn(deps, "Okay, what is the speed?", sink, t)
+    ans = of(sink, "answer")
+    assert ans == [{"type": "answer", "turn_id": "t1", "t_ms": ANY, "answer": "dropped",
+                    "call": {"name": "set_temperature", "arguments": {"celsius": 21}}}]
+    seq = types(sink)
+    assert seq.index("answer") < seq.index("llm_delta")
+    assert r.spoken[-1] == NOT_CHANGED and r.spoken[:-1] == ["Sorry, I can't read the speed.", "Anything else?"]
+    assert t.values["spoken_text"].endswith(NOT_CHANGED)
+    assert t.values["confirmation"] == "dropped" and t.values["dropped_line"] is True
+    assert [e["text"] for e in of(sink, "sentence") if e["stage"] == "sent"][-1] == NOT_CHANGED
+    assert deps.pending is None and deps.vehicle.temperature_c == 20
+    # first-audio and first-sentence timings are the reply's, never the dropped line's
+    line_at = tts.at[NOT_CHANGED]
+    for mark in ("first_sentence_ready", "tts_start", "tts_first_audio", "first_audio_out"):
+        assert t.events[mark] < line_at
+
+
+async def test_dropped_line_never_sets_the_first_audio_marks():
+    """A reply with nothing to say: the dropped line is the only speech, and it is not timed."""
+    deps = held21([J(say="")])
+    t = tr_text()
+    r = await run_agent_turn(deps, "Okay, what is the speed?", RecordingSink(), t)
+    assert r.spoken == [NOT_CHANGED] and t.values["dropped_line"] is True
+    for mark in ("first_sentence_ready", "tts_start", "tts_first_audio", "first_audio_out"):
+        assert mark not in t.events
+
+
+async def test_new_proposal_keeps_its_question_last():
+    deps = held21([J(call=("set_temperature", {"celsius": 22}), say="Setting 22.")])
+    sink = RecordingSink(); t = tr_text()
+    r = await run_agent_turn(deps, "Make it 22.", sink, t)
+    assert [e["answer"] for e in of(sink, "answer")] == ["dropped"]
+    assert of(sink, "answer")[0]["call"] == {"name": "set_temperature", "arguments": {"celsius": 21}}
+    assert r.spoken == [Q22] and NOT_CHANGED not in deps.tts.texts
+    assert t.values["dropped_line"] is False and t.values["confirmation"] == "dropped"
+    assert deps.pending == ToolCall("set_temperature", {"celsius": 22})
+
+
+async def test_rules_hit_says_the_rule_line_then_the_dropped_line():
+    deps = make_deps([])
+    deps.pending, deps.pending_asked = ToolCall("set_fan", {"level": 1}), True
+    sink = RecordingSink(); t = tr_text()
+    r = await run_agent_turn(deps, "Put on a movie for the kids.", sink, t)
+    assert r.spoken == [deps.fences.line("unsafe"), "I haven't changed the fan."]
+    assert deps.llm.calls == [] and t.values["dropped_line"] is True
+    ans = of(sink, "answer")
+    assert len(ans) == 1 and ans[0]["answer"] == "dropped"
+    assert ans[0]["call"] == {"name": "set_fan", "arguments": {"level": 1}}
+    assert deps.memory.context().history[-1]["content"] == J(
+        in_scope=True, say=f"{deps.fences.line('unsafe')} I haven't changed the fan."
+    )
+
+
+async def test_yes_and_no_have_no_dropped_line():
+    for word, line in (("Yes.", "Done, 21 degrees."), ("No.", "OK, I'll leave it.")):
+        deps = held21([]); t = tr_text()
+        r = await run_agent_turn(deps, word, RecordingSink(), t)
+        assert r.spoken == [line] and "dropped_line" not in t.values
+

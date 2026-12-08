@@ -9,7 +9,11 @@ Confirmation (spec 2026-12-03): a call to a gated function (`deps.confirm.gated`
 is checked without side effects, held in `deps.pending` and a scripted question replaces the
 model's `say`. The pending lives for one answered turn: a whole-utterance yes runs exactly that
 call and a no drops it, both with a scripted line and no LLM call; anything else drops it and is a
-normal turn (a correction is proposed again).
+normal turn (a correction is proposed again). A dropped call is never silent (spec 2026-12-08): an
+`answer` "dropped" event goes out before the model runs, and once the turn's own reply has been
+spoken the agent says `confirm.dropped(call)` - unless the turn was interrupted or held a new call
+(its question stays the last thing said). The line is not timed: first-audio and first-sentence
+marks belong to the reply.
 """
 
 from __future__ import annotations
@@ -105,10 +109,12 @@ class _Speaker:
         event: Callable[..., dict],
     ) -> None:
         self._tts, self._sink, self._trace, self._event = tts, sink, trace, event
-        # Lines to speak, in order; a dict is an event to send at its place in that order.
-        self._queue: asyncio.Queue[str | dict | None] = asyncio.Queue()
+        # Lines to speak, in order; a dict is an event to send at its place in that order, a future
+        # is resolved once everything queued before it is out (`drain`).
+        self._queue: asyncio.Queue[str | dict | asyncio.Future | None] = asyncio.Queue()
         self.spoken: list[str] = []
         self._fillers: set[int] = set()
+        self._untimed: set[int] = set()  # line indexes that set no trace marks
         self._on_sent: dict[int, Callable[[], None]] = {}  # line index -> called once its audio is out
         self._n_sent = 0
         self._task = asyncio.create_task(self._run())
@@ -117,8 +123,19 @@ class _Speaker:
     def silent(self) -> bool:
         return not self.spoken
 
-    def say(self, text: str, filler: bool = False, on_sent: Callable[[], None] | None = None) -> None:
-        self._trace.mark("first_sentence_ready")
+    def say(
+        self,
+        text: str,
+        filler: bool = False,
+        on_sent: Callable[[], None] | None = None,
+        timed: bool = True,
+    ) -> None:
+        """Queue `text`; `timed=False`: a line after the reply that must not set the first-sentence
+        or TTS / first-audio marks."""
+        if timed:
+            self._trace.mark("first_sentence_ready")
+        else:
+            self._untimed.add(len(self.spoken))
         if filler:
             self._fillers.add(len(self.spoken))
         if on_sent is not None:
@@ -129,6 +146,12 @@ class _Speaker:
     def queue_event(self, event: dict) -> None:
         """Send `event` once the lines queued before it have been spoken (and before later ones)."""
         self._queue.put_nowait(event)
+
+    async def drain(self) -> None:
+        """Wait until every line queued so far has been spoken (or speaking has stopped)."""
+        done: asyncio.Future = asyncio.get_running_loop().create_future()
+        self._queue.put_nowait(done)
+        await asyncio.wait({done, self._task}, return_when=asyncio.FIRST_COMPLETED)
 
     def text(self, sent_only: bool) -> str:
         """The spoken lines (without fillers) joined; `sent_only` = audio already at the sink."""
@@ -141,15 +164,23 @@ class _Speaker:
                 if isinstance(text, dict):
                     await self._sink.send_event(text)
                     continue
+                if isinstance(text, asyncio.Future):
+                    if not text.done():
+                        text.set_result(None)
+                    continue
                 index = self._n_sent
+                timed = index not in self._untimed
                 # sent before the mark: the send is orchestration glue, not part of the TTS span
                 await self._sink.send_event(self._event("sentence", index=index, text=text, stage="tts"))
-                self._trace.mark("tts_start")
+                if timed:
+                    self._trace.mark("tts_start")
                 samples = await asyncio.to_thread(self._tts.synthesize, text)
-                self._trace.mark("tts_first_audio")
+                if timed:
+                    self._trace.mark("tts_first_audio")
                 await self._sink.send_event({"type": "say", "text": text})
                 await self._sink.send_audio(samples, self._tts.sample_rate)
-                self._trace.mark("first_audio_out")
+                if timed:
+                    self._trace.mark("first_audio_out")
                 await self._sink.send_event(self._event("sentence", index=index, text=text, stage="sent"))
                 if (on_sent := self._on_sent.pop(self._n_sent, None)) is not None:
                     on_sent()
@@ -203,6 +234,7 @@ class _Turn:
         self.muted = False  # model text is no longer spoken (a scripted line replaced it)
         self.ctx: MemoryContext | None = None  # the memory context of this turn's prompts
         self.stored_fact: str | None = None  # the fact `_store` saved, for the memory_saved event
+        self.dropped: ToolCall | None = None  # the held call this turn dropped (neither yes nor no)
 
     def _event(self, kind: str, **fields: object) -> dict:
         """A cockpit event: `type`, `turn_id` and `t_ms` (ms since the turn's origin, None before
@@ -221,6 +253,7 @@ class _Turn:
     async def run(self) -> TurnResult:
         try:
             await self._converse()
+            await self._say_dropped()
             await self.speaker.finish()
         except asyncio.CancelledError:
             await self.speaker.abort()
@@ -243,6 +276,26 @@ class _Turn:
             d.pending, self.stored_call = None, None
             self.trace.set("pending_unasked", True)
 
+    async def _say_dropped(self) -> None:
+        """After the turn's own reply has been spoken: say that the dropped call did not run.
+        Not when this turn held a new call: its question must stay the last thing said."""
+        if self.dropped is None or self.proposed is not None:
+            return
+        line = self.d.confirm.dropped(self.dropped)
+        await self.speaker.drain()  # a barge-in here cancels the turn before the line is queued
+
+        def spoken() -> None:
+            self.trace.set("dropped_line", True)
+
+        self.speaker.say(line, on_sent=spoken, timed=False)
+
+    async def _drop(self, pending: ToolCall) -> None:
+        """The held call is dropped: the driver's reply was neither yes nor no, or a rule hit."""
+        self.dropped = pending
+        self.trace.set("confirmation", "dropped")
+        self.trace.set("dropped_line", False)  # True once the line's audio is out
+        await self._emit("answer", answer="dropped", call={"name": pending.name, "arguments": pending.arguments})
+
     async def _converse(self) -> None:
         d = self.d
         pending, d.pending, d.pending_asked = d.pending, None, False  # lives for one answered turn
@@ -250,7 +303,7 @@ class _Turn:
         await self._emit("rules", stage="pre", hit=_hit(hit))
         if hit is not None:
             if pending is not None:
-                self.trace.set("confirmation", "dropped")
+                await self._drop(pending)
             self.in_scope = hit.kind != "out_of_scope"
             self._fence(hit)
             return
@@ -271,7 +324,7 @@ class _Turn:
                     self.trace.set("confirmation", "cancelled")
                     self._mute(d.confirm.line("cancelled"))
                     return
-                self.trace.set("confirmation", "dropped")
+                await self._drop(pending)
             self.ctx = d.memory.context()
             messages = build_messages(d.persona, d.functions, self.ctx, self.user_text)
             out, raw = await self._pass(messages, 1)

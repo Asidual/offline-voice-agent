@@ -29,11 +29,12 @@
       form: emptyForm(),
       formCurrent: null, // the form key being written, or null
       action: null, // {name, arguments, ok, result, pass}
-      gate: null, // null | "held" | "released" | "cancelled"
+      gate: null, // null | "held" | "released" | "cancelled" | "dropped"
       carried: false, // the held call came from the previous turn (this turn may answer it)
       asked: false, // the held call's question has been sent to the driver
       pendingHere: false, // this turn proposed the held call
-      answer: null, // "yes" | "no": the code's reading of the driver's answer
+      answer: null, // "yes" | "no" | "dropped": the code's reading of the driver's answer
+      dropped: null, // {name, arguments}: the held call this turn dropped (neither yes nor no, or a rule hit)
       sentences: [], // [{index, text, stage}]
       said: [],
       memorySaved: null,
@@ -254,6 +255,31 @@
     st.prevTurn = null;
   }
 
+  // The Climate tile's line while a call is held: what waits for the driver's yes ("" for a call
+  // that is not about the climate, or no held call).
+  function heldTileLine(call) {
+    const args = (call && call.arguments) || {};
+    if (call && call.name === "set_temperature" && typeof args.celsius === "number") {
+      return `→ ${args.celsius} °C · waiting for yes`;
+    }
+    if (call && call.name === "set_fan" && typeof args.level === "number") {
+      return args.level === 0 ? "fan off · waiting for yes" : `fan → ${args.level} · waiting for yes`;
+    }
+    return "";
+  }
+
+  // The notice when the code drops a held call: the driver also hears it, after the reply.
+  const DROPPED_NOTICE = {
+    set_temperature: "Temperature not changed: no yes heard.",
+    set_fan: "Fan not changed: no yes heard.",
+    call_contact: "Call not made: no yes heard.",
+  };
+
+  function notify(st, text, sticky = false) {
+    st.notices++;
+    st.notice = { text, n: st.notices, sticky };
+  }
+
   // The top bar's note next to the simulated clock: a live trip runs `time_scale` times faster than
   // real time (the demo's `trip_time_scale`). "" for a fixed trip, real time or no trip.
   function timeScaleLabel(trip) {
@@ -379,6 +405,17 @@
         break;
       case "answer":
         turn.answer = ev.answer;
+        if (ev.answer === "dropped") {
+          // neither yes nor no (or a rule hit): the held call is shown dropped; this turn may still
+          // run or hold a call of its own, which then takes the Action panel
+          turn.gate = "dropped";
+          turn.carried = false;
+          turn.dropped = ev.call ? { name: ev.call.name, arguments: ev.call.arguments } : null;
+          if (ev.call) turn.action = call(ev.call);
+          const text = DROPPED_NOTICE[ev.call && ev.call.name];
+          if (text) notify(st, text);
+          break;
+        }
         turn.gate = ev.answer === "yes" ? "released" : "cancelled";
         if (!turn.action && ev.call) turn.action = call(ev.call);
         break;
@@ -441,8 +478,7 @@
         st.scenario = { id: ev.id, state: ev.state, index: ev.index ?? null, of: ev.of ?? null };
         break;
       case "notice":
-        st.notices++;
-        st.notice = { text: ev.text, n: st.notices, sticky: ev.sticky === true };
+        notify(st, ev.text, ev.sticky === true);
         break;
       default:
         break;
@@ -450,7 +486,7 @@
     return st;
   }
 
-  const api = { PENDING, FORM_KEYS, newState, applyEvent, parseForm, timeScaleLabel };
+  const api = { PENDING, FORM_KEYS, newState, applyEvent, parseForm, timeScaleLabel, heldTileLine };
   if (typeof module !== "undefined" && module.exports) module.exports = api; // tests (node)
   root.OvaCockpitState = api;
 })(typeof window !== "undefined" ? window : globalThis);

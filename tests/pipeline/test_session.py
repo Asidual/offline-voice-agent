@@ -608,3 +608,28 @@ async def test_metrics_event_flags_turns_the_report_excludes(tmp_path):
     first, second = [e for e in sink.events if e["type"] == "metrics"]
     assert first["excluded"] == "barged_in"  # as `ova report` leaves it out of every row
     assert second["excluded"] is None
+
+
+# --- live-session fixes (spec 2026-12-08): a dropped held call on an interrupted turn ---------
+
+
+async def test_interrupted_turn_says_no_dropped_line(tmp_path):
+    """Barge-in on the reply of a turn that dropped a held call: no dropped line, nothing after
+    stop_audio."""
+    long = J(say=" ".join(f"This is sentence number {i} of the long answer." for i in range(10)))
+    deps = make_deps([long], tts=SlowTTS())
+    deps.pending, deps.pending_asked = ToolCall("set_temperature", {"celsius": 21}), True
+    sink = OrderedSink()
+    s = Session(deps, FakeVAD({}), FakeASR([""]), config(), sink, TraceWriter(tmp_path / "t.jsonl"), mode="text")
+    task = asyncio.create_task(s.inject_text("Okay, tell me a story."))
+    await sink.wait_for_audio(1)
+    await s.interrupt()
+    await task
+    i = sink.log.index("stop_audio")
+    assert "answer" in sink.log[:i]
+    assert not {"sentence", "say", "audio", "memory_saved"} & set(sink.log[i:])
+    line = "I haven't changed the temperature."
+    assert line not in deps.tts.texts and all(e.get("text") != line for e in sink.events)
+    v = read_jsonl(tmp_path / "t.jsonl")[0]["values"]
+    assert v["confirmation"] == "dropped" and v["dropped_line"] is False and v["barged_in"] is True
+    assert line not in v["spoken_text"]

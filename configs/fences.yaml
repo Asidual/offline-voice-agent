@@ -56,5 +56,10 @@ confirm:
     done_fan: "Done, fan at level {level}."
     done_fan_off: "Done, the fan is off."
     done_call: "Calling {name}."
+    # said after the turn's own reply when a held call is dropped (neither yes nor no, or a rule hit)
+    dropped_temperature: "I haven't changed the temperature."
+    dropped_fan: "I haven't changed the fan."
+    dropped_fan_off: "I haven't turned the fan off."
+    dropped_call: "I haven't called {name}."
     cancelled: "OK, I'll leave it."
     who_to_call: "Who should I call?"

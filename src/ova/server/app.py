@@ -54,7 +54,9 @@ server -> client
       call, null when the driver's "yes" ran it (no model pass did).
     - ``pending_call`` ``{name, arguments}``: a gated call held until the driver's yes.
     - ``answer`` ``{answer, call}``: the code's reading of the driver's reply to a held call,
-      ``answer`` "yes" or "no" (nothing is sent for any other reply), ``call`` ``{name, arguments}``.
+      ``answer`` "yes" | "no" | "dropped" (any other reply, or a rule hit: the held call is dropped,
+      sent before the model runs; once the turn's reply has been spoken the agent says that the call
+      did not run, unless the turn was interrupted or holds a new call), ``call`` ``{name, arguments}``.
     - ``sentence`` ``{index, text, stage}``: sentence ``index`` (from 0) of the turn's speech, sent
       twice: ``stage`` "tts" when it goes to the TTS, then "sent" once its audio reached the client.
     - ``memory_saved`` ``{fact}``: a fact stored by "remember", after the turn's speech.

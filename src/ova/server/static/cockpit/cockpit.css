@@ -78,6 +78,7 @@ body.tunnel .tunnel-badge { opacity: 1; }
 .chip.held { color: var(--amber); border: 2px dashed var(--amber); }
 .chip.released { color: var(--deep); background: var(--ink); }
 .chip.cancelled { color: var(--mute); border: 2px solid var(--mute); }
+.chip.dropped { color: var(--mute); border: 2px dashed var(--mute); }
 .fn { font-family: var(--mono); font-size: 1rem; color: var(--amber); overflow-wrap: anywhere; }
 .result { font-size: 1.2rem; font-weight: 600; margin-top: 0.3rem; overflow-wrap: anywhere; }
 .result.err { color: var(--rose); }
@@ -139,6 +140,9 @@ body:not(.internals) .eng { display: none !important; }
 .tiles { display: grid; grid-template-columns: repeat(5, minmax(7.5rem, 1fr)); gap: 0.6rem; }
 .tile { border: 2px solid var(--line); border-radius: 0.5rem; padding: 0.4rem 0.7rem; background: var(--night); min-width: 0; }
 .tile.changed { border-color: var(--amber); }
+.tile.held { border: 2px dashed var(--amber); }
+.tile .hold { color: var(--amber); font-size: 0.75rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile .hold:empty { display: none; }
 .tile .t { color: var(--mute); font-size: 0.8rem; display: flex; justify-content: space-between; gap: 0.4rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tile .t em { font-style: normal; color: var(--amber); font-size: 0.7rem; }
 .tile .v { font-size: 1.4rem; font-weight: 600; font-stretch: 87.5%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

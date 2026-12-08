@@ -83,3 +83,25 @@ def test_from_yaml_rejects_unknown_template_placeholder(tmp_path):
         c["lines"]["confirm_temperature"] = "I'll set it to {celcius} degrees. Shall I go ahead?"
     with pytest.raises(ValueError, match="confirm_temperature"):
         Confirm.from_yaml(_write(tmp_path, bad))
+
+
+# --- live-session fixes (spec 2026-12-08): a dropped held call is said ------------------------
+
+
+def test_dropped_lines(confirm):
+    assert confirm.dropped(ToolCall("set_temperature", {"celsius": 21})) == "I haven't changed the temperature."
+    assert confirm.dropped(ToolCall("set_fan", {"level": 0})) == "I haven't turned the fan off."
+    assert confirm.dropped(ToolCall("set_fan", {"level": 3})) == "I haven't changed the fan."
+    assert confirm.dropped(ToolCall("call_contact", {"name": "Sam Okafor"})) == "I haven't called Sam Okafor."
+
+
+def test_from_yaml_rejects_missing_dropped_line(tmp_path):
+    with pytest.raises(ValueError, match="dropped_fan"):
+        Confirm.from_yaml(_write(tmp_path, lambda c: c["lines"].pop("dropped_fan")))
+
+
+def test_from_yaml_rejects_bad_placeholder_in_dropped_line(tmp_path):
+    def bad(c):
+        c["lines"]["dropped_call"] = "I haven't called {contact}."
+    with pytest.raises(ValueError, match="dropped_call"):
+        Confirm.from_yaml(_write(tmp_path, bad))

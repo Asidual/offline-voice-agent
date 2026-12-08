@@ -64,6 +64,11 @@
     return lane("asr", [], typed ? "typed: no speech recognition" : "");
   }
 
+  // A yes or a no the code recognised ("dropped" is neither: the model runs as usual).
+  function recognised(turn) {
+    return turn.answer === "yes" || turn.answer === "no";
+  }
+
   function rulesLane(turn, evs) {
     const bars = evs
       .filter((ev) => ev && ev.type === "rules" && num(ev.t_ms))
@@ -73,7 +78,7 @@
     const hit = evs.find((ev) => ev && ev.type === "rules" && ev.hit && num(ev.t_ms));
     let label = "";
     if (hit) label = `${hit.stage === "post" ? "reply blocked" : "blocked"} at ${r(hit.t_ms)} ms`;
-    else if (turn.answer && num(said)) label = `${turn.answer} recognised at ${r(said)} ms`;
+    else if (recognised(turn) && num(said)) label = `${turn.answer} recognised at ${r(said)} ms`;
     else if (bars.length) label = `checked at ${r(bars[0].from)} ms`;
     return lane("rules", bars, label);
   }
@@ -88,7 +93,7 @@
     }
     passes.sort((a, b) => a.pass - b.pass);
     if (!passes.length) {
-      const over = turn.done || preBlocked(turn) || turn.answer !== null && turn.answer !== undefined;
+      const over = turn.done || preBlocked(turn) || recognised(turn);
       return lane("model", [], over ? "not called, 0 tokens" : "");
     }
     const twoInTrace = tl && num(tl.llm_request_pass2);
@@ -143,6 +148,11 @@
       const t = first(evs, "answer");
       bars.push(bar(t, t, "code"));
       label = "cancelled by code";
+    }
+    if (turn.answer === "dropped") { // the held call from the turn before: dropped, then this turn's own
+      const t = first(evs, "answer");
+      bars.unshift(bar(t, t, "code"));
+      label = label ? `dropped by code, ${label}` : "dropped by code";
     }
     const saved = first(evs, "memory_saved");
     if (num(saved)) {

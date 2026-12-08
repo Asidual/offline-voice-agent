@@ -757,3 +757,75 @@ def test_time_scale_label_for_a_live_accelerated_trip_only():
     assert time_scale_label(at(62, time_scale=1)) == ""  # real time
     assert time_scale_label(at(62, fixed=True)) == ""  # a scenario's fixed trip does not move
     assert time_scale_label(None) == ""  # no trip yet
+
+
+# --- live-session fixes (spec 2026-12-08): a dropped held call is shown ------------------------
+
+
+def dropped_turn(call: dict = CALL, hit=None, model: bool = True) -> list[dict]:
+    """The turn after a held question: neither yes nor no (or a rule hit), so the code drops it."""
+    t2 = "t2"
+    out = [transcript("Okay, what is the speed?"), ev("rules", 1.0, t2, stage="pre", hit=hit),
+           ev("answer", 2.0, t2, answer="dropped", call=call)]
+    if model and hit is None:
+        out += [ev("context", 3.0, t2, **{"pass": 1}, facts=[], history_turns=1),
+                *[{**d, "turn_id": t2} for d in deltas('{"in_scope":true,"call":null,"say":"I cannot."}')],
+                ev("llm_done", 60.0, t2, **{"pass": 1}, gen_tokens=12, decode_tps=130.0, header_at=8)]
+    return out
+
+
+def held(call: dict) -> list[dict]:
+    return [transcript("x"), rules(), ev("pending_call", 80.0, **call),
+            sentence(0, "Shall I?", "tts"), sentence(0, "Shall I?", "sent"), metrics()]
+
+
+def test_answer_dropped_sets_its_own_gate_and_a_notice():
+    s = run_state([*HELD_TURN, *dropped_turn()])
+    turn = s["turn"]
+    assert turn["gate"] == "dropped" and turn["answer"] == "dropped" and turn["carried"] is False
+    assert turn["action"]["name"] == "set_temperature" and turn["action"]["arguments"] == {"celsius": 21}
+    assert turn["dropped"] == CALL
+    assert s["notice"]["text"] == "Temperature not changed: no yes heard." and s["notice"]["sticky"] is False
+    fan = {"name": "set_fan", "arguments": {"level": 1}}
+    assert run_state([*held(fan), *dropped_turn(fan)])["notice"]["text"] == "Fan not changed: no yes heard."
+    sam = {"name": "call_contact", "arguments": {"name": "Sam Okafor"}}
+    assert run_state([*held(sam), *dropped_turn(sam)])["notice"]["text"] == "Call not made: no yes heard."
+
+
+def test_answer_dropped_on_a_rules_hit_keeps_the_dropped_call():
+    hit = {"rule": "video_while_driving", "kind": "unsafe"}
+    s = run_state([*HELD_TURN, *dropped_turn(hit=hit)])
+    assert s["turn"]["gate"] == "dropped" and s["turn"]["action"]["name"] == "set_temperature"
+    assert s["core"] == "blocked" and s["notice"]["text"] == "Temperature not changed: no yes heard."
+
+
+def test_answer_dropped_then_a_new_held_call():
+    c22 = {"name": "set_temperature", "arguments": {"celsius": 22}}
+    s = run_state([*HELD_TURN, *dropped_turn(model=False), ev("pending_call", 80.0, "t2", **c22),
+                   ev("sentence", 90.0, "t2", index=0, text="Shall I?", stage="tts"),
+                   ev("sentence", 95.0, "t2", index=0, text="Shall I?", stage="sent"), metrics("t2")])
+    turn = s["turn"]
+    assert turn["gate"] == "held" and turn["action"]["arguments"] == {"celsius": 22}
+    assert turn["dropped"] == CALL and s["core"] == "held"
+
+
+def held_tile_line(call):
+    return call_js("state.js", "return M.heldTileLine(args);", call)
+
+
+def test_held_tile_line():
+    assert held_tile_line({"name": "set_temperature", "arguments": {"celsius": 21}}) == "→ 21 °C · waiting for yes"
+    assert held_tile_line({"name": "set_fan", "arguments": {"level": 1}}) == "fan → 1 · waiting for yes"
+    assert held_tile_line({"name": "set_fan", "arguments": {"level": 0}}) == "fan off · waiting for yes"
+    assert held_tile_line({"name": "call_contact", "arguments": {"name": "Sam Okafor"}}) == ""
+    assert held_tile_line(None) == ""
+
+
+def test_dropped_answer_lanes():
+    lane = lanes_of(run_state([*HELD_TURN, *dropped_turn()])["turn"])
+    assert lane["action"]["label"] == "dropped by code"
+    assert lane["action"]["bars"] == [{"from": 2, "to": 2, "kind": "code"}]
+    assert lane["rules"]["label"] == "checked at 1 ms"  # neither yes nor no: nothing recognised
+    assert lane["model"]["label"].startswith("pass 1")
+    early = lanes_of(run_state([*HELD_TURN, *dropped_turn()[:3]])["turn"])  # before the model starts
+    assert early["model"]["label"] == "" and early["action"]["label"] == "dropped by code"

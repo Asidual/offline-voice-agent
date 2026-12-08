@@ -22,17 +22,19 @@ Answer = Literal["yes", "no", "other"]
 
 # Words dropped from both ends of an answer before matching ("Yes please." -> "yes").
 _FILLERS = frozenset({"please", "thanks", "thank", "you", "um", "uh", "er", "oh", "grazie"})
-# Per gated function: the line-key stem of its question and done lines.
+# Per gated function: the line-key stem of its question, done and dropped lines.
 _STEMS = {"set_temperature": "temperature", "set_fan": "fan", "call_contact": "call"}
-# Arguments each templated line is formatted with (question and done lines), for validation.
+# Arguments each templated line is formatted with (question, done and dropped lines), for validation.
 _SAMPLE_ARGS: dict[str, dict] = {
     "temperature": {"celsius": 22}, "fan": {"level": 3}, "fan_off": {"level": 0},
     "call": {"name": "Sam Okafor"},
 }  # fmt: skip
 _LINE_KEYS = (
     "confirm_temperature", "confirm_fan", "confirm_fan_off", "confirm_call",
-    "done_temperature", "done_fan", "done_fan_off", "done_call", "cancelled", "who_to_call",
+    "done_temperature", "done_fan", "done_fan_off", "done_call",
+    "dropped_temperature", "dropped_fan", "dropped_fan_off", "dropped_call", "cancelled", "who_to_call",
 )  # fmt: skip
+_TEMPLATED = ("confirm", "done", "dropped")  # line-key prefixes formatted with the call's arguments
 
 
 def normalise_answer(text: str) -> str:
@@ -76,7 +78,7 @@ class Confirm:
             raise ValueError(f"{path}: confirm.lines: missing {', '.join(missing)}")
         for key in _LINE_KEYS:  # every placeholder must be one the line is formatted with
             prefix, _, stem = key.partition("_")
-            args = _SAMPLE_ARGS.get(stem, {}) if prefix in ("confirm", "done") else {}
+            args = _SAMPLE_ARGS.get(stem, {}) if prefix in _TEMPLATED else {}
             try:
                 str(lines[key]).format(**args)
             except (KeyError, IndexError, ValueError) as exc:
@@ -107,6 +109,10 @@ class Confirm:
 
     def done(self, call: ToolCall) -> str:
         return self._line("done", call)
+
+    def dropped(self, call: ToolCall) -> str:
+        """Said after the reply of a turn that dropped `call` (neither yes nor no, or a rule hit)."""
+        return self._line("dropped", call)
 
     def line(self, key: Literal["cancelled", "who_to_call"]) -> str:
         return self.lines[key]

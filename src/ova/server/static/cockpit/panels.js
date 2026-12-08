@@ -77,8 +77,11 @@ function renderHeard(turn) {
   cls("p-heard", "panel" + (turn.heard ? " on" : "") + (turn.heard && !turn.heardFinal ? " live" : ""));
 }
 
+// A yes or a no the code recognised; "dropped" is neither (the model runs, or a rule blocked it).
+const recognised = (turn) => turn.answer === "yes" || turn.answer === "no";
+
 function renderRules(turn) {
-  const answering = turn.answer !== null || turn.carried;
+  const answering = recognised(turn) || turn.carried;
   text("rules-title", answering && !(turn.rules && turn.rules.hit) ? "Your answer" : "Safety rules");
   let body = "&nbsp;";
   let state = "panel";
@@ -88,7 +91,7 @@ function renderRules(turn) {
     body = `<div class="verdict no"><span class="mark">Blocked</span><span>kind: ${esc(kind)}</span></div>` +
       `<div class="rule">rule: ${esc(rule)}</div><div class="note">${when}</div>`;
     state = "panel on live blocked";
-  } else if (turn.answer) {
+  } else if (recognised(turn)) {
     const yes = turn.answer === "yes";
     body = `<div class="verdict"><span class="mark">${yes ? "Yes" : "No"}</span>` +
       `<span>matched the fixed list of ${yes ? "yes" : "no"} words</span></div>`;
@@ -116,7 +119,7 @@ function formValue(key, v, current, P) {
 function decisionText(turn, P) {
   const f = turn.form;
   if (turn.rules && turn.rules.hit && turn.rules.stage === "pre") return "Skipped: the model was not called";
-  if (turn.answer && !turn.passes.length) return "Model not called: code handles the answer";
+  if (recognised(turn) && !turn.passes.length) return "Model not called: code handles the answer";
   if (!turn.passes.length) return turn.context ? "Reading the request…" : "";
   if (f.in_scope === P || f.call === P) return turn.passes.length > 1 ? "Second pass: answering with the result…" : "Choosing…";
   if (f.in_scope === false) return "Out of scope: a fixed line answers";
@@ -144,7 +147,7 @@ function stampText(turn) {
 
 function renderDecision(turn, P) {
   const blockedPre = turn.rules && turn.rules.hit && turn.rules.stage === "pre";
-  const notCalled = !turn.passes.length && (blockedPre || turn.answer !== null);
+  const notCalled = !turn.passes.length && (blockedPre || recognised(turn));
   html("decide", esc(decisionText(turn, P)) || "&nbsp;");
   const c = turn.context;
   text("using", c ? `using: ${c.facts} fact${c.facts === 1 ? "" : "s"}, ${c.history_turns} past turn${c.history_turns === 1 ? "" : "s"}` : "");
@@ -185,19 +188,29 @@ function actTitle(turn) {
   return "Action";
 }
 
+const DROPPED_CHIP = '<span class="chip dropped">Dropped by code: no yes heard</span>';
+
+function sameCall(a, b) {
+  return !!(a && b) && a.name === b.name && JSON.stringify(a.arguments) === JSON.stringify(b.arguments);
+}
+
 function renderAction(turn) {
   text("act-title", actTitle(turn));
   const a = turn.action;
   let body = "&nbsp;";
   let state = "panel";
   if (a) {
-    body = `<div class="fn">${esc(a.name)}(${esc(fmtArgs(a.arguments))})</div>`;
+    // the held call this turn dropped, when the turn then ran or held a call of its own
+    const before = turn.dropped && !(sameCall(a, turn.dropped) && a.ok === null) ? turn.dropped : null;
+    body = before ? `<div class="note">${esc(before.name)}(${esc(fmtArgs(before.arguments))})</div>${DROPPED_CHIP}` : "";
+    body += `<div class="fn">${esc(a.name)}(${esc(fmtArgs(a.arguments))})</div>`;
     if (a.ok === true) body += `<div class="result num">${esc(fmtResult(a.result)) || "Done"}</div>`;
     else if (a.ok === false) body += `<div class="result err">Failed: ${esc((a.result && a.result.error) || "error")}</div>`;
     else if (!turn.gate) body += '<div class="note">Not run</div>';
     if (turn.gate === "held") body += '<span class="chip held">Held: waiting for yes or no</span>';
     else if (turn.gate === "released") body += '<span class="chip released">Released by code: the model was not called</span>';
     else if (turn.gate === "cancelled") body += '<span class="chip cancelled">Cancelled by code</span>';
+    else if (turn.gate === "dropped" && !before) body += DROPPED_CHIP;
     state = "panel on" + (turn.gate === "held" ? " held" : turn.gate === "released" ? " released" : "");
     if (a.pass === 1 && !turn.done && turn.gate === null) state += " live";
   } else if (turn.memorySaved) {
@@ -209,7 +222,7 @@ function renderAction(turn) {
   }
   if (a && turn.memorySaved) body += `<div class="note">Also remembered: “${esc(turn.memorySaved)}”</div>`;
   html("act", body);
-  const t = turn.t.tool_call ?? turn.t.pending_call ?? turn.t.memory_saved;
+  const t = turn.t.tool_call ?? turn.t.pending_call ?? turn.t.answer ?? turn.t.memory_saved;
   text("ms-act", a || turn.memorySaved ? (typeof t === "number" ? `at ${ms(t)}` : "") : "");
   cls("p-act", state);
 }
@@ -320,6 +333,12 @@ function renderTiles(st) {
   if (v) {
     html("v-temp", `${esc(v.temperature_c)} <small>°C</small>`);
     tile("t-climate", "e-climate", v.temperature_c, "changed");
+  }
+  // a held climate call: what waits for the driver's yes, in the held style
+  const hold = st.turn.gate === "held" ? globalThis.OvaCockpitState.heldTileLine(st.turn.action) : "";
+  text("v-hold", hold);
+  $("t-climate").classList.toggle("held", !!hold); // classList: `tile()` also sets "changed" on it
+  if (v) {
     html("v-range", `${esc(v.range_km)} <small>km</small>`);
   }
   const moving = trip && trip.to && trip.km_done < trip.km_total;

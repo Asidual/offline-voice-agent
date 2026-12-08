@@ -413,3 +413,28 @@ async def test_a_failing_events_write_is_contained(tmp_path, monkeypatch, caplog
     errors = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
     assert sum("events.jsonl" in m for m in errors) == 1  # logged once
     assert (rec.folder / "metrics.csv").is_file()
+
+
+# --- live-session fixes (spec 2026-12-08): a dropped held call, with Record off ---------------
+
+
+async def test_dropped_answer_and_its_line_are_blanked_when_not_recording(tmp_path):
+    writer = ListWriter()
+    rec = recorder(tmp_path, writer=writer)
+    sink = rec.wrap(RecordingSink())
+    line = "I haven't called Sam Okafor."
+    dropped = {"type": "answer", "turn_id": "t1", "t_ms": 2.0, "answer": "dropped",
+               "call": {"name": "call_contact", "arguments": {"name": "Sam Okafor"}}}
+    await sink.send_event(dropped)
+    await sink.send_event({"type": "sentence", "turn_id": "t1", "t_ms": 9.0, "index": 1, "text": line, "stage": "tts"})
+    await sink.send_event({"type": "say", "text": line})
+    rec.write(make_trace(typed_text="Okay, what time is it?", spoken_text=f"It is nine. {line}",
+                         confirmation="dropped", dropped_line=True))
+    events = [json.loads(x)["event"] for x in (rec.folder / "events.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert events[0] == {**dropped, "call": {"name": "call_contact", "arguments": {"name": ""}}}
+    assert events[1]["text"] == "" and events[1]["text_chars"] == len(line)
+    assert events[2] == {"type": "say", "text": "", "text_chars": len(line)}
+    assert "Sam" not in (rec.folder / "events.jsonl").read_text(encoding="utf-8")
+    (fwd,) = writer.traces
+    assert fwd.values["spoken_text"] == "" and fwd.values["dropped_line"] is True
+    assert fwd.values["confirmation"] == "dropped"
