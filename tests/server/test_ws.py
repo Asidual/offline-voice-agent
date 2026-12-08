@@ -12,8 +12,10 @@ from starlette.websockets import WebSocketDisconnect
 from ova.config import load_config
 from ova.engines.vad import VADEvent
 from ova.server.app import BUSY_CLOSE_CODE, create_app
+from ova.server.session_metrics import load_columns
 
-CONFIG = Path(__file__).resolve().parents[2] / "configs" / "default.yaml"
+REPO = Path(__file__).resolve().parents[2]
+CONFIG = REPO / "configs" / "default.yaml"
 BASE = "http://127.0.0.1:8765"  # configs/default.yaml server.host:port
 WS = "ws://127.0.0.1:8765/ws"
 DISCLOSURE = "Hi, I'm Assistant, an AI assistant. My voice is synthetic."
@@ -34,7 +36,9 @@ class Factory:
 
 
 def client(factory: Factory, **app_kw) -> TestClient:
-    # The demo's own address: the Host header must be a local name (TrustedHostMiddleware).
+    # The demo's own address: the Host header must be a local name (TrustedHostMiddleware). No `trip`
+    # frame in between: the tests read exact frame sequences.
+    app_kw.setdefault("trip_tick_s", 3600.0)
     return TestClient(create_app(load_config(CONFIG), factory, **app_kw), base_url=BASE)
 
 
@@ -226,7 +230,7 @@ def test_text_message_over_ws():
 def test_api_scenarios_lists_dev_only():
     repo = Path(__file__).resolve().parents[2]
     files = [repo / "scenarios" / "suite-en.yaml", repo / "scenarios" / "smoke.yaml"]
-    with TestClient(create_app(load_config(CONFIG), Factory(), scenario_files=files), base_url=BASE) as c:
+    with client(Factory(), scenario_files=files) as c:
         items = c.get("/api/scenarios").json()
     ids = [i["id"] for i in items]
     assert "en-info-01" in ids and len(ids) == len(set(ids))
@@ -253,3 +257,130 @@ def test_stats_percentile_matches_numpy():
     for xs, (p50, p95) in zip(sets, out, strict=True):
         assert p50 == pytest.approx(float(np.percentile(xs, 50)), abs=1e-9)
         assert p95 == pytest.approx(float(np.percentile(xs, 95)), abs=1e-9)
+
+
+# --- cockpit Task 6: stories, scenery, session files, record ----------------------------------
+
+STORY_IDS = ["demo-climate", "demo-range", "demo-eta", "demo-video", "demo-remember"]
+SESSION_COLUMNS = REPO / "configs" / "session_metrics.yaml"
+
+
+def session_app(tmp_path, **kw) -> dict:
+    return {"sessions_root": tmp_path, "metrics_columns": load_columns(SESSION_COLUMNS), **kw}
+
+
+def read_until(ws, kind: str) -> list[dict]:
+    events = []
+    while not events or events[-1]["type"] != kind:
+        msg = ws.receive()
+        if msg.get("text") is not None:
+            events.append(json.loads(msg["text"]))
+    return events
+
+
+def the_folder(root: Path) -> Path:
+    folders = [p for p in root.iterdir() if p.is_dir()]
+    assert len(folders) == 1, folders
+    return folders[0]
+
+
+def test_api_scenery_served():
+    with client(Factory(), scenery_path=REPO / "configs" / "scenery.yaml") as c:
+        scenery = c.get("/api/scenery").json()
+        assert scenery["towns"][0] == {"place": "Gargnano", "km": 80}
+        assert scenery["tunnels"][0] == [64.5, 65.3] and scenery["lake_from_km"] == 60
+    with client(Factory()) as c:
+        assert c.get("/api/scenery").json() == {}  # no file: nothing to draw
+
+
+def test_api_scenarios_lists_stories_first():
+    files = [REPO / "scenarios" / "smoke.yaml", REPO / "scenarios" / "suite-en.yaml"]
+    with client(Factory(), story_files=[REPO / "scenarios" / "demo.yaml"], scenario_files=files) as c:
+        items = c.get("/api/scenarios").json()
+    assert [i["id"] for i in items if i["story"]] == STORY_IDS
+    assert [i["id"] for i in items][: len(STORY_IDS)] == STORY_IDS  # stories first, file order
+    assert items[0]["file"] == "demo.yaml" and items[0]["turns"] == 2 and items[0]["first_user"]
+    assert any(not i["story"] for i in items) and len({i["id"] for i in items}) == len(items)
+
+
+def test_story_runs_in_the_live_session(tmp_path):
+    factory = Factory([J(say="Twenty-one degrees."), J(say="Done.")])
+    stories = [REPO / "scenarios" / "demo.yaml"]
+    with client(factory, story_files=stories, **session_app(tmp_path)) as c, c.websocket_connect(WS) as ws:
+        hello(ws, 16000)
+        ws.send_json({"type": "scenario", "id": "demo-range"})
+        states = []
+        while not states or states[-1] not in ("done", "stopped"):
+            msg = ws.receive()
+            if msg.get("text") is not None and json.loads(msg["text"])["type"] == "scenario":
+                states.append(json.loads(msg["text"])["state"])
+    assert states == ["started", "turn", "done"] and len(factory.built) == 1  # no second session
+
+
+def test_info_has_record_and_trip_time_scale(tmp_path):
+    with client(Factory(), **session_app(tmp_path)) as c:
+        info = c.get("/api/info").json()
+    assert info["record"] is False and info["trip_time_scale"] == load_config(CONFIG).trip_time_scale
+
+
+def test_record_message_over_ws_writes_transcript(tmp_path):
+    factory = Factory([J(say="Okay, fan three.")])
+    with client(factory, **session_app(tmp_path)) as c, c.websocket_connect(WS) as ws:
+        hello(ws, 16000)
+        ws.send_json({"type": "record", "on": True})
+        assert read_until(ws, "record")[-1] == {"type": "record", "on": True}
+        ws.send_json({"type": "text", "text": "Set the fan to 3"})
+        read_until(ws, "vehicle_state")
+        folder = the_folder(tmp_path)
+        wait_until(lambda: "Set the fan to 3" in (folder / "transcript.md").read_text(encoding="utf-8")
+                   and (folder / "metrics.csv").exists())
+    for name in ("events.jsonl", "metrics.csv", "transcript.md"):
+        assert (folder / name).is_file(), name
+    assert "Okay, fan three." in (folder / "transcript.md").read_text(encoding="utf-8")
+    kinds = [json.loads(line)["event"]["type"] for line in (folder / "events.jsonl").read_text("utf-8").splitlines()]
+    assert "record" in kinds and "text" in kinds  # the control messages are logged too
+
+
+def test_session_files_without_record_have_no_words(tmp_path):
+    factory = Factory([J(say="Okay, fan three.")])
+    with client(factory, **session_app(tmp_path)) as c, c.websocket_connect(WS) as ws:
+        hello(ws, 16000)
+        ws.send_json({"type": "text", "text": "Set the fan to 3"})
+        read_until(ws, "vehicle_state")
+        folder = the_folder(tmp_path)
+        wait_until(lambda: (folder / "metrics.csv").exists())
+    assert not (folder / "transcript.md").exists()
+    for name in ("events.jsonl", "metrics.csv"):
+        text = (folder / name).read_text(encoding="utf-8")
+        assert text and "Set the fan to 3" not in text and "fan three" not in text, name
+
+
+def test_record_at_start(tmp_path):
+    with client(Factory(), **session_app(tmp_path, record_at_start=True)) as c:
+        assert c.get("/api/info").json()["record"] is True
+        with c.websocket_connect(WS) as ws:
+            hello(ws)
+            folder = the_folder(tmp_path)
+        assert (folder / "transcript.md").is_file()
+
+
+def test_each_connection_gets_its_own_folder(tmp_path):
+    with client(Factory(), **session_app(tmp_path)) as c:
+        for _ in range(2):
+            with c.websocket_connect(WS) as ws:
+                hello(ws)
+    assert len([p for p in tmp_path.iterdir() if p.is_dir()]) == 2
+
+
+def test_trip_frames_arrive_at_the_tick():
+    with client(Factory(), trip_tick_s=0.05) as c, c.websocket_connect(WS) as ws:
+        ws.send_json({"type": "hello", "sample_rate": 16000})
+        trips = [e for e in read_until(ws, "trip") if e["type"] == "trip"]
+    assert trips and "km_done" in trips[0]
+
+
+def test_new_routes_keep_csp_and_host_checks():
+    with client(Factory(), scenery_path=REPO / "configs" / "scenery.yaml") as c:
+        r = c.get("/api/scenery")
+        assert "default-src 'self'" in r.headers["content-security-policy"]
+        assert c.get("/api/scenery", headers={"host": "evil.example"}).status_code == 400

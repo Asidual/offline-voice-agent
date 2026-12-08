@@ -24,6 +24,13 @@ It documents how M1's web demo was verified without a human at the microphone:
        metrics carry input "text" and a timeline ending at first_audio_out, then vehicle_state;
    (s) interview demo: the dev scenario en-info-01 runs with the fixed trip (events started,
        turn 0, done) and the reply mentions 62 (km left);
+   (e) cockpit events: the typed turn (t) also produced `rules`, `context`, `llm_delta`, `llm_done`
+       and `sentence` events and, within a few seconds, a `trip` frame (spec 2026-12-08);
+   (y) cockpit story: `demo-eta` runs in the live session (events started, turn 0, done) and its
+       `tool_call` carries a `result`;
+   (f) session files: the newest folder of data/sessions/ made by this run has `events.jsonl`
+       (with a typed turn's `in` message and the `tool_call`) and `metrics.csv` (header and one row
+       per turn), no `transcript.md` (Record is off), and none of the typed words in either file;
    (d) psutil: the ova server process tree (python + llama-server) has no connection to a
        non-loopback address;
 4. stops the server with Ctrl+Break and checks that llama-server is gone (no orphan).
@@ -81,6 +88,9 @@ UTT_C_BARGE = "Stop, that's enough, thank you."
 
 
 UTT_TYPED = "What time is it?"
+STORY_ID = "demo-eta"  # "When do we get to Riva del Garda?": a tool call with a result
+COCKPIT_TURN_EVENTS = ("rules", "context", "llm_delta", "llm_done", "sentence")
+SESSIONS_DIR = Path("data/sessions")  # where `ova serve` writes the session folders
 SCENARIO_ID = "en-info-01"  # one turn, fixed trip: 62 km left
 
 
@@ -450,6 +460,14 @@ async def conversation(base_ws: str, voice, res: Results, numbers: dict) -> None
                   and "first_audio_out" in m["timeline"] and bool(says) and "state" in veh)
             res.add("(t) typed turn", ok, f"say={says} input={m.get('input')} "
                     f"timeline events={len(m.get('timeline') or {})} class={m.get('turn_class')}")
+            window = b.events_between(t0)
+            missing = [k for k in COCKPIT_TURN_EVENTS if not any(e["type"] == k for e in window)]
+            try:
+                await b.wait_event("trip", t0, 5)  # the ticker sends one every second
+            except TimeoutError:
+                missing.append("trip")
+            res.add("(e) cockpit events on a typed turn", not missing,
+                    f"missing: {missing or 'none'}; seen: {sorted({e['type'] for e in window})}")
             await b.wait_player_idle()
 
             # (s) a dev scenario with the fixed trip: "How many kilometres are left?" -> 62
@@ -471,10 +489,56 @@ async def conversation(base_ws: str, voice, res: Results, numbers: dict) -> None
                   and any("62" in s for s in says))
             res.add("(s) scenario", ok, f"{SCENARIO_ID}: events={states} say={says}")
             await b.wait_player_idle()
+
+            # (y) a demo story: runs in the live session; its tool call carries a result
+            t0 = now()
+            await b.send(json.dumps({"type": "scenario", "id": STORY_ID}))
+            await b.wait_event("scenario", t0, 10)
+            deadline = now() + 90
+            while now() < deadline and not any(
+                ev["type"] == "scenario" and ev["state"] in ("done", "stopped")
+                for ev in b.events_between(t0)
+            ):
+                await asyncio.sleep(0.05)
+            story = [ev for ev in b.events_between(t0) if ev["type"] == "scenario"]
+            states = [(ev["state"], ev.get("index")) for ev in story]
+            calls = [ev for ev in b.events_between(t0) if ev["type"] == "tool_call"]
+            numbers["story"] = {"events": states, "tool_calls": calls}
+            ok = (states == [("started", None), ("turn", 0), ("done", None)]
+                  and any(c.get("result") is not None for c in calls))
+            res.add("(y) story", ok, f"{STORY_ID}: events={states} tool_calls={calls}")
+            await b.wait_player_idle()
         finally:
             for t in tasks:
                 t.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
+
+
+def newest_session_folder(after: float) -> Path | None:
+    folders = [p for p in SESSIONS_DIR.glob("*") if p.is_dir() and p.stat().st_mtime >= after]
+    return max(folders, key=lambda p: p.stat().st_mtime, default=None)
+
+
+def check_session_files(after: float, res: Results) -> None:
+    """(f) The session folder of this run: events log and metrics CSV, no words (Record is off)."""
+    folder = newest_session_folder(after)
+    if folder is None:
+        res.add("(f) session files", False, f"no new folder in {SESSIONS_DIR}")
+        return
+    events_file, metrics_file = folder / "events.jsonl", folder / "metrics.csv"
+    if not (events_file.is_file() and metrics_file.is_file()):
+        res.add("(f) session files", False, f"{folder}: events.jsonl or metrics.csv is missing")
+        return
+    lines = [json.loads(line) for line in events_file.read_text(encoding="utf-8").splitlines()]
+    kinds = {(r["dir"], r["event"].get("type")) for r in lines}
+    rows = metrics_file.read_text(encoding="utf-8").splitlines()
+    leaked = [n for n in ("events.jsonl", "metrics.csv")
+              if UTT_TYPED in (folder / n).read_text(encoding="utf-8")]
+    ok = (("in", "text") in kinds and ("out", "tool_call") in kinds and ("out", "trip") in kinds
+          and len(rows) >= 2 and not (folder / "transcript.md").exists() and not leaked)
+    res.add("(f) session files", ok, f"{folder}: {len(lines)} events, {len(rows) - 1} metrics rows, "
+            f"transcript.md: {'present' if (folder / 'transcript.md').exists() else 'absent'}; "
+            f"typed words in: {leaked or 'none'}")
 
 
 def newest_trace(after: float) -> Path | None:
@@ -554,6 +618,7 @@ def main() -> int:
             asyncio.run(conversation(base.replace("http://", "ws://"), voice, res, numbers))
         except Exception as exc:  # noqa: BLE001 - recorded as a failed check; (d) and shutdown still run
             res.add("conversation", False, repr(exc))
+        check_session_files(started_wall, res)
         ok, detail = check_loopback_only(proc.pid)
         res.add("(d) loopback only", ok, detail)
     finally:

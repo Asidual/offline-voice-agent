@@ -1,0 +1,8 @@
+# Windshield scenery for the demo cockpit (display only: the agent never reads this file).
+# Approximate km marks on configs/trip.yaml's route; tunnels are illustrative, not surveyed.
+towns:
+  - {place: Gargnano, km: 80}
+  - {place: Limone sul Garda, km: 98}
+tunnels: [[64.5, 65.3], [71.0, 71.9], [86.2, 87.6], [100.4, 101.3], [104.0, 105.4]]
+lake_side_heading_north: right   # from Salò to Riva the lake is on the right
+lake_from_km: 60                 # before this mark the road is not on the lake

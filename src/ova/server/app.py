@@ -15,7 +15,16 @@ client -> server
     ``transcript``; refused with a ``notice`` while a turn or a scenario runs.
   - JSON ``{"type":"scenario","id":"..."}`` / ``{"type":"scenario_stop"}``: run one of the
     scenarios of ``GET /api/scenarios`` (fixed trip, its initial state, turns typed one after the
-    other) / stop it after the current turn (see ``ova.server.demo``).
+    other) / stop it after the current turn (see ``ova.server.demo``). An id of ``GET
+    /api/scenarios`` with ``story`` true is a demo story: it runs in the live session, from the
+    drive's current state, instead of a fresh session with a fixed trip.
+  - JSON ``{"type":"record","on":<bool>}``: switch Record on or off for this connection (words reach
+    ``transcript.md`` and the session files only while it is on); the server answers with a ``record``
+    event. A non-bool ``on`` is ignored.
+  - JSON ``{"type":"trip_restart"}``: restart the live trip from its start place (refused with a
+    ``notice`` while a scenario or story runs).
+  - every JSON message the client sends is also logged in the session's ``events.jsonl``
+    (``dir`` "in"; the text of a typed turn only while Record is on). Audio frames are not.
 server -> client
   - JSON ``{"type":"audio_format","sample_rate":<int>}`` right after hello: the rate of the
     agent's audio (the TTS voice's rate).
@@ -26,9 +35,32 @@ server -> client
     ``input``, ``excluded`` = the flag that keeps the turn out of `ova report`, or null),
     ``vehicle_state`` (after ``metrics``); from the demo connection: ``scenario``
     (``state`` started / turn / done / stopped) and ``notice`` (a refused request).
+  - cockpit events of a turn (every one carries ``turn_id`` and ``t_ms``, ms since the turn's origin):
+    ``rules`` (the fences' verdict: which rule fired, if any; the ``t_ms`` of a post-check ``rules``
+    event is when that rule fired), ``context`` (what went into the prompt: memory facts, vehicle
+    state), ``llm_delta`` (``text``: a piece of the model's output as it streams), ``llm_done`` (the
+    model's pass ended; its token counts and speeds), ``answer`` (the parsed decision: the call, if
+    any, and the say text), ``sentence`` (``text``: a sentence handed to the TTS) and
+    ``memory_saved`` (``fact``: a fact stored by "remember").
+  - ``tool_call`` and ``pending_call`` also carry ``turn_id``, ``t_ms``, ``pass`` (the LLM pass that
+    produced the call; null when the driver's "yes" ran it, because no model pass did) and, for a
+    ``tool_call``, ``result`` (the function's returned data).
+  - ``vad`` ``{"speech": <bool>}``: the voice activity detector's state, when it changes.
+  - ``trip``: ``{"type":"trip", **Trip.snapshot}`` (from, to, km_done, km_total, clock, eta,
+    speed_kmh, time_scale, fixed, position_km, heading), every ``trip_tick_s`` (1 s) from the
+    current session; during a scenario that is the scenario's fixed trip.
+  - ``record`` ``{"on": <bool>}``: the answer to a ``record`` message (the state now in force).
 
-HTTP (JSON): ``/api/info`` (with the system panel's data), ``/api/resources``, ``/api/scenarios``,
-``/api/runs`` and ``/api/runs/{group}/{run}`` (saved benchmark runs, ``ova.server.results``).
+HTTP (JSON): ``/api/info`` (with the system panel's data, ``record``: whether a new connection starts
+with Record on, and ``trip_time_scale``), ``/api/resources``, ``/api/scenarios`` (demo stories first,
+in file order, each entry with ``story`` true/false), ``/api/scenery`` (``configs/scenery.yaml``, the
+windshield's towns and tunnels; ``{}`` without the file), ``/api/runs`` and ``/api/runs/{group}/{run}``
+(saved benchmark runs, ``ova.server.results``).
+
+Session files: with ``sessions_root`` set, each connection gets a folder ``<root>/<YYYYMMDD-HHMMSS>``
+(``ova.server.recorder``) with ``events.jsonl``, ``metrics.csv`` and, while Record is on,
+``transcript.md``. The turn traces go to the global trace writer through the recorder, with their
+words blanked while Record is off.
 
 One client at a time: the LLM (one llama-server) is a single shared resource, so in M1 a second
 connection while one is open is accepted and immediately closed with code 1013 and a reason.
@@ -56,6 +88,7 @@ from pathlib import Path
 
 import numpy as np
 import psutil
+import yaml
 from fastapi import FastAPI, HTTPException, Request, WebSocket
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -66,7 +99,9 @@ from ova.bench.scenarios import Scenario
 from ova.config import AppConfig
 from ova.runtime import DepsFactory
 from ova.server.demo import DemoConnection, demo_scenarios
+from ova.server.recorder import SessionRecorder
 from ova.server.results import list_runs, run_detail
+from ova.server.session_metrics import load_columns
 from ova.trace import TraceWriter
 
 log = logging.getLogger(__name__)
@@ -78,6 +113,7 @@ POLICY_CLOSE_CODE = 1008
 HELLO_TIMEOUT_S = 5.0
 MIN_SAMPLE_RATE, MAX_SAMPLE_RATE = 8_000, 192_000
 LOCAL_HOSTS = ("127.0.0.1", "localhost")
+DEFAULT_COLUMNS_FILE = Path(__file__).resolve().parents[3] / "configs" / "session_metrics.yaml"
 
 
 class WebSocketSink:
@@ -157,6 +193,12 @@ def create_app(
     system_info: dict | None = None,
     llm_pid: int | None = None,
     scenario_files: list[Path] | None = None,
+    story_files: list[Path] | None = None,
+    sessions_root: Path | None = None,
+    metrics_columns: list[str] | None = None,
+    record_at_start: bool = False,
+    scenery_path: Path | None = None,
+    trip_tick_s: float = 1.0,
 ) -> FastAPI:
     # No Swagger/ReDoc pages: they load their assets from a CDN.
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -179,20 +221,32 @@ def create_app(
         return {
             "backend_label": cfg.backend_label,
             "end_of_turn_silence_ms": cfg.vad.end_of_turn_silence_ms,
+            "record": record_at_start,
+            "trip_time_scale": cfg.trip_time_scale,
             "system": system_info,
         }
 
     resources = ProcessResources(llm_pid)
-    catalogue = demo_scenarios(scenario_files or [])
+    story_catalogue = demo_scenarios(story_files or [])
+    stories = {sid: s for sid, (_, s) in story_catalogue.items()}
+    # A story id wins over a scenario with the same id (DemoConnection runs the story).
+    catalogue = {sid: v for sid, v in demo_scenarios(scenario_files or []).items() if sid not in stories}
     scenarios = {sid: s for sid, (_, s) in catalogue.items()}
+    listing = [(sid, v, True) for sid, v in story_catalogue.items()] + [(sid, v, False) for sid, v in catalogue.items()]
 
     @app.get("/api/scenarios")
     async def scenario_list() -> list[dict]:
         return [
-            {"id": sid, "file": file, "tags": list(s.tags), "turns": len(s.turns),
+            {"id": sid, "file": file, "tags": list(s.tags), "turns": len(s.turns), "story": story,
              "first_user": s.turns[0].user if s.turns else ""}
-            for sid, (file, s) in catalogue.items()
+            for sid, (file, s), story in listing
         ]  # fmt: skip
+
+    scenery = _load_scenery(scenery_path)
+
+    @app.get("/api/scenery")
+    async def scenery_data() -> dict:
+        return scenery
 
     @app.get("/api/resources")
     async def process_resources() -> dict:
@@ -227,12 +281,27 @@ def create_app(
             return
         busy = True
         try:
-            await _serve_client(ws, cfg, deps_factory, trace_writer, hello_timeout_s, scenarios)
+            await _serve_client(
+                ws, cfg, deps_factory, trace_writer, hello_timeout_s, scenarios, stories,
+                sessions_root, metrics_columns, record_at_start, trip_tick_s,
+            )
         finally:
             busy = False
 
     app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")
     return app
+
+
+def _load_scenery(path: Path | None) -> dict:
+    """The windshield scenery (display only) as a dict; `{}` without a file or when it is unreadable."""
+    if path is None:
+        return {}
+    try:
+        data = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError):
+        log.exception("reading the scenery file %s failed", path)
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
 async def _serve_client(
@@ -242,6 +311,11 @@ async def _serve_client(
     trace_writer: TraceWriter | None,
     hello_timeout_s: float,
     scenarios: dict[str, Scenario],
+    stories: dict[str, Scenario] | None = None,
+    sessions_root: Path | None = None,
+    metrics_columns: list[str] | None = None,
+    record_at_start: bool = False,
+    trip_tick_s: float = 1.0,
 ) -> None:
     try:
         first = await asyncio.wait_for(ws.receive(), hello_timeout_s)
@@ -255,10 +329,20 @@ async def _serve_client(
         await ws.close(POLICY_CLOSE_CODE, 'expected {"type":"hello","sample_rate":<int>} first')
         return
     sink = WebSocketSink(ws, 0)  # the rate is the agent voice's, known once the session exists
-    conn = DemoConnection(cfg, deps_factory, sink, trace_writer, scenarios)
+    recorder = None
+    if sessions_root is not None:
+        columns = metrics_columns if metrics_columns is not None else load_columns(DEFAULT_COLUMNS_FILE)
+        recorder = SessionRecorder(sessions_root, columns, record_at_start, trace_writer)
+        recorder.log_control({"type": "hello", "sample_rate": in_rate})
+        log.info("session folder: %s (record %s)", recorder.folder, "on" if recorder.record else "off")
+    out = recorder.wrap(sink) if recorder else sink  # every event also goes to events.jsonl
+    conn = DemoConnection(
+        cfg, deps_factory, out, recorder or trace_writer, scenarios, stories,
+        recorder=recorder, trip_tick_s=trip_tick_s,
+    )
     try:
         sink.sample_rate = await conn.open()
-        await sink.send_event({"type": "audio_format", "sample_rate": sink.sample_rate})
+        await out.send_event({"type": "audio_format", "sample_rate": sink.sample_rate})
         await conn.disclose()
         while True:
             message = await ws.receive()
@@ -271,7 +355,7 @@ async def _serve_client(
                     continue
                 await conn.push_audio(np.frombuffer(data, "<f4"), in_rate)
             else:
-                await _on_text(conn, message.get("text") or "")
+                await _on_text(conn, message.get("text") or "", recorder)
     except WebSocketDisconnect:
         pass
     finally:
@@ -280,13 +364,15 @@ async def _serve_client(
         await asyncio.shield(asyncio.ensure_future(conn.close()))
 
 
-async def _on_text(conn: DemoConnection, text: str) -> None:
+async def _on_text(conn: DemoConnection, text: str, recorder: SessionRecorder | None = None) -> None:
     try:
         msg = json.loads(text)
     except ValueError:
         log.warning("ignored a non-JSON text frame")
         return
     kind = msg.get("type") if isinstance(msg, dict) else None
+    if recorder is not None and isinstance(msg, dict):
+        recorder.log_control(msg)
     if kind == "playback" and isinstance(msg.get("playing"), bool):
         conn.set_client_playing(msg["playing"])
     elif kind == "text":
@@ -295,5 +381,9 @@ async def _on_text(conn: DemoConnection, text: str) -> None:
         await conn.on_scenario(msg.get("id"))
     elif kind == "scenario_stop":
         conn.on_scenario_stop()
+    elif kind == "record":
+        await conn.on_record(msg.get("on"))
+    elif kind == "trip_restart":
+        await conn.on_trip_restart()
     else:
         log.warning("ignored client message %.80s", text)

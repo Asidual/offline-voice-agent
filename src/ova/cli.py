@@ -31,8 +31,29 @@ def _is_loopback(host: str) -> bool:
         return False
 
 
-def serve(config_path: Path) -> int:
-    """Start llama-server, load the engines once, serve the demo until Ctrl+C (or Ctrl+Break)."""
+def _check_serve_inputs(cfg, columns_file: Path) -> list[str] | None:
+    """The session metrics columns, or None after logging what is wrong with the columns file or the
+    config's trip start place (checked before llama-server starts)."""
+    from ova.agent.trip import Trip, load_trip
+    from ova.server.session_metrics import load_columns
+
+    try:
+        columns = load_columns(columns_file)
+    except (OSError, ValueError) as exc:
+        log.error("session metrics: %s", exc)
+        return None
+    if cfg.trip_live and cfg.trip_start_place is not None:
+        try:
+            Trip(load_trip(cfg.trip_path), live=True, start_place=cfg.trip_start_place)
+        except ValueError as exc:
+            log.error("config %s: %s", cfg.config_id, exc)
+            return None
+    return columns
+
+
+def serve(config_path: Path, record: bool = False) -> int:
+    """Start llama-server, load the engines once, serve the demo until Ctrl+C (or Ctrl+Break).
+    `record`: new sessions start with Record on (the cockpit's switch can still change it)."""
     import uvicorn
     from fastapi import FastAPI
 
@@ -46,6 +67,9 @@ def serve(config_path: Path) -> int:
     cfg = load_config(config_path)
     if not _is_loopback(cfg.server.host):
         log.error("server.host must be a loopback address (the runtime is offline): %s", cfg.server.host)
+        return 2
+    columns = _check_serve_inputs(cfg, REPO_ROOT / "configs" / "session_metrics.yaml")
+    if columns is None:
         return 2
     if sys.platform == "win32":
         # uvicorn re-raises the shutdown signal once it has stopped; for Ctrl+Break the default
@@ -78,8 +102,12 @@ def serve(config_path: Path) -> int:
             results_root=REPO_ROOT / "results", repo_root=REPO_ROOT,
             system_info=system_info, llm_pid=llama.pid,
             scenario_files=[REPO_ROOT / "scenarios" / "suite-en.yaml", REPO_ROOT / "scenarios" / "smoke.yaml"],
+            story_files=[REPO_ROOT / "scenarios" / "demo.yaml"],
+            sessions_root=REPO_ROOT / "data" / "sessions", metrics_columns=columns,
+            record_at_start=record, scenery_path=REPO_ROOT / "configs" / "scenery.yaml",
         )
-        log.info("demo at http://%s:%d (traces: %s)", cfg.server.host, cfg.server.port, writer.path)
+        log.info("demo at http://%s:%d (traces: %s; session files: %s)",
+                 cfg.server.host, cfg.server.port, writer.path, REPO_ROOT / "data" / "sessions")
         uvicorn.run(app, host=cfg.server.host, port=cfg.server.port, log_level="info")
     except KeyboardInterrupt:
         pass
@@ -300,6 +328,8 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     p_serve = sub.add_parser("serve", help="run the localhost web demo")
     p_serve.add_argument("--config", type=Path, default=Path("configs/default.yaml"))
+    p_serve.add_argument("--record", action="store_true",
+                         help="new sessions start with Record on (words go to transcript.md)")
 
     p_synth = sub.add_parser("synth-user-turns", help="synthesise the simulated user's turns")
     p_synth.add_argument("--scenarios", type=Path, required=True)
@@ -375,7 +405,7 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)  # one line per LLM request otherwise
     if args.command == "serve":
-        return serve(args.config)
+        return serve(args.config, args.record)
     if args.command == "synth-user-turns":
         return synth_user_turns_cmd(args.config, args.scenarios, args.out, args.speakers)
     if args.command == "bench":
