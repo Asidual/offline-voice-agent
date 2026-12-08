@@ -40,7 +40,8 @@ class MemoryContext:
 
 
 class Memory:
-    """Per-session turns and facts in SQLite; `context()` trims both to their token budgets."""
+    """Per-session turns and facts in SQLite; `context()` trims both to their token budgets
+    (the history in blocks, see `_history`; facts newest first)."""
 
     def __init__(
         self,
@@ -52,6 +53,7 @@ class Memory:
         self._session_id = session_id
         self._cfg = cfg
         self._count = count_tokens
+        self._start = 0  # index of the oldest turn the history may still include (see _history)
         target = str(db_path)
         if target != ":memory:":
             Path(target).parent.mkdir(parents=True, exist_ok=True)
@@ -133,21 +135,34 @@ class Memory:
         return 0 if row[0] is None else row[0] + 1
 
     def _history(self) -> tuple[list[dict], int]:
+        """Turns from the session's start index, oldest first, evicted in blocks.
+
+        While the turns fit `history_budget_tokens` the start stays put, so the history part of
+        the prompt only grows at its end and llama-server reuses its cached prefix. When they
+        pass the budget, the start moves forward past the oldest turns until the turns before
+        the newest one take at most half the budget (and the whole history fits the budget; a
+        newest turn larger than the budget leaves the history empty). The start never moves back.
+        """
         rows = self._conn().execute(
-            "SELECT user, assistant FROM turns WHERE session_id = ? ORDER BY idx DESC",
-            (self._session_id,),
-        )
+            "SELECT idx, user, assistant FROM turns WHERE session_id = ? AND idx >= ? ORDER BY idx",
+            (self._session_id, self._start),
+        ).fetchall()
+        costs = [self._count(user) + self._count(assistant) for _, user, assistant in rows]
         budget = self._cfg.history_budget_tokens
-        kept: list[tuple[str, str]] = []
-        used = 0
-        for user, assistant in rows:  # newest first; stop at the first turn that does not fit
-            cost = self._count(user) + self._count(assistant)
-            if used + cost > budget:
-                break
-            used += cost
-            kept.append((user, assistant))
+        used = sum(costs)
+        first = 0
+        if used > budget:
+            older = used - costs[-1]
+            while first < len(rows) - 1 and older > budget / 2:
+                older -= costs[first]
+                first += 1
+            used = older + costs[-1]
+            while first < len(rows) and used > budget:  # only when the newest turn is large
+                used -= costs[first]
+                first += 1
+            self._start = rows[first][0] if first < len(rows) else rows[-1][0] + 1
         history: list[dict] = []
-        for user, assistant in reversed(kept):  # oldest first for the prompt
+        for _, user, assistant in rows[first:]:
             history.append({"role": "user", "content": user})
             history.append({"role": "assistant", "content": assistant})
         return history, used

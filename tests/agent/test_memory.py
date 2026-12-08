@@ -213,3 +213,68 @@ def test_mark_last_interrupted_only_touches_own_session(tmp_path, open_memory):
     a.add_turn("x", "y")
     assert b.mark_last_interrupted() is False
     assert a._db.execute("SELECT interrupted FROM turns").fetchall() == [(0,)]
+
+
+# --- block eviction (spec 2026-12-08 live-session fixes) ---------------------------------
+
+
+def fixed(n: int):
+    """A token counter that charges `n` per text, so a turn (user + assistant) costs 2n."""
+    return lambda _s: n
+
+
+def turn_users(ctx: MemoryContext) -> list[str]:
+    return [x["content"] for x in ctx.history if x["role"] == "user"]
+
+
+def test_history_evicts_in_blocks_down_to_half_the_budget():
+    with Memory(":memory:", "s", make_cfg(history=100), fixed(15)) as m:  # 30 per turn
+        seen = []
+        for i in range(6):
+            m.add_turn(f"u{i}", f"a{i}")
+            seen.append(turn_users(m.context()))
+        assert seen[2] == ["u0", "u1", "u2"]  # 90: within the budget
+        assert seen[3] == ["u2", "u3"]  # 120 overflows: the older turns shrink to <= 50
+        assert seen[4] == ["u2", "u3", "u4"]  # 90: no move
+        assert seen[5] == ["u4", "u5"]  # overflows again
+        assert m.context().history_tokens == 60
+
+
+def test_history_prefix_is_stable_between_overflows():
+    with Memory(":memory:", "s", make_cfg(history=100), fixed(15)) as m:
+        prev: list[dict] = []
+        moved_on = []
+        for i in range(12):
+            m.add_turn(f"u{i}", f"a{i}")
+            cur = m.context().history
+            new_turn = [{"role": "user", "content": f"u{i}"}, {"role": "assistant", "content": f"a{i}"}]
+            if cur != prev + new_turn:
+                moved_on.append(i)
+            assert cur[-2:] == new_turn
+            prev = cur
+        assert moved_on == [3, 5, 7, 9, 11]  # a sliding window would move on every turn from 3
+
+
+def test_history_start_never_moves_back():
+    sizes = [1, 3, 1, 1, 2, 6, 1, 1, 1, 4, 1, 2, 1, 1, 1]  # words per text
+    with Memory(":memory:", "s", make_cfg(history=12), words) as m:
+        oldest = -1
+        for i, n in enumerate(sizes):
+            m.add_turn(f"u{i} " + "w " * (n - 1), "a")
+            for _ in range(2):  # a second read changes nothing
+                ctx = m.context()
+                first = int(ctx.history[0]["content"].split()[0][1:]) if ctx.history else i + 1
+                assert first >= oldest
+                oldest = first
+                assert ctx.history_tokens <= 12
+
+
+def test_turn_larger_than_the_budget_empties_the_history_without_looping():
+    with Memory(":memory:", "s", make_cfg(history=10), words) as m:
+        m.add_turn("a b", "c")  # 3
+        assert turn_users(m.context()) == ["a b"]
+        m.add_turn("one two three four five six", "seven eight nine ten eleven")  # 11 > 10
+        ctx = m.context()
+        assert ctx.history == [] and ctx.history_tokens == 0
+        m.add_turn("x", "y")  # the start stays past the big turn
+        assert turn_users(m.context()) == ["x"]

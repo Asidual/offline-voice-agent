@@ -1,6 +1,9 @@
 # Columns of each session's metrics.csv (data/sessions/<time>/metrics.csv), one row per finished turn.
-# The author may remove, add or reorder them: this is the full catalogue, in the default order, and the
-# names must come from it (src/ova/server/session_metrics.py). An unknown name stops `ova serve` at start.
+# The author may remove, add or reorder them: this is the catalogue in the default order, and the names
+# must come from it (src/ova/server/session_metrics.py). An unknown name stops `ova serve` at start.
+# Left out by default, still in the catalogue: eot_delay_ms (before asr_final_ms) and v2v_ms (after
+# ttfa_ms). They are bench-only: they need the known end of speech of a scripted turn, so a live session
+# always leaves them empty.
 # Text columns (user_text, reply_text, call_args, tool_result, remember) are empty while Record is off.
 # tl_<event>: ms from the turn's origin (VAD end of turn, else the injected text) to that pipeline event.
 columns:
@@ -32,7 +35,6 @@ columns:
   - pass2_gen_tokens
   - pass2_decode_tps
   # Latencies (derive_metrics)
-  - eot_delay_ms
   - asr_final_ms
   - asr_first_partial_ms
   - llm_ttft_ms
@@ -41,7 +43,6 @@ columns:
   - splitter_wait_ms
   - tts_first_audio_ms
   - ttfa_ms
-  - v2v_ms
   - orchestration_ms
   # Timeline points
   - tl_vad_end_of_turn

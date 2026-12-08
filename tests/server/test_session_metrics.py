@@ -33,8 +33,9 @@ def test_load_columns_refuses_a_file_without_a_list(tmp_path):
         load_columns(tmp_path / "c.yaml")
 
 
-def test_default_columns_file_is_the_whole_catalogue():
-    assert load_columns(REPO / "configs/session_metrics.yaml") == list(CATALOGUE)
+def test_default_columns_file_is_the_catalogue_without_the_bench_only_columns():
+    bench_only = {"eot_delay_ms", "v2v_ms"}  # need a known end of speech: always empty live
+    assert load_columns(REPO / "configs/session_metrics.yaml") == [n for n in CATALOGUE if n not in bench_only]
 
 
 def test_catalogue_names_and_text_flags():
