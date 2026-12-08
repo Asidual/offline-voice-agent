@@ -1,11 +1,14 @@
-"""The cockpit's pure client state (`static/cockpit/state.js`), driven by node like `stats.js`."""
+"""The cockpit's pure client code, driven by node like `stats.js`: the state (`static/cockpit/state.js`),
+the windshield (`scene.js`) and the core's microphone bands (`core.js`)."""
 
 import json
 import shutil
 import subprocess
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
+import yaml
 
 STATE_JS = Path(__file__).resolve().parents[2] / "src" / "ova" / "server" / "static" / "cockpit" / "state.js"
 PENDING = "…pending"  # state.js's value for a form key whose value has not closed yet
@@ -296,3 +299,173 @@ def test_listen_timeout_rests_a_turn_that_never_reached_the_agent():
     s = run_state([transcript("Hi"), rules(), metrics(), {"type": "vad", "speech": True}, partial("hm"),
                    {"type": "vad", "speech": False}, transcript(""), {"type": "listen_timeout"}])
     assert s["core"] == "idle"
+
+
+# --- Task 8: the windshield scene (`scene.js`) and the core's microphone bands (`core.js`) ----
+
+STATIC_COCKPIT = STATE_JS.parent
+SCENERY = yaml.safe_load((STATE_JS.parents[5] / "configs" / "scenery.yaml").read_text(encoding="utf-8"))
+
+CALL_JS = """
+const M = require(process.argv[1]);
+let data = "";
+process.stdin.on("data", (c) => (data += c));
+process.stdin.on("end", () => {
+  const args = JSON.parse(data);
+  const fn = new Function("M", "args", process.argv[2]);
+  process.stdout.write(JSON.stringify(fn(M, args)));
+});
+"""
+
+
+def call_js(name: str, body: str, args=None):
+    """Run `body` (a function body of `M`, the module `static/cockpit/<name>`, and `args`) in node."""
+    out = subprocess.run(
+        [NODE, "-e", CALL_JS, str(STATIC_COCKPIT / name), body], input=json.dumps(args),
+        capture_output=True, text=True, encoding="utf-8", check=True,
+    )
+    return json.loads(out.stdout)
+
+
+def scene(trip: dict | None, scenery: dict = SCENERY) -> dict:
+    return call_js("scene.js", "return M.sceneAt(args[0], args[1]);", [trip, scenery])
+
+
+def at(km, heading="north", **extra) -> dict:
+    """A live trip event on the route at `km`."""
+    return {"type": "trip", "from": "Salò", "to": "Riva del Garda", "km_done": 3, "km_total": 50,
+            "clock": "21:02", "eta": "21:45", "speed_kmh": 70, "time_scale": 8, "fixed": False,
+            "position_km": km, "heading": heading, **extra}
+
+
+def test_scene_in_tunnel():
+    assert scene(at(86.5))["inTunnel"] is True
+    assert scene(at(86.5, "south"))["inTunnel"] is True
+    assert scene(at(88))["inTunnel"] is False
+    assert scene(at(65))["inTunnel"] is True  # an integer mark inside [64.5, 65.3]
+
+
+def test_scene_lake_right_heading_north_left_heading_south():
+    assert scene(at(70))["lakeSide"] == "right"
+    assert scene(at(70, "south"))["lakeSide"] == "left"
+    assert scene(at(70, None))["lakeSide"] == "right"  # parked on the route: seen facing north
+    left_north = {**SCENERY, "lake_side_heading_north": "left"}
+    assert scene(at(70), left_north)["lakeSide"] == "left" and scene(at(70, "south"), left_north)["lakeSide"] == "right"
+
+
+def test_scene_off_route_is_generic():
+    generic = {"generic": True, "town": None, "inTunnel": False, "lakeSide": None, "km": None}
+    assert scene(at(None, None)) == generic
+    assert scene(None) == generic
+    assert scene(at(86.5), {}) == {"generic": False, "town": None, "inTunnel": False, "lakeSide": None, "km": 86.5}
+
+
+def test_scene_town_near_mark():
+    assert scene(at(79.6))["town"] == "Gargnano"
+    assert scene(at(81, "south"))["town"] == "Gargnano"  # within ±1 km of the mark
+    assert scene(at(81.2))["town"] is None
+    assert scene(at(97.5))["town"] == "Limone sul Garda"
+    s = scene(at(79.6))
+    assert s == {"generic": False, "town": "Gargnano", "inTunnel": False, "lakeSide": "right", "km": 79.6}
+
+
+def test_scene_no_lake_before_lake_from_km():
+    assert scene(at(30))["lakeSide"] is None
+    assert scene(at(59.9, "south"))["lakeSide"] is None
+    assert scene(at(60))["lakeSide"] == "right"
+
+
+def test_tunnel_phase_ahead_inside_and_heading():
+    tunnels = SCENERY["tunnels"]
+
+    def phase(km, heading="north"):
+        return call_js("scene.js", "return M.tunnelPhase(...args);", [km, heading, tunnels])
+
+    assert phase(80) == {"inside": 0, "ahead": 0}
+    ahead = phase(85.6)  # 0.6 km before the entry at 86.2
+    assert ahead["inside"] == 0 and 0 < ahead["ahead"] < 1
+    assert phase(85.6, "south") == {"inside": 0, "ahead": 0}  # behind us when driving south
+    assert phase(88.2, "south")["ahead"] > 0  # south, the entry is at 87.6
+    assert phase(86.9) == {"inside": 1, "ahead": 0}
+
+
+MOTION = """
+const m = M.newMotion(), out = [];
+for (const [trip, now, probes] of args) {
+  M.motionTick(m, trip, now);
+  out.push(probes.map((t) => M.motionAt(m, t)));
+}
+return out;
+"""
+
+
+def motion(steps: list) -> list:
+    """Feed trip ticks to a motion tracker; at each tick, the displayed value at the probe times."""
+    return call_js("scene.js", MOTION, steps)
+
+
+def test_motion_interpolates_between_position_changes():
+    out = motion([
+        [at(62), 0, [0, 500]],
+        [at(62), 1000, [1000]],
+        [at(63), 2000, [2000, 2500, 3000, 9000]],  # first change: spread over one tick
+        [at(63), 3000, []],
+        [at(64), 8000, [8000, 11000, 14000, 20000]],  # next change: spread over the 6 s seen between changes
+    ])
+    assert out[0] == [62, 62] and out[1] == [62]
+    assert out[2] == [62, 62.5, 63, 63]
+    assert out[4][0] == 63 and out[4][1] == pytest.approx(63.5) and out[4][2:] == [64, 64]
+
+
+def test_motion_heading_south_counts_down():
+    out = motion([[at(90, "south"), 0, []], [at(89, "south"), 1000, [1500, 2000]]])
+    assert out[1] == [89.5, 89]
+
+
+def test_motion_holds_still_for_a_fixed_trip_and_snaps_on_jumps():
+    out = motion([[at(62, fixed=True), 0, [0]], [at(63, fixed=True), 1000, [1000, 1500]]])
+    assert out == [[62], [63, 63]]
+    out = motion([[at(62), 0, []], [at(80), 1000, [1000, 1500]]])  # a scenario's trip ended: no 18 km slide
+    assert out[1] == [80, 80]
+    out = motion([[at(62), 0, []], [at(63, "south"), 1000, [1000]]])  # a new heading: snap
+    assert out[1] == [63]
+
+
+def test_motion_off_route_follows_km_done():
+    off = {**at(None, None), "to": "the central station", "km_done": 2}
+    out = motion([[off, 0, [0]], [{**off, "km_done": 3}, 1000, [1500, 2000]]])
+    assert out == [[2], [2.5, 3]]
+    assert motion([[None, 0, [0]]]) == [[None]]
+
+
+def test_mic_bands_are_twelve_log_bands_from_90_hz_to_4_khz():
+    ranges = call_js("core.js", "return M.bandRanges(48000, 2048);")
+    hz = 48000 / 2048
+    assert len(ranges) == 12
+    assert ranges[0][0] <= 90 / hz <= ranges[0][1] and ranges[-1][0] <= 4000 / hz <= ranges[-1][1]
+    assert all(a[0] <= b[0] for a, b in pairwise(ranges))
+
+
+BANDS = """
+const ranges = M.bandRanges(48000, 2048), floors = M.newFloors(), out = new Float32Array(12);
+const quiet = new Float32Array(1024).fill(-90);
+const loud = quiet.slice();
+const k = Math.round(1000 / (48000 / 2048));
+for (let i = k - 1; i <= k + 1; i++) loud[i] = -30;
+const noise = new Float32Array(1024).fill(-50);
+for (let i = 0; i < 60; i++) M.bandLevels(quiet, ranges, floors, out, true);
+const rest = Array.from(out);
+for (let i = 0; i < 6; i++) M.bandLevels(loud, ranges, floors, out, false);
+const voice = Array.from(out);
+const band = ranges.findIndex(([a, b]) => a <= k && k <= b);
+for (let i = 0; i < 3000; i++) M.bandLevels(noise, ranges, floors, out, true);
+return {rest, voice, band, noise: Array.from(out)};
+"""
+
+
+def test_mic_bands_rms_over_an_adaptive_floor():
+    r = call_js("core.js", BANDS)
+    assert max(r["rest"]) == 0
+    voice, band = r["voice"], r["band"]
+    assert voice[band] > 0.8 and max(v for i, v in enumerate(voice) if i != band) < 0.05
+    assert max(r["noise"]) < 0.05  # a steady cabin noise sinks into the floor

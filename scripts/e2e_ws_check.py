@@ -81,6 +81,7 @@ ONSET_MIN_WINDOWS = 3
 URL_RE = re.compile(r"""https?://[^\s"'<>)`]+""")
 STATIC_PATHS = (
     "/", "/cockpit/main.js", "/cockpit/state.js", "/cockpit/panels.js", "/cockpit/cockpit.css",
+    "/cockpit/core.js", "/cockpit/scene.js",
     "/mic-worklet.js", "/player-worklet.js",
     "/engineering/", "/engineering/app.js", "/engineering/style.css", "/engineering/stats.js",
     "/engineering/charts.js",

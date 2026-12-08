@@ -1,14 +1,21 @@
 // The cockpit's wiring: the WebSocket (protocol in src/ova/server/app.py), the microphone and
-// player worklets (as on the engineering page), and one redraw per animation frame when the state
-// changed. The state itself lives in state.js; panels.js draws it.
+// player worklets (as on the engineering page), and one animation-frame loop that redraws the
+// panels when the state changed and the two canvases (core.js, scene.js). The state itself lives
+// in state.js; panels.js draws it.
 import { render } from "./panels.js";
 
 const S = globalThis.OvaCockpitState;
+const Core = globalThis.OvaCore;
+const Scene = globalThis.OvaScene;
 const MIC_CONSTRAINTS = {
   audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: false },
 };
 const TEXT_ONLY_RATE = 16000; // hello rate when the browser cannot start audio (nothing is sent)
 const LISTEN_GRACE_MS = 1500; // after the end-of-turn silence: no turn came of the speech
+const FFT_SIZE = 2048; // the microphone analyser (bands for the core)
+const LEVEL_FULL = 0.12; // the player's RMS at which the speaking core breathes fully
+const DPR_MAX = 1.5;
+const reduceQuery = matchMedia("(prefers-reduced-motion: reduce)");
 
 const $ = (id) => document.getElementById(id);
 
@@ -16,9 +23,16 @@ let state = S.newState();
 let dirty = true;
 const view = { scenery: null };
 
-// Live inputs for the core and the scene (Task 8 reads them): the agent's output level from the
-// player worklet, and the microphone's source node for an analyser.
-export const live = { playerLevel: 0, micSource: null, eotSilenceMs: null, connected: false };
+// Live inputs for the core and the scene: the agent's output level from the player worklet, the
+// microphone's analyser (on the same stream that goes to the server) and its 12 bands, the start
+// of the end-of-turn silence, and the windshield's motion between trip ticks.
+export const live = {
+  playerLevel: 0, analyser: null, freq: null, ranges: null, floors: Core.newFloors(),
+  bands: new Float32Array(Core.NB), eotSilenceMs: null, eotStart: null, connected: false,
+};
+const motion = Scene.newMotion();
+let reduce = reduceQuery.matches;
+let scheduled = false;
 
 let ws = null;
 let ctx = null;
@@ -29,6 +43,7 @@ let listenTimer = null;
 export function apply(ev) {
   state = S.applyEvent(state, ev);
   dirty = true;
+  requestFrame();
 }
 
 export function getState() {
@@ -87,12 +102,18 @@ async function micOn() {
   const source = ctx.createMediaStreamSource(stream);
   const node = new AudioWorkletNode(ctx, "mic-capture", { outputChannelCount: [1] });
   source.connect(node);
+  const analyser = ctx.createAnalyser(); // the core's voice bands, from the stream the server hears
+  analyser.fftSize = FFT_SIZE;
+  analyser.smoothingTimeConstant = 0.55;
+  source.connect(analyser);
   node.connect(ctx.destination); // silent output; keeps the node pulled by the graph
   node.port.onmessage = (e) => {
     if (connected()) ws.send(e.data.buffer);
   };
   mic = { stream, source, node };
-  live.micSource = source;
+  live.analyser = analyser;
+  live.freq = new Float32Array(analyser.frequencyBinCount);
+  live.ranges = Core.bandRanges(ctx.sampleRate, FFT_SIZE);
   renderTalk();
 }
 
@@ -103,7 +124,9 @@ function micOff() {
   mic.node.disconnect();
   mic.node.port.onmessage = null;
   mic = null;
-  live.micSource = null;
+  live.analyser = null;
+  live.bands.fill(0);
+  live.eotStart = null;
   renderTalk();
 }
 
@@ -126,12 +149,18 @@ function onEvent(ev) {
   if (ev.type === "stop_audio" && player) player.port.postMessage({ type: "flush" });
   if (ev.type === "vad") {
     clearTimeout(listenTimer);
+    // the end-of-turn ring: starts when speech stops, cancelled when it starts again
+    if (ev.speech) live.eotStart = null;
+    else if (state.vad) live.eotStart = performance.now();
     if (!ev.speech) {
       // speech ended: if no turn follows (too short, nothing heard), the core goes back to rest
       const wait = (live.eotSilenceMs ?? 500) + LISTEN_GRACE_MS;
       listenTimer = setTimeout(() => apply({ type: "listen_timeout" }), wait);
     }
   }
+  if (ev.type === "llm_delta") Core.pulseAt(((ev.i - 1) % 24) / 24); // a token: a pulse, pole to pole
+  if (ev.type === "sentence" && ev.stage === "sent") Core.flash();
+  if (ev.type === "trip") Scene.motionTick(motion, ev, performance.now());
   apply(ev);
 }
 
@@ -170,12 +199,72 @@ async function loadJson(url) {
 
 // --- page --------------------------------------------------------------------------------------
 
-function frame() {
-  if (dirty && !document.hidden) {
+// One loop for the panels and both canvases. It stops while the tab is hidden; with reduced
+// motion it draws one still frame per state change (apply) or resize, and does not run on.
+function requestFrame() {
+  if (scheduled || document.hidden) return;
+  scheduled = true;
+  requestAnimationFrame(frame);
+}
+
+function frame(t) {
+  scheduled = false;
+  if (document.hidden) return;
+  if (dirty) {
     dirty = false;
     render(state, view);
   }
-  requestAnimationFrame(frame);
+  drawCanvases(t);
+  if (!reduce) requestFrame();
+}
+
+const canvases = new Map(); // id -> its 2D context
+
+function fit(id) {
+  const el = $(id);
+  if (!canvases.has(id)) canvases.set(id, el.getContext("2d"));
+  const c = canvases.get(id);
+  const dpr = Math.min(devicePixelRatio || 1, DPR_MAX);
+  const w = el.clientWidth, h = el.clientHeight;
+  const W = Math.round(w * dpr), H = Math.round(h * dpr);
+  if (el.width !== W || el.height !== H) {
+    el.width = W;
+    el.height = H;
+  }
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return { c, w, h };
+}
+
+function drawCanvases(t) {
+  const now = performance.now();
+  const listening = state.core === "listening";
+  if (live.analyser && !reduce) {
+    live.analyser.getFloatFrequencyData(live.freq);
+    Core.bandLevels(live.freq, live.ranges, live.floors, live.bands, !state.vad);
+  }
+  let eot = null;
+  if (live.eotStart !== null && live.eotSilenceMs && !reduce) {
+    const p = (now - live.eotStart) / live.eotSilenceMs;
+    if (!listening || state.vad || p > 1.3) live.eotStart = null; // the turn ended (or never came)
+    else eot = Math.min(1, p);
+  }
+  const core = fit("core");
+  Core.drawCore(core.c, state.core, {
+    w: core.w, h: core.h, reduce, eot,
+    bands: listening && live.analyser && !reduce ? live.bands : null,
+    level: Math.min(1, live.playerLevel / LEVEL_FULL),
+  }, t);
+
+  const trip = state.trip;
+  const at = reduce ? motion.to : Scene.motionAt(motion, now);
+  const onRoute = !!trip && typeof trip.position_km === "number";
+  const shown = onRoute && at !== null ? { ...trip, position_km: at } : trip;
+  const scene = Scene.sceneAt(shown, view.scenery);
+  const road = fit("road");
+  Scene.drawScene(road.c, {
+    w: road.w, h: road.h, scene, heading: trip ? trip.heading : null, scenery: view.scenery, travelled: at ?? 0,
+  }, t);
+  document.body.classList.toggle("tunnel", scene.inTunnel);
 }
 
 async function main() {
@@ -186,6 +275,12 @@ async function main() {
   }
   view.scenery = scenery;
   dirty = true;
+  addEventListener("resize", requestFrame);
+  document.addEventListener("visibilitychange", requestFrame);
+  reduceQuery.addEventListener("change", (e) => {
+    reduce = e.matches;
+    requestFrame();
+  });
   await startAudio();
   connect();
   $("mic").addEventListener("click", toggleTalk);
@@ -197,7 +292,7 @@ async function main() {
     send({ type: "text", text });
     input.value = "";
   });
-  requestAnimationFrame(frame);
+  requestFrame();
 }
 
 main();

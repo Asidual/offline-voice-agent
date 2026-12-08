@@ -146,6 +146,7 @@ def test_no_external_urls_in_static_client():
         files = sorted(f.relative_to(static).as_posix() for f in static.rglob("*")
                        if f.suffix in (".html", ".js", ".css"))
         assert {"index.html", "cockpit/main.js", "cockpit/state.js", "cockpit/panels.js", "cockpit/cockpit.css",
+                "cockpit/core.js", "cockpit/scene.js",
                 "engineering/index.html", "engineering/app.js", "engineering/style.css"} <= set(files)
         for path in ["/", "/engineering/", "/results/", *(f"/{f}" for f in files)]:
             r = c.get(path)
