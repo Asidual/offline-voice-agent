@@ -136,6 +136,7 @@ class Session:
         self._speech_onset_ns = 0  # when the first of those frames was counted
         self._silent_frames = 0  # consecutive frames without is_speech
         self._barge: _BargeIn | None = None  # set until the speech run that barged in ends
+        self._vad_speech = False  # the last `vad` flag sent to the client
 
     # --- public API ---------------------------------------------------------------------
 
@@ -162,6 +163,7 @@ class Session:
         """Run one turn on typed text and wait for it (a barge-in ends it early)."""
         trace = self._new_trace()
         trace.mark("text_injected")
+        trace.set("typed_text", text)
         task = self._start_turn(trace, text=text)
         try:
             await task
@@ -232,6 +234,9 @@ class Session:
 
     async def _on_frame(self, frame: np.ndarray, true_speech_end_ns: int | None) -> None:
         events = self._vad.process(frame)
+        if self._vad.is_speech != self._vad_speech:  # the cockpit's speech indicator
+            self._vad_speech = self._vad.is_speech
+            await self._sink.send_event({"type": "vad", "speech": self._vad_speech})
         self._preroll.append(frame)
         if self._segment is not None:
             self._segment.frames.append(frame)

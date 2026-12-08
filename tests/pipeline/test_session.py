@@ -292,6 +292,39 @@ async def test_no_audio_from_cancelled_turn_after_stop_audio(tmp_path):
     assert sink.log[-2:] == ["metrics", "vehicle_state"] and "audio" in sink.log[j:]  # the next turn still speaks
 
 
+# --- cockpit: vad flag, typed text, nothing of a cancelled turn after stop_audio ------------
+
+
+async def test_vad_events_on_speech_flag_changes(tmp_path):
+    s, _, sink, _, _ = make_session(tmp_path, [SET22], [""], {}, speech_frames={2, 3, 4})
+    await s.push_audio(frames(8), 16000)
+    vad = [e for e in sink.events if e["type"] == "vad"]
+    assert [e["speech"] for e in vad] == [True, False]
+    assert all("turn_id" not in e for e in vad)
+
+
+async def test_inject_text_records_typed_text(tmp_path):
+    s, _, _, _, _ = make_session(tmp_path, [SET22], [""], {}, mode="text")
+    await s.inject_text("Set the fan to 3")
+    assert read_jsonl(tmp_path / "t.jsonl")[0]["values"]["typed_text"] == "Set the fan to 3"
+
+
+async def test_no_turn_events_after_stop_audio_on_barge_in(tmp_path):
+    long = J(say=" ".join(f"This is sentence number {i} of the long answer." for i in range(6)),
+             remember="The user likes long answers.")
+    s, _, sink, _, _ = make_session(
+        tmp_path, [long], ["tell me a story"], script([0], [50]), speech_frames=range(60, 80),
+        chunk_delay_s=0.02,
+    )
+    await s.push_audio(frames(60), 16000)
+    await asyncio.sleep(0.1)  # the answer is streaming from the model
+    await s.push_audio(frames(60), 16000); await s.wait_idle()
+    types = [e["type"] for e in sink.events]
+    assert "llm_delta" in types[: types.index("stop_audio")]  # the turn was under way
+    after = set(types[types.index("stop_audio") + 1:])
+    assert not {"llm_delta", "sentence", "memory_saved"} & after
+
+
 # --- R19: barge-in counts speech from its onset, not from the VAD's speech_start -----------
 
 
