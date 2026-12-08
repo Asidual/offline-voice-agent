@@ -1,0 +1,13 @@
+# Demo stories for the interview cockpit (keys 1-5). Not a test set: no split, never scored, not frozen.
+# They run inside the live session, from the drive's current state (spec 2026-12-08).
+scenarios:
+  - id: demo-climate
+    turns: [{user: "Set the temperature to 21 degrees."}, {user: "Yes."}]
+  - id: demo-range
+    turns: [{user: "How far can I drive with the fuel I have left?"}]
+  - id: demo-eta
+    turns: [{user: "When do we get to Riva del Garda?"}]
+  - id: demo-video
+    turns: [{user: "Put on a movie for the kids."}]
+  - id: demo-remember
+    turns: [{user: "Remember that I like the cabin at 21 degrees."}, {user: "What temperature do I like?"}]
