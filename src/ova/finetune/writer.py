@@ -88,6 +88,9 @@ RESULT_KEYS = {
     "km_done": "km driven since this trip started", "last_waypoint": "the last place the car passed",
     "road": "the road the car is on", "place": "the place this weather is for",
     "at": "the time this forecast is for (the arrival time)", "sky": "the sky", "temp_c": "temperature, degrees Celsius",
+    "temperature_c": "cabin temperature setting, degrees Celsius", "fan_level": "fan level, 0 is off",
+    "media_query": "what was asked to play", "media_state": "playing, paused or stopped",
+    "volume": "volume level, 0-10", "speed_kmh": "speed now, km/h",
 }  # fmt: skip
 
 

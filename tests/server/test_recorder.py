@@ -483,3 +483,10 @@ def test_forwarded_trace_blanks_the_rejected_call_words(tmp_path):
     rec.write(make_trace(tool_error="unknown_contact",
                          rejected_call={"name": "call_contact", "arguments": {"name": "Marco"}}))
     assert writer.traces[0].values["rejected_call"] == {"name": "call_contact", "arguments": {"name": ""}}
+
+
+def test_redact_blanks_media_query_in_a_status_result():
+    ev = {"type": "tool_call", "name": "get_vehicle_status", "arguments": {"field": "media"},
+          "result": {"media_query": "my song", "media_state": "playing", "volume": 5}}
+    out = redact(ev)
+    assert out["result"]["media_query"] != "my song" and out["result"]["volume"] == 5

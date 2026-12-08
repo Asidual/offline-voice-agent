@@ -32,6 +32,7 @@ class FunctionSpec:
 STATUS_FIELDS = [
     "fuel_percent", "range_km", "outside_temp_c", "tire_pressure_ok",
     "local_time", "trip_progress", "trip_eta", "weather_here", "weather_destination",
+    "climate", "media", "speed_kmh",
 ]  # fmt: skip
 STATUS_HELP = {
     "fuel_percent": "fuel level in percent",
@@ -43,9 +44,15 @@ STATUS_HELP = {
     "trip_eta": "arrival time at the destination",
     "weather_here": "the weather here",
     "weather_destination": "the weather at the destination",
+    "climate": "the cabin temperature setting and the fan level",
+    "media": "what is playing, whether it is playing or paused, and the volume",
+    "speed_kmh": "how fast the car is going, km/h",
 }
-# Read through the trip simulator (`ova.agent.trip`); the others are plain state values.
-TRIP_STATUS_FIELDS = frozenset(STATUS_FIELDS[4:])
+# Read through the trip simulator (`ova.agent.trip`); `speed_kmh` too when there is a trip (0 without
+# one); `climate` and `media` group several state values; the others are plain state values.
+TRIP_STATUS_FIELDS = frozenset(
+    {"local_time", "trip_progress", "trip_eta", "weather_here", "weather_destination"}
+)
 
 FUNCTIONS: list[FunctionSpec] = [
     FunctionSpec("navigate_to", "Start navigation to a new destination the driver asks for (not for questions about the current one).",
@@ -186,7 +193,15 @@ def _call_contact(state: VehicleState, a: dict) -> ToolResult:
 
 
 def _get_vehicle_status(state: VehicleState, a: dict) -> ToolResult:
-    return ToolResult(ok=True, data={a["field"]: getattr(state, a["field"])})
+    field = a["field"]
+    if field == "climate":
+        return ToolResult(ok=True, data={"temperature_c": state.temperature_c, "fan_level": state.fan_level})
+    if field == "media":
+        data = {"media_query": state.media_query, "media_state": state.media_state, "volume": state.volume}
+        return ToolResult(ok=True, data=data)
+    if field == "speed_kmh":  # no trip simulator: the car is not going anywhere
+        return ToolResult(ok=True, data={"speed_kmh": 0})
+    return ToolResult(ok=True, data={field: getattr(state, field)})
 
 
 _HANDLERS: dict[str, Callable[[VehicleState, dict], ToolResult]] = {
@@ -236,4 +251,6 @@ def execute(
         return trip.navigate(state, arguments["destination"])
     if name == "get_vehicle_status" and arguments["field"] in TRIP_STATUS_FIELDS:
         return _err("unavailable") if trip is None else trip.read(state, arguments["field"])
+    if name == "get_vehicle_status" and arguments["field"] == "speed_kmh" and trip is not None:
+        return trip.read(state, "speed_kmh")
     return _HANDLERS[name](state, arguments)

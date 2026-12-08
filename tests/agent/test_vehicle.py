@@ -103,7 +103,10 @@ def test_every_spec_is_executable_and_status_fields_exist():
     from ova.agent.vehicle import TRIP_STATUS_FIELDS
 
     status = next(f for f in FUNCTIONS if f.needs_result).params[0].enum
-    assert all(f in asdict(VehicleState()) for f in status if f not in TRIP_STATUS_FIELDS)
+    grouped = {"climate", "media", "speed_kmh"}
+    assert all(f in asdict(VehicleState()) for f in status if f not in TRIP_STATUS_FIELDS | grouped)
+    for f in grouped:
+        assert execute(VehicleState(), "get_vehicle_status", {"field": f}).ok
     assert TRIP_STATUS_FIELDS < set(status)
     for spec in FUNCTIONS:
         assert execute(VehicleState(), spec.name, {"bogus": 1}).error == "bad_arguments"
@@ -161,3 +164,21 @@ def test_call_contact_ignores_a_leading_the_or_my():
     assert execute(s, "call_contact", {"name": "My Home"}).data == {"active_call": "Home"}
     assert execute(s, "call_contact", {"name": "the"}).error == "unknown_contact"
     assert execute(s, "call_contact", {"name": "my"}).error == "unknown_contact"
+
+
+def test_status_climate_and_media_read_the_state():
+    s = VehicleState(temperature_c=22, fan_level=1, media_query="jazz", media_state="playing", volume=4)
+    assert execute(s, "get_vehicle_status", {"field": "climate"}).data == {"temperature_c": 22, "fan_level": 1}
+    assert execute(s, "get_vehicle_status", {"field": "media"}).data == {
+        "media_query": "jazz", "media_state": "playing", "volume": 4}
+
+
+def test_status_speed_without_a_trip_is_zero():
+    assert execute(VehicleState(), "get_vehicle_status", {"field": "speed_kmh"}).data == {"speed_kmh": 0}
+
+
+def test_trip_status_fields_are_named():
+    from ova.agent.vehicle import STATUS_FIELDS, TRIP_STATUS_FIELDS
+
+    assert TRIP_STATUS_FIELDS == {"local_time", "trip_progress", "trip_eta", "weather_here", "weather_destination"}
+    assert STATUS_FIELDS[9:] == ["climate", "media", "speed_kmh"]

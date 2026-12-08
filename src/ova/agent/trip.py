@@ -187,6 +187,8 @@ class Trip:
         self._advance(state)
         if field == "local_time":
             return ToolResult(ok=True, data={"time": state.clock})
+        if field == "speed_kmh":
+            return ToolResult(ok=True, data={"speed_kmh": self.cfg.speed_kmh if state.destination else 0})
         if field == "weather_here":
             place = self._last_waypoint(state)
             band = self._weather(place, state.clock)

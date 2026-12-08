@@ -288,3 +288,15 @@ def test_fixed_trip_snapshot_is_flagged_and_unchanged():
     snap = trip.snapshot(s)
     assert snap["fixed"] is True and snap["time_scale"] == 1.0 and snap["clock"] == "14:30"
     assert s == before
+
+
+def test_speed_is_the_route_speed_while_driving_and_zero_after_arrival():
+    t0 = datetime(2026, 12, 3, 14, 30)
+    now = [t0]
+    trip = Trip(load_trip(TRIP_PATH), live=True, now=lambda: now[0])
+    s = VehicleState()
+    trip.start_session(s)
+    assert _read(trip, s, "speed_kmh") == {"speed_kmh": trip.cfg.speed_kmh}
+    now[0] = t0 + timedelta(hours=2)
+    assert _read(trip, s, "speed_kmh") == {"speed_kmh": 0}
+    assert s.destination is None

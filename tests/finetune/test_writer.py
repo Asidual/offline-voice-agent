@@ -89,3 +89,9 @@ def test_pass_two_prompt_carries_the_result_and_language():
     msgs = pass_two_messages("Quanta benzina ho?", {"fuel_percent": 40}, "it", CFG)
     text = " ".join(m["content"] for m in msgs)
     assert '{"fuel_percent": 40}' in text and "Italian" in text
+
+
+def test_result_keys_cover_the_new_status_results():
+    from ova.finetune.writer import RESULT_KEYS
+
+    assert {"temperature_c", "fan_level", "media_query", "media_state", "volume", "speed_kmh"} <= set(RESULT_KEYS)
