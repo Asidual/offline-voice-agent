@@ -15,6 +15,8 @@ const LISTEN_GRACE_MS = 1500; // after the end-of-turn silence: no turn came of 
 const FFT_SIZE = 2048; // the microphone analyser (bands for the core)
 const LEVEL_FULL = 0.12; // the player's RMS at which the speaking core breathes fully
 const DPR_MAX = 1.5;
+const FRAME_MS = 1000 / 30; // the animation runs at about 30 fps (the GPU is shared with the model)
+const FRAME_SLACK_MS = 4; // so a 60 Hz display draws every second frame
 const reduceQuery = matchMedia("(prefers-reduced-motion: reduce)");
 
 const $ = (id) => document.getElementById(id);
@@ -33,6 +35,9 @@ export const live = {
 const motion = Scene.newMotion();
 let reduce = reduceQuery.matches;
 let scheduled = false;
+let lastDraw = -Infinity; // the last frame drawn (rAF time)
+let lastBands = null; // the last analyser read (performance.now())
+let roadShown = null; // Scene.roadKey of the road picture on the canvas
 
 let ws = null;
 let ctx = null;
@@ -111,6 +116,8 @@ async function micOn() {
     if (connected()) ws.send(e.data.buffer);
   };
   mic = { stream, source, node };
+  live.floors = Core.newFloors(); // learn this start's room afresh
+  lastBands = null;
   live.analyser = analyser;
   live.freq = new Float32Array(analyser.frequencyBinCount);
   live.ranges = Core.bandRanges(ctx.sampleRate, FFT_SIZE);
@@ -199,8 +206,9 @@ async function loadJson(url) {
 
 // --- page --------------------------------------------------------------------------------------
 
-// One loop for the panels and both canvases. It stops while the tab is hidden; with reduced
-// motion it draws one still frame per state change (apply) or resize, and does not run on.
+// One loop for the panels and both canvases, at about 30 fps. It stops while the tab is hidden;
+// with reduced motion it draws one still frame per state change (apply) or resize, and does not
+// run on. The road is redrawn only when its picture changes (Scene.roadKey).
 function requestFrame() {
   if (scheduled || document.hidden) return;
   scheduled = true;
@@ -210,6 +218,11 @@ function requestFrame() {
 function frame(t) {
   scheduled = false;
   if (document.hidden) return;
+  if (!reduce && t - lastDraw < FRAME_MS - FRAME_SLACK_MS) {
+    requestFrame();
+    return;
+  }
+  lastDraw = t;
   if (dirty) {
     dirty = false;
     render(state, view);
@@ -232,7 +245,7 @@ function fit(id) {
     el.height = H;
   }
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
-  return { c, w, h };
+  return { c, w, h, W, H };
 }
 
 function drawCanvases(t) {
@@ -240,7 +253,9 @@ function drawCanvases(t) {
   const listening = state.core === "listening";
   if (live.analyser && !reduce) {
     live.analyser.getFloatFrequencyData(live.freq);
-    Core.bandLevels(live.freq, live.ranges, live.floors, live.bands, !state.vad);
+    const dt = lastBands === null ? FRAME_MS : Math.min(250, now - lastBands);
+    lastBands = now;
+    Core.bandLevels(live.freq, live.ranges, live.floors, live.bands, !state.vad, dt);
   }
   let eot = null;
   if (live.eotStart !== null && live.eotSilenceMs && !reduce) {
@@ -261,9 +276,14 @@ function drawCanvases(t) {
   const shown = onRoute && at !== null ? { ...trip, position_km: at } : trip;
   const scene = Scene.sceneAt(shown, view.scenery);
   const road = fit("road");
-  Scene.drawScene(road.c, {
-    w: road.w, h: road.h, scene, heading: trip ? trip.heading : null, scenery: view.scenery, travelled: at ?? 0,
-  }, t);
+  const sv = {
+    w: road.w, h: road.h, W: road.W, H: road.H, scene, heading: trip ? trip.heading : null,
+    scenery: view.scenery, travelled: at ?? 0,
+  };
+  const key = Scene.roadKey(sv);
+  if (key === roadShown) return; // the car holds still: the picture on the canvas is current
+  roadShown = key;
+  Scene.drawScene(road.c, sv, t);
   document.body.classList.toggle("tunnel", scene.inTunnel);
 }
 

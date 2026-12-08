@@ -75,6 +75,17 @@
     return m;
   }
 
+  /**
+   * What the road picture depends on, as a key: redraw only when it changes. `view`: {W, H (the
+   * canvas in device px: a new size clears it), heading, scenery, scene, travelled}. The picture
+   * is a pure function of these; a still car keeps the same key.
+   */
+  function roadKey(view) {
+    const s = view.scene || {};
+    const at = Math.round((view.travelled || 0) * 10000); // 0.1 m
+    return `${view.W}x${view.H}|${view.heading}|${view.scenery ? 1 : 0}|${s.generic}|${s.lakeSide}|${at}`;
+  }
+
   // --- drawing (canvas; not unit tested) -------------------------------------------------------
 
   const INK = "#E8EEF2";
@@ -231,7 +242,7 @@
     }
   }
 
-  const api = { sceneAt, tunnelPhase, newMotion, motionTick, motionAt, drawScene };
+  const api = { sceneAt, tunnelPhase, newMotion, motionTick, motionAt, roadKey, drawScene };
   if (typeof module !== "undefined" && module.exports) module.exports = api; // tests (node)
   root.OvaScene = api;
 })(typeof window !== "undefined" ? window : globalThis);

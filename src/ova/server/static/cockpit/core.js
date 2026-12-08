@@ -13,8 +13,12 @@
   const F_HI = 4000;
   const RANGE_DB = 30; // band level 1 at this many dB over the floor (after a 6 dB margin)
   const MARGIN_DB = 6;
-  const FLOOR_RISE = 0.004; // per frame, only while nobody speaks; the floor falls at once
-  const SMOOTH = 0.35;
+  const FLOOR_MIN_DB = -100; // the floor never goes below this
+  const WARM_MS = 300; // after the mic starts, the floor only learns the room (the window fills)
+  const FALL_MS = 400; // the floor falls with this time constant (one low frame cannot collapse it)
+  const RISE_MS = 4000; // and rises with this one, only while nobody speaks
+  const SMOOTH_MS = 39; // the bands' own smoothing
+  const FRAME_MS = 1000 / 60; // the frame time when none is given
 
   /** The analyser bins [first, last] of each band, for `getFloatFrequencyData`. */
   function bandRanges(sampleRate, fftSize) {
@@ -29,30 +33,48 @@
     return out;
   }
 
+  /** A fresh noise floor (one per microphone start). */
   function newFloors() {
-    return new Float32Array(NB).fill(NaN);
+    return { db: new Float32Array(NB).fill(NaN), warm: 0 };
   }
 
   /**
-   * Update `out` (12 values, 0..1) from one analyser frame in dB. Each band is the RMS of its bins
-   * over that band's noise floor. The floor follows the quietest level at once and rises slowly,
-   * only when `adapt` (no speech), so a steady cabin noise sinks into it and a voice does not.
+   * Update `out` (12 values, 0..1) from one analyser frame in dB, `dtMs` after the last one. Each
+   * band is the RMS of its bins over that band's noise floor. A frame with a non-finite bin (a
+   * zero-magnitude bin: the stream has not started, or digital silence) is skipped. For the first
+   * WARM_MS of real frames the floor just follows the level (the analyser's window is still
+   * filling); then it falls and rises with time constants, rising only when `adapt` (no speech),
+   * so a steady cabin noise sinks into it and a voice does not.
    */
-  function bandLevels(db, ranges, floors, out, adapt) {
+  function bandLevels(db, ranges, floors, out, adapt, dtMs = FRAME_MS) {
+    const dt = Math.max(0, dtMs);
+    const levels = [];
     for (let b = 0; b < NB; b++) {
       const [k0, k1] = ranges[b];
       let sum = 0;
       let n = 0;
       for (let k = k0; k <= k1 && k < db.length; k++) {
-        const a = Number.isFinite(db[k]) ? Math.pow(10, db[k] / 20) : 0;
+        if (!Number.isFinite(db[k])) return out;
+        const a = Math.pow(10, db[k] / 20);
         sum += a * a;
         n++;
       }
-      const level = 10 * Math.log10((n ? sum / n : 0) + 1e-12);
-      if (Number.isNaN(floors[b]) || level < floors[b]) floors[b] = level;
-      else if (adapt) floors[b] += (level - floors[b]) * FLOOR_RISE;
-      const v = Math.min(1, Math.max(0, (level - floors[b] - MARGIN_DB) / RANGE_DB));
-      out[b] += (v - out[b]) * SMOOTH;
+      levels.push(10 * Math.log10((n ? sum / n : 0) + 1e-12));
+    }
+    const warming = floors.warm < WARM_MS;
+    floors.warm += dt;
+    const fall = 1 - Math.exp(-dt / FALL_MS);
+    const rise = 1 - Math.exp(-dt / RISE_MS);
+    const smooth = 1 - Math.exp(-dt / SMOOTH_MS);
+    for (let b = 0; b < NB; b++) {
+      const level = levels[b];
+      let floor = floors.db[b];
+      if (warming || Number.isNaN(floor)) floor = level;
+      else if (level < floor) floor += (level - floor) * fall;
+      else if (adapt) floor += (level - floor) * rise;
+      floors.db[b] = Math.max(FLOOR_MIN_DB, floor);
+      const v = warming ? 0 : Math.min(1, Math.max(0, (level - floors.db[b] - MARGIN_DB) / RANGE_DB));
+      out[b] += (v - out[b]) * smooth;
     }
     return out;
   }
@@ -93,6 +115,29 @@
   }
 
   const rgba = (c, a) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
+
+  // The well and the glow as unit gradients (radius 1 at the origin), drawn under a scale by R:
+  // made once per context (the glow once per colour), not on every frame.
+  const grads = { ctx: null, well: null, glow: new Map() };
+  function gradients(ctx, col) {
+    if (grads.ctx !== ctx) {
+      grads.ctx = ctx;
+      grads.well = ctx.createRadialGradient(0, 0, 0.2, 0, 0, 1.7);
+      grads.well.addColorStop(0, "rgba(10,21,32,0.85)");
+      grads.well.addColorStop(1, "rgba(10,21,32,0)");
+      grads.glow.clear();
+    }
+    const key = col.map((v) => Math.round(v)).join(",");
+    let glow = grads.glow.get(key);
+    if (!glow) {
+      if (grads.glow.size >= 64) grads.glow.clear(); // colours seen while the hue eases
+      glow = ctx.createRadialGradient(0, 0, 0.1, 0, 0, 1.4);
+      glow.addColorStop(0, rgba(col, 1));
+      glow.addColorStop(1, rgba(col, 0));
+      grads.glow.set(key, glow);
+    }
+    return { well: grads.well, glow };
+  }
   const ease = (k, f) => 1 - Math.pow(1 - k, f); // a per-frame easing `k`, for `f` 60 Hz frames
 
   /**
@@ -138,17 +183,18 @@
     const spin = mode === "held" || mode === "blocked" ? 0 : mode === "thinking" ? 0.012 : mode === "listening" ? 0.0015 : 0.004;
     if (!reduce) core.rot += spin * f;
 
-    // a dark well behind the core keeps the road from running through it
-    let g = ctx.createRadialGradient(cx, cy, R * 0.2, cx, cy, R * 1.7);
-    g.addColorStop(0, "rgba(10,21,32,0.85)");
-    g.addColorStop(1, "rgba(10,21,32,0)");
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, w, h);
-    g = ctx.createRadialGradient(cx, cy, R * 0.1, cx, cy, R * 1.4);
-    g.addColorStop(0, rgba(col, 0.08 + core.level * 0.22));
-    g.addColorStop(1, rgba(col, 0));
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, w, h);
+    if (!(R > 0)) return; // no room (the canvas has no size yet)
+    // a dark well behind the core keeps the road from running through it; then the glow
+    const { well, glow } = gradients(ctx, col.map((v) => Math.round(v)));
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(R, R);
+    ctx.fillStyle = well;
+    ctx.fillRect(-cx / R, -cy / R, w / R, h / R);
+    ctx.globalAlpha = 0.08 + core.level * 0.22;
+    ctx.fillStyle = glow;
+    ctx.fillRect(-cx / R, -cy / R, w / R, h / R);
+    ctx.restore();
     if (mode === "held") { // the gate: one still dashed ring while code waits for yes or no
       ctx.setLineDash([14, 10]);
       ctx.lineWidth = 3;

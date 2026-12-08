@@ -447,18 +447,19 @@ def test_mic_bands_are_twelve_log_bands_from_90_hz_to_4_khz():
 
 
 BANDS = """
+const DT = 1000 / 60;
 const ranges = M.bandRanges(48000, 2048), floors = M.newFloors(), out = new Float32Array(12);
 const quiet = new Float32Array(1024).fill(-90);
 const loud = quiet.slice();
 const k = Math.round(1000 / (48000 / 2048));
 for (let i = k - 1; i <= k + 1; i++) loud[i] = -30;
 const noise = new Float32Array(1024).fill(-50);
-for (let i = 0; i < 60; i++) M.bandLevels(quiet, ranges, floors, out, true);
+for (let i = 0; i < 60; i++) M.bandLevels(quiet, ranges, floors, out, true, DT);
 const rest = Array.from(out);
-for (let i = 0; i < 6; i++) M.bandLevels(loud, ranges, floors, out, false);
+for (let i = 0; i < 6; i++) M.bandLevels(loud, ranges, floors, out, false, DT);
 const voice = Array.from(out);
 const band = ranges.findIndex(([a, b]) => a <= k && k <= b);
-for (let i = 0; i < 3000; i++) M.bandLevels(noise, ranges, floors, out, true);
+for (let i = 0; i < 3000; i++) M.bandLevels(noise, ranges, floors, out, true, DT);
 return {rest, voice, band, noise: Array.from(out)};
 """
 
@@ -469,3 +470,56 @@ def test_mic_bands_rms_over_an_adaptive_floor():
     voice, band = r["voice"], r["band"]
     assert voice[band] > 0.8 and max(v for i, v in enumerate(voice) if i != band) < 0.05
     assert max(r["noise"]) < 0.05  # a steady cabin noise sinks into the floor
+
+
+# --- fix round 1: a steady floor at mic start, and a road drawn only when it changes ----------
+
+SILENT_START = """
+const DT = 1000 / 120;
+const ranges = M.bandRanges(48000, 2048), floors = M.newFloors(), out = new Float32Array(12);
+const k = Math.round(1000 / (48000 / 2048));
+const silent = new Float32Array(1024).fill(-Infinity); // zero-magnitude bins, as Chromium gives them
+const partial = new Float32Array(1024).fill(-120); // a window not yet full reads tens of dB low
+const ambient = new Float32Array(1024).fill(-70);
+const voice = ambient.slice();
+for (let i = k - 1; i <= k + 1; i++) voice[i] = -30;
+const mixed = ambient.slice();
+mixed[k] = -Infinity; // one zero bin in a band: that frame is skipped
+M.bandLevels(silent, ranges, floors, out, true, DT);
+for (let i = 0; i < 3; i++) M.bandLevels(partial, ranges, floors, out, true, DT);
+for (let i = 0; i < 60; i++) M.bandLevels(ambient, ranges, floors, out, true, DT);
+const settled = Array.from(out);
+M.bandLevels(partial, ranges, floors, out, true, DT); // one low frame later on
+for (let i = 0; i < 12; i++) M.bandLevels(voice, ranges, floors, out, false, DT);
+const spoken = Array.from(out);
+const before = Array.from(out);
+M.bandLevels(mixed, ranges, floors, out, false, DT);
+const band = ranges.findIndex(([a, b]) => a <= k && k <= b);
+return {settled, spoken, band, skipped: Array.from(out).every((v, i) => v === before[i])};
+"""
+
+
+def test_mic_floor_survives_a_silent_start():
+    r = call_js("core.js", SILENT_START)
+    assert max(r["settled"]) < 0.05  # a silent first frame does not saturate the ambient frames after it
+    spoken, band = r["spoken"], r["band"]
+    assert spoken[band] > 0.8 and max(v for i, v in enumerate(spoken) if i != band) < 0.05
+    assert r["skipped"] is True
+
+
+def road_key(**view) -> str:
+    base = {"W": 2880, "H": 1221, "heading": "north", "travelled": 62.0, "scenery": True,
+            "scene": {"generic": False, "town": None, "inTunnel": False, "lakeSide": "right", "km": 62.0}}
+    v = {**base, **view}
+    return call_js("scene.js", "return M.roadKey(args);", {**v, "scenery": {} if v["scenery"] else None})
+
+
+def test_road_redraws_only_when_the_picture_changes():
+    still = road_key()
+    assert road_key() == still  # the car holds still: no redraw
+    assert road_key(travelled=62.004) != still  # it moved (4 m)
+    assert road_key(W=1920) != still and road_key(H=814) != still  # resized (a new canvas size clears it)
+    assert road_key(heading="south") != still
+    assert road_key(scenery=False) != still  # the scenery arrived
+    generic = {"generic": True, "town": None, "inTunnel": False, "lakeSide": None, "km": None}
+    assert road_key(scene=generic) != still
