@@ -108,8 +108,9 @@
 
   /**
    * Draw the windshield. `view`: {w, h, scene (sceneAt at the displayed km), heading, scenery,
-   * travelled (the motion value: km on the route, km_done off it)}. `_t` (the frame time) is not
-   * used: the picture moves only when the trip does.
+   * travelled (the motion value: km on the route, km_done off it), keepOut (optional: where the
+   * tunnel lamps may not go, {top, core: {x, y, w, h}} or a function that returns it)}. `_t` (the
+   * frame time) is not used: the picture moves only when the trip does.
    */
   function drawScene(ctx, view, _t) {
     const { w, h, scene } = view;
@@ -227,18 +228,30 @@
       ctx.arc(vx, hz + s * 0.05, s * 0.5, Math.PI, 0);
       ctx.stroke();
     }
-    if (tun.inside > 0) { // inside: a dark vault, lamps passing overhead
+    if (tun.inside > 0) { // inside: a dark vault, two rows of lamps passing overhead
       ctx.fillStyle = `rgba(6,12,18,${0.9 * tun.inside})`;
       ctx.fillRect(0, 0, w, h);
+      // the lamps stay below the top bar and off the core (view.keepOut, in canvas pixels)
+      const keep = (typeof view.keepOut === "function" ? view.keepOut() : view.keepOut) || { top: 0, core: null };
+      const top = Math.max(0, keep.top);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, top, w, h - top);
+      if (keep.core) ctx.rect(keep.core.x, keep.core.y, keep.core.w, keep.core.h);
+      ctx.clip("evenodd");
       const lamp = (((phase * 1.5) % (1 / 14)) + 1 / 14) % (1 / 14);
       for (let i = 0; i < 14; i++) {
         const p = (i / 14 + lamp) % 1, z = p * p;
-        const y = hz - hz * 0.9 * z, x = cxAt(z) + w * 0.05 * z, r = 1.5 + 9 * z;
+        const y = hz - (hz - top) * 0.92 * z, r = 1.5 + 9 * z;
         ctx.fillStyle = `rgba(242,179,91,${(0.25 + 0.55 * z) * tun.inside})`;
-        ctx.beginPath();
-        ctx.ellipse(x, y, r * 2.2, r * 0.6, 0, 0, Math.PI * 2);
-        ctx.fill();
+        for (const side of [-1, 1]) {
+          const x = cxAt(z) + side * (8 + w * 0.42 * z);
+          ctx.beginPath();
+          ctx.ellipse(x, y, r * 2.2, r * 0.6, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
+      ctx.restore();
     }
   }
 

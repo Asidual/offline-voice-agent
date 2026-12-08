@@ -1,12 +1,14 @@
 // The cockpit's wiring: the WebSocket (protocol in src/ova/server/app.py), the microphone and
-// player worklets (as on the engineering page), and one animation-frame loop that redraws the
-// panels when the state changed and the two canvases (core.js, scene.js). The state itself lives
-// in state.js; panels.js draws it.
+// player worklets (as on the engineering page), the controls (Talk, Sound, Record, Internals, the
+// scenario strip, Replay, Drive again) with their keys, and one animation-frame loop that redraws
+// the panels when the state changed and the two canvases (core.js, scene.js). The state itself
+// lives in state.js; panels.js draws it, timeline.js gives the timeline's lanes and the replay.
 import { render } from "./panels.js";
 
 const S = globalThis.OvaCockpitState;
 const Core = globalThis.OvaCore;
 const Scene = globalThis.OvaScene;
+const Timeline = globalThis.OvaTimeline;
 const MIC_CONSTRAINTS = {
   audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: false },
 };
@@ -17,13 +19,25 @@ const LEVEL_FULL = 0.12; // the player's RMS at which the speaking core breathes
 const DPR_MAX = 1.5;
 const FRAME_MS = 1000 / 30; // the animation runs at about 30 fps (the GPU is shared with the model)
 const FRAME_SLACK_MS = 4; // so a 60 Hz display draws every second frame
+const REPLAY_FACTOR = 10; // Replay last turn: every delay ten times longer
+const INTERNALS_KEY = "ova.cockpit.internals"; // localStorage: "0" when Internals is off
+// Labels of the demo stories (scenarios/demo.yaml); another story shows its id.
+const STORY_LABELS = {
+  "demo-climate": "Climate, with a yes", "demo-range": "Range", "demo-eta": "Arrival time",
+  "demo-video": "Video while driving", "demo-remember": "Remember",
+};
+const STORY_KEYS = 5; // keys 1-5 run the first five stories
 const reduceQuery = matchMedia("(prefers-reduced-motion: reduce)");
 
 const $ = (id) => document.getElementById(id);
 
 let state = S.newState();
 let dirty = true;
-const view = { scenery: null };
+const view = { scenery: null, replaying: false };
+// Replay last turn: a scratch state fed the last turn's buffered events on the replay schedule.
+// The live state keeps updating underneath (top bar, tiles); a new live turn ends the replay.
+let replay = null; // {st, turn (the live turn replayed), plan, next, start, timer}
+let stories = []; // ids of the demo stories, in key order
 
 // Live inputs for the core and the scene: the agent's output level from the player worklet, the
 // microphone's analyser (on the same stream that goes to the server) and its 12 bands, the start
@@ -42,13 +56,21 @@ let roadShown = null; // Scene.roadKey of the road picture on the canvas
 let ws = null;
 let ctx = null;
 let player = null;
+let gain = null; // Sound: the player's output gain (the level the core breathes with is before it)
 let mic = null; // {stream, source, node} while Talk is on
 let listenTimer = null;
 
 export function apply(ev) {
   state = S.applyEvent(state, ev);
+  if (replay && state.turn !== replay.turn) stopReplay(); // a new live turn
   dirty = true;
   requestFrame();
+}
+
+// What the page shows: the live state, or during a replay the replayed turn and core over it.
+function shownState() {
+  if (!replay) return state;
+  return { ...state, turn: replay.st.turn, core: replay.st.core };
 }
 
 export function getState() {
@@ -77,7 +99,10 @@ async function startAudio() {
     return;
   }
   player = new AudioWorkletNode(ctx, "pcm-player", { numberOfInputs: 0, outputChannelCount: [1] });
-  player.connect(ctx.destination);
+  gain = ctx.createGain();
+  player.connect(gain);
+  gain.connect(ctx.destination);
+  renderSound(true);
   player.port.onmessage = (e) => {
     const m = e.data;
     if (typeof m.playing === "boolean") {
@@ -142,6 +167,20 @@ export async function toggleTalk() {
   else await micOn();
 }
 
+function renderSound(on) {
+  const b = $("sound");
+  b.disabled = !gain;
+  b.setAttribute("aria-pressed", String(!!gain && on));
+  b.textContent = gain && on ? "Sound on" : "Sound off";
+}
+
+function toggleSound() {
+  if (!gain) return;
+  const on = gain.gain.value === 0;
+  gain.gain.value = on ? 1 : 0;
+  renderSound(on);
+}
+
 function renderTalk() {
   const b = $("mic");
   b.disabled = !ctx || !connected();
@@ -150,6 +189,12 @@ function renderTalk() {
 }
 
 // --- server ------------------------------------------------------------------------------------
+
+// The core's token pulses and sentence flashes (also for replayed events).
+function pulse(ev) {
+  if (ev.type === "llm_delta") Core.pulseAt(((ev.i - 1) % 24) / 24); // a token: a pulse, pole to pole
+  if (ev.type === "sentence" && ev.stage === "sent") Core.flash();
+}
 
 function onEvent(ev) {
   if (ev.type === "audio_format" && player) player.port.postMessage({ type: "format", sampleRate: ev.sample_rate });
@@ -165,8 +210,7 @@ function onEvent(ev) {
       listenTimer = setTimeout(() => apply({ type: "listen_timeout" }), wait);
     }
   }
-  if (ev.type === "llm_delta") Core.pulseAt(((ev.i - 1) % 24) / 24); // a token: a pulse, pole to pole
-  if (ev.type === "sentence" && ev.stage === "sent") Core.flash();
+  if (!replay) pulse(ev);
   if (ev.type === "trip") Scene.motionTick(motion, ev, performance.now());
   apply(ev);
 }
@@ -191,7 +235,8 @@ function connect() {
     $("text-input").disabled = true;
     $("text-send").disabled = true;
     renderTalk();
-    apply({ type: "notice", text: `Disconnected (code ${e.code}${e.reason ? ": " + e.reason : ""}). Reload the page to reconnect.` });
+    const why = `code ${e.code}${e.reason ? ": " + e.reason : ""}`;
+    apply({ type: "notice", sticky: true, text: `Disconnected (${why}). Reload the page to reconnect.` });
   };
 }
 
@@ -202,6 +247,149 @@ async function loadJson(url) {
     console.warn(`cannot load ${url}`, err);
     return null;
   }
+}
+
+// --- replay ------------------------------------------------------------------------------------
+
+// Re-feed the last turn's buffered events into a scratch state, every delay x10. The caption
+// follows the replayed sentences; no audio is played.
+function startReplay() {
+  const turn = state.turn;
+  if (replay || !turn.done || !turn.events.length) return;
+  replay = {
+    st: S.newState(), turn, plan: Timeline.replaySchedule(turn.events, REPLAY_FACTOR), next: 0,
+    start: performance.now(), timer: null,
+  };
+  view.replaying = true;
+  stepReplay();
+}
+
+function stepReplay() {
+  if (!replay) return;
+  const elapsed = performance.now() - replay.start;
+  const { plan } = replay;
+  while (replay.next < plan.length && plan[replay.next].at_ms <= elapsed) {
+    const ev = plan[replay.next++].ev;
+    replay.st = S.applyEvent(replay.st, ev);
+    pulse(ev);
+  }
+  dirty = true;
+  requestFrame();
+  if (replay.next >= plan.length) {
+    stopReplay();
+    return;
+  }
+  replay.timer = setTimeout(stepReplay, Math.max(0, plan[replay.next].at_ms - elapsed));
+}
+
+function stopReplay() {
+  if (!replay) return;
+  clearTimeout(replay.timer);
+  replay = null;
+  view.replaying = false;
+  dirty = true;
+  requestFrame();
+}
+
+// --- controls ----------------------------------------------------------------------------------
+
+function setInternals(on) {
+  document.body.classList.toggle("internals", on);
+  $("internals").setAttribute("aria-pressed", String(on));
+  try {
+    localStorage.setItem(INTERNALS_KEY, on ? "1" : "0");
+  } catch (err) {
+    // storage refused (private mode): the choice lasts for this page only
+  }
+}
+
+function storedInternals() {
+  try {
+    return localStorage.getItem(INTERNALS_KEY) !== "0";
+  } catch (err) {
+    return true;
+  }
+}
+
+function runScenario(id) {
+  closeMore();
+  send({ type: "scenario", id });
+}
+
+function closeMore() {
+  $("more").open = false;
+}
+
+// The story strip (keys 1-5) and the More menu, from /api/scenarios (stories first).
+function buildScenarios(list) {
+  const strip = $("stories");
+  const menu = $("more-menu");
+  strip.replaceChildren();
+  menu.replaceChildren();
+  stories = [];
+  for (const s of list || []) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "btn";
+    b.dataset.id = s.id;
+    if (s.story) {
+      stories.push(s.id);
+      b.setAttribute("aria-pressed", "false");
+      if (stories.length <= STORY_KEYS) {
+        const k = document.createElement("kbd");
+        k.textContent = String(stories.length);
+        b.appendChild(k);
+      }
+      b.appendChild(document.createTextNode(STORY_LABELS[s.id] || s.id));
+      b.title = s.first_user || "";
+      strip.appendChild(b);
+    } else {
+      b.setAttribute("role", "menuitem");
+      const name = document.createElement("b");
+      name.textContent = s.id;
+      const said = document.createElement("span");
+      said.textContent = `${s.first_user || ""}${s.turns > 1 ? ` (${s.turns} turns)` : ""}`;
+      b.append(name, said);
+      menu.appendChild(b);
+    }
+    b.addEventListener("click", () => runScenario(s.id));
+  }
+  $("more").hidden = !menu.children.length;
+}
+
+function typing(target) {
+  if (!target || !(target instanceof Element)) return false;
+  return target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
+}
+
+function onKey(e) {
+  if (e.key === "Escape") closeMore();
+  if (typing(e.target) || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+  const n = Number(e.key);
+  if (Number.isInteger(n) && n >= 1 && n <= STORY_KEYS && e.key.length === 1) {
+    if (stories[n - 1]) runScenario(stories[n - 1]);
+  } else if (e.key === "m" || e.key === "M") {
+    if (!$("mic").disabled) toggleTalk();
+  } else if (e.key === "i" || e.key === "I") {
+    setInternals(!document.body.classList.contains("internals"));
+  } else {
+    return;
+  }
+  e.preventDefault();
+}
+
+function wireControls() {
+  $("mic").addEventListener("click", toggleTalk);
+  $("sound").addEventListener("click", toggleSound);
+  $("record").addEventListener("click", () => send({ type: "record", on: !state.record }));
+  $("internals").addEventListener("click", () => setInternals(!document.body.classList.contains("internals")));
+  $("scen-stop").addEventListener("click", () => send({ type: "scenario_stop" }));
+  $("drive-again").addEventListener("click", () => send({ type: "trip_restart" }));
+  $("replay").addEventListener("click", () => (replay ? stopReplay() : startReplay()));
+  addEventListener("keydown", onKey);
+  addEventListener("pointerdown", (e) => {
+    if (!$("more").contains(e.target)) closeMore();
+  });
 }
 
 // --- page --------------------------------------------------------------------------------------
@@ -225,7 +413,7 @@ function frame(t) {
   lastDraw = t;
   if (dirty) {
     dirty = false;
-    render(state, view);
+    render(shownState(), view);
   }
   drawCanvases(t);
   if (!reduce) requestFrame();
@@ -250,7 +438,8 @@ function fit(id) {
 
 function drawCanvases(t) {
   const now = performance.now();
-  const listening = state.core === "listening";
+  const core = replay ? replay.st.core : state.core;
+  const listening = core === "listening";
   if (live.analyser && !reduce) {
     live.analyser.getFloatFrequencyData(live.freq);
     const dt = lastBands === null ? FRAME_MS : Math.min(250, now - lastBands);
@@ -263,9 +452,9 @@ function drawCanvases(t) {
     if (!listening || state.vad || p > 1.3) live.eotStart = null; // the turn ended (or never came)
     else eot = Math.min(1, p);
   }
-  const core = fit("core");
-  Core.drawCore(core.c, state.core, {
-    w: core.w, h: core.h, reduce, eot,
+  const cv = fit("core");
+  Core.drawCore(cv.c, core, {
+    w: cv.w, h: cv.h, reduce, eot,
     bands: listening && live.analyser && !reduce ? live.bands : null,
     level: Math.min(1, live.playerLevel / LEVEL_FULL),
   }, t);
@@ -283,12 +472,31 @@ function drawCanvases(t) {
   const key = Scene.roadKey(sv);
   if (key === roadShown) return; // the car holds still: the picture on the canvas is current
   roadShown = key;
+  sv.keepOut = keepOut; // called only while lamps are drawn (in a tunnel)
   Scene.drawScene(road.c, sv, t);
   document.body.classList.toggle("tunnel", scene.inTunnel);
 }
 
+// Where the tunnel lamps may not go, in the road canvas's pixels: above the top bar's bottom,
+// and the core's box (read only when a tunnel's lamps are drawn).
+function keepOut() {
+  const road = $("road").getBoundingClientRect();
+  const bar = document.querySelector(".topbar").getBoundingClientRect();
+  const core = $("core").getBoundingClientRect();
+  return {
+    top: bar.bottom - road.top,
+    core: { x: core.left - road.left, y: core.top - road.top, w: core.width, h: core.height },
+  };
+}
+
 async function main() {
-  const [info, scenery] = await Promise.all([loadJson("api/info"), loadJson("api/scenery")]);
+  setInternals(storedInternals());
+  renderSound(false);
+  wireControls();
+  const [info, scenery, scenarios] = await Promise.all([
+    loadJson("api/info"), loadJson("api/scenery"), loadJson("api/scenarios"),
+  ]);
+  buildScenarios(Array.isArray(scenarios) ? scenarios : []);
   if (info) {
     live.eotSilenceMs = info.end_of_turn_silence_ms ?? null;
     apply({ type: "record", on: info.record === true }); // later `record` events take over
@@ -303,7 +511,6 @@ async function main() {
   });
   await startAudio();
   connect();
-  $("mic").addEventListener("click", toggleTalk);
   $("text-form").addEventListener("submit", (e) => {
     e.preventDefault();
     const input = $("text-input");

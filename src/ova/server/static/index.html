@@ -81,7 +81,12 @@
   </div>
   <div class="scen">
     <div class="row" id="stories" aria-label="Demo stories"></div>
-    <div class="row" id="controls"><span id="more"></span><button class="btn" id="replay" type="button" disabled>Replay last turn</button><button class="btn" id="drive-again" type="button" hidden>Drive again</button></div>
+    <div class="row" id="controls">
+      <button class="btn" id="scen-stop" type="button" hidden>Stop</button>
+      <details class="more" id="more"><summary class="btn">More</summary><div class="menu" id="more-menu" role="menu" aria-label="Other scenarios"></div></details>
+      <button class="btn" id="replay" type="button" aria-pressed="false" disabled>Replay last turn</button>
+      <button class="btn" id="drive-again" type="button" hidden>Drive again</button>
+    </div>
     <form class="typed" id="text-form" autocomplete="off">
       <input id="text-input" type="text" maxlength="500" placeholder="Type to Asid" aria-label="Type to Asid" disabled>
       <button class="btn" id="text-send" type="submit" disabled>Send</button>
@@ -95,6 +100,7 @@
 <script src="cockpit/state.js"></script>
 <script src="cockpit/core.js"></script>
 <script src="cockpit/scene.js"></script>
+<script src="cockpit/timeline.js"></script>
 <script type="module" src="cockpit/main.js"></script>
 </body>
 </html>

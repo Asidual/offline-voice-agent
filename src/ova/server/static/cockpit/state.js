@@ -3,7 +3,8 @@
 // (tests/server/test_cockpit_js.py). `applyEvent` updates the state in place and returns it.
 //
 // Client-side events, never sent by the server: {type:"playback", playing} from the player
-// worklet, and {type:"listen_timeout"} when speech ended but no turn followed (main.js).
+// worklet, {type:"listen_timeout"} when speech ended but no turn followed (main.js), and a
+// `notice` with `sticky: true` (the connection closed).
 "use strict";
 
 (function (root) {
@@ -62,7 +63,7 @@
       trip: null,
       record: false,
       scenario: null,
-      notice: null, // {text, n}
+      notice: null, // {text, n, sticky}: sticky stays on screen (main.js's own notices only)
       notices: 0,
       facts: [],
       disclosure: null,
@@ -407,7 +408,7 @@
         break;
       case "notice":
         st.notices++;
-        st.notice = { text: ev.text, n: st.notices };
+        st.notice = { text: ev.text, n: st.notices, sticky: ev.sticky === true };
         break;
       default:
         break;

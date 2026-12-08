@@ -39,7 +39,7 @@ a { color: var(--mute); }
 .btn:hover { border-color: var(--mute); }
 .btn[aria-pressed="true"] { border-color: var(--ink); }
 #mic[aria-pressed="true"] { border-color: var(--teal); color: var(--teal); }
-#record[aria-pressed="true"] { border-color: var(--rose); color: var(--rose); }
+#record[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--deep); font-weight: 600; } /* rose is for blocks */
 .btn:disabled { opacity: .45; cursor: default; }
 
 .tunnel-badge { position: absolute; left: 50%; top: 4.2rem; transform: translateX(-50%); background: var(--panel); border: 2px solid var(--line); border-radius: 1.1rem; padding: 0.35rem 0.9rem; font-size: 0.9rem; white-space: nowrap; opacity: 0; transition: opacity .4s; }
@@ -100,12 +100,14 @@ body.tunnel .tunnel-badge { opacity: 1; }
 .state[data-s="listening"] { color: var(--teal); border-color: var(--teal); }
 .state[data-s="thinking"], .state[data-s="speaking"], .state[data-s="held"] { color: var(--amber); border-color: var(--amber); }
 .state[data-s="blocked"] { color: var(--rose); border-color: var(--rose); }
+body.replaying .state::after { content: " · replay, 10× slower"; color: var(--mute); }
 .caption { min-height: 2.6em; max-width: 30ch; margin-top: 0.5rem; padding: 2px 0.7rem; border-radius: 0.6rem; background: rgba(10,21,32,.72); text-align: center; font-size: 1.5rem; line-height: 1.3; font-weight: 600; }
+.caption:empty { background: transparent; }
 .caption .user { color: var(--teal); }
 .caption .spoken { color: var(--amber); }
 .caption .unspoken { color: #5E7488; }
 .sentences { display: flex; flex-wrap: wrap; gap: 0.4rem; justify-content: center; min-height: 1.5rem; margin-top: 0.3rem; }
-.sent { font-size: 0.75rem; padding: 3px 0.5rem; border-radius: 0.3rem; border: 2px solid var(--line); color: var(--mute); }
+.sent { font-size: 0.75rem; padding: 3px 0.5rem; border-radius: 0.3rem; border: 2px solid var(--line); color: var(--mute); background: var(--panel); }
 .sent[data-s="synth"] { border-color: var(--mute); color: var(--ink); }
 .sent[data-s="play"] { border-color: var(--amber); color: var(--amber); }
 .sent[data-s="done"] { opacity: .5; }
@@ -123,7 +125,11 @@ body:not(.internals) .eng { display: none !important; }
 .bar.code { background: var(--ink); min-width: 5px; }
 .bar.model { background: var(--amber); }
 .bar.tts { background: var(--amber); opacity: .65; }
+.bar.model.p2 { background: #F7CD8E; }
+.bar.code.block { background: var(--rose); }
+.bar.code.held { background: transparent; border: 2px dashed var(--amber); min-width: 0.6rem; }
 .lab { position: absolute; top: -2px; font-size: 0.75rem; color: var(--ink); white-space: nowrap; }
+.lab.in { color: var(--deep); font-weight: 600; }
 .track .none { position: absolute; left: 0; top: -1px; font-size: 0.75rem; color: var(--mute); }
 .axis { position: relative; height: 0.9rem; font-size: 0.7rem; color: var(--mute); }
 .axis span { position: absolute; transform: translateX(-50%); }
@@ -140,6 +146,15 @@ body:not(.internals) .eng { display: none !important; }
 .scen .row:empty { display: none; }
 .scen button { font-size: 0.75rem; padding: 5px 0.55rem; }
 .scen button kbd { font-family: inherit; color: var(--mute); margin-right: 5px; }
+.more { position: relative; }
+.more summary { list-style: none; font-size: 0.75rem; padding: 5px 0.55rem; }
+.more summary::-webkit-details-marker { display: none; }
+.more[open] summary { border-color: var(--ink); }
+.more .menu { position: absolute; right: 0; bottom: calc(100% + 0.3rem); z-index: 20; width: 32rem; max-height: 55vh; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; padding: 0.3rem; background: var(--panel); border: 2px solid var(--line); border-radius: 0.6rem; }
+.scen .more .menu button { display: grid; grid-template-columns: 10rem 1fr; gap: 0.6rem; text-align: left; background: none; border: 0; border-radius: 0.3rem; padding: 0.3rem 0.5rem; font-size: 0.75rem; }
+.scen .more .menu button:hover, .scen .more .menu button:focus-visible { background: var(--night); }
+.more .menu b { font-family: var(--mono); font-weight: 400; color: var(--amber); overflow: hidden; text-overflow: ellipsis; }
+.more .menu span { color: var(--mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .typed { display: flex; gap: 0.3rem; }
 .typed input { flex: 1; min-width: 12rem; background: var(--night); border: 2px solid var(--line); border-radius: 1.1rem; padding: 0.3rem 0.8rem; font-size: 0.8rem; }
 .typed input:disabled { opacity: .45; }

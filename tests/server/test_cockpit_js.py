@@ -523,3 +523,127 @@ def test_road_redraws_only_when_the_picture_changes():
     assert road_key(scenery=False) != still  # the scenery arrived
     generic = {"generic": True, "town": None, "inTunnel": False, "lakeSide": None, "km": None}
     assert road_key(scene=generic) != still
+
+
+# --- Task 9: the five-lane timeline and the replay (`timeline.js`) ----------------------------
+
+LANE_ORDER = ["asr", "rules", "model", "action", "voice"]
+TYPED_TIMELINE = {"text_injected": 0, "llm_request": 12, "llm_first_token": 55, "tool_start": 300, "tool_done": 301,
+                  "llm_first_say_char": 310, "first_sentence_ready": 520, "tts_start": 521, "tts_first_audio": 700,
+                  "first_audio_out": 705}
+
+
+def lanes_of(turn: dict) -> dict:
+    """`lanes(turn)` of timeline.js, keyed by lane (the order is checked separately)."""
+    out = call_js("timeline.js", "return M.lanes(args);", turn)
+    assert [x["lane"] for x in out] == LANE_ORDER
+    return {x["lane"]: x for x in out}
+
+
+def bare_turn(timeline: dict | None) -> dict:
+    """A turn as state.js keeps it, with only its metrics timeline."""
+    return {"t": {}, "timeline": timeline, "events": [], "passes": [], "answer": None, "rules": None,
+            "action": None, "gate": None, "typed": True, "sentences": [], "done": timeline is not None}
+
+
+def test_lanes_from_metrics_timeline():
+    out = call_js("timeline.js", "return M.lanes(args);", bare_turn(TYPED_TIMELINE))
+    assert [x["lane"] for x in out] == LANE_ORDER
+    lane = {x["lane"]: x for x in out}
+    assert lane["model"]["bars"][0] == {"from": 12, "to": 520, "kind": "pass1"}
+    assert lane["action"]["bars"][0] == {"from": 300, "to": 301, "kind": "code"}
+    assert lane["voice"]["bars"][0] == {"from": 521, "to": 705, "kind": "tts"}
+    assert lane["asr"]["bars"] == []  # typed: no speech recognition
+
+
+def test_lane_labels_one_per_lane():
+    lane = lanes_of(bare_turn(TYPED_TIMELINE))
+    assert all(isinstance(x["label"], str) for x in lane.values())
+    assert lane["model"]["label"] == "pass 1 · 55 ms to first token"
+    assert lane["asr"]["label"] == "typed: no speech recognition"
+    assert lane["voice"]["label"] == "first audio at 705 ms"
+    assert lane["action"]["label"] == "ran in 1 ms"
+    voice = {**TYPED_TIMELINE, "vad_end_of_turn": 0, "asr_final": 85}
+    del voice["text_injected"]
+    lane = lanes_of({**bare_turn(voice), "typed": False})
+    assert lane["asr"]["bars"] == [{"from": 0, "to": 85, "kind": "asr"}]
+    assert lane["asr"]["label"] == "transcript at 85 ms"
+
+
+def test_answer_turn_model_lane_says_not_called():
+    turn = run_state([*HELD_TURN, *answer_turn("yes")])["turn"]
+    lane = lanes_of(turn)
+    assert lane["model"]["label"] == "not called, 0 tokens" and lane["model"]["bars"] == []
+    assert lane["rules"]["label"] == "yes recognised at 2 ms"
+    assert lane["action"]["label"] == "released by code" and lane["action"]["bars"][0]["from"] == 3
+    no = lanes_of(run_state([*HELD_TURN, *answer_turn("no")])["turn"])
+    assert no["model"]["label"] == "not called, 0 tokens" and no["action"]["label"] == "cancelled by code"
+
+
+def test_live_bars_from_event_times_before_metrics():
+    lane = lanes_of(run_state(HELD_TURN[:-1])["turn"])  # everything but metrics
+    assert lane["rules"]["bars"] == [{"from": 1, "to": 1, "kind": "code"}]
+    assert lane["rules"]["label"] == "checked at 1 ms"
+    assert lane["model"]["bars"] == [{"from": 2, "to": 300, "kind": "pass1"}]  # context to llm_done
+    assert lane["model"]["label"] == "pass 1 · 40 ms to first token · 30 tokens"
+    assert lane["action"]["bars"] == [{"from": 80, "to": 80, "kind": "held"}]
+    assert lane["action"]["label"] == "held for a yes"
+    assert lane["voice"]["bars"] == [{"from": 400, "to": 400, "kind": "tts"}]
+    assert lane["voice"]["label"] == "first audio at 400 ms"
+    mid = lanes_of(run_state(HELD_TURN[:6])["turn"])  # the first deltas only: the bar grows with them
+    assert mid["model"]["bars"] == [{"from": 2, "to": 42, "kind": "pass1"}]
+    assert mid["voice"]["bars"] == [] and mid["voice"]["label"] == ""
+
+
+def test_two_passes_and_a_block():
+    look = {"name": "get_vehicle_status", "arguments": {"field": "range_km"}}
+    events = [
+        transcript("Range?"), rules(), context(1),
+        *deltas(json.dumps({"in_scope": True, "call": look, "say": "", "remember": None})),
+        llm_done(1, 9), ev("tool_call", 310.0, **look, ok=True, result={"range_km": 410}, **{"pass": 1}),
+        ev("context", 320.0, **{"pass": 2}, facts=[], history_turns=0),
+        ev("llm_delta", 360.0, **{"pass": 2}, i=1, text='{"in_scope":true'),
+        ev("llm_done", 600.0, **{"pass": 2}, gen_tokens=20, decode_tps=130.0, header_at=None),
+    ]
+    lane = lanes_of(run_state(events)["turn"])
+    assert [b["kind"] for b in lane["model"]["bars"]] == ["pass1", "pass2"]
+    assert lane["model"]["bars"][1] == {"from": 320, "to": 600, "kind": "pass2"}
+    assert lane["model"]["label"] == "2 passes · 40 ms to first token · 50 tokens"
+    hit = {"rule": "video_while_driving", "kind": "unsafe"}
+    blocked = lanes_of(run_state([transcript("Play a movie"), rules(hit), sentence(0, "No.", "tts")])["turn"])
+    assert blocked["rules"]["bars"] == [{"from": 1, "to": 1, "kind": "block"}]
+    assert blocked["rules"]["label"] == "blocked at 1 ms"
+    assert blocked["model"]["label"] == "not called, 0 tokens" and blocked["action"]["label"] == "skipped"
+
+
+def test_axis_rounds_up():
+    def axis(end_ms):
+        tl = {"text_injected": 0, "tts_start": 0, "first_audio_out": end_ms}
+        return call_js("timeline.js", "return M.axisMs(args);", bare_turn(tl))
+
+    assert axis(705) == 1000 and axis(3300) == 4000
+    assert axis(909) == 1000 and axis(910) == 2000  # at least the last bar end plus 10 %
+    assert axis(6000) == 7000 and axis(9000) == 10000
+    assert axis(12000) == 15000  # past the last step: whole 5 s steps
+    assert call_js("timeline.js", "return M.axisMs(args);", bare_turn(None)) == 1000
+
+
+def test_replay_is_ten_times_slower():
+    events = [ev("rules", 0.0), {"type": "say", "text": "x"}, ev("context", 12.0), ev("llm_done", 430.0)]
+    sched = call_js("timeline.js", "return M.replaySchedule(args, 10);", events)
+    assert [x["at_ms"] for x in sched if "t_ms" in x["ev"]] == [0, 120, 4300]  # t_ms 0, 12, 430
+    assert [x["at_ms"] for x in sched] == [0, 0, 120, 4300]  # an event without t_ms keeps its place
+    assert [x["ev"] for x in sched] == events
+    late = call_js("timeline.js", "return M.replaySchedule(args, 10);", [ev("rules", 50.0), ev("rules", 20.0)])
+    assert [x["at_ms"] for x in late] == [500, 500]  # never earlier than the event before it
+
+
+def test_notice_counts_and_sticky_flag():
+    s = run_state([{"type": "notice", "text": "busy"}, {"type": "notice", "text": "gone", "sticky": True}])
+    assert s["notice"] == {"text": "gone", "n": 2, "sticky": True}
+    assert run_state([{"type": "notice", "text": "busy"}])["notice"] == {"text": "busy", "n": 1, "sticky": False}
+
+
+def test_empty_turn_has_no_bars_and_no_labels():
+    lane = lanes_of(run_state([])["turn"])  # the page before any turn
+    assert all(x["bars"] == [] and x["label"] == "" for x in lane.values())

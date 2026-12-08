@@ -1,4 +1,6 @@
-// Draws the cockpit's panels, caption, chips, top bar and tiles from the state of state.js.
+// Draws the cockpit's panels, caption, chips, top bar, tiles, timeline (lanes from timeline.js),
+// toast and the buttons that follow the state (scenario strip, Replay, Drive again) from the
+// state of state.js.
 // Everything shown comes from the running session's events; nothing is scripted or invented.
 // render() writes to the DOM only where the text changed (it runs at most once per frame).
 
@@ -13,6 +15,7 @@ const STATE_TEXT = {
 };
 const CURSOR = '<span class="cursor"></span>';
 const CHANGED_MS = 4000;
+const TOAST_MS = 5000;
 
 const shown = new Map(); // element id -> the html / text it shows
 const tileSeen = new Map(); // tile id -> its last value, to light it when it changes
@@ -33,6 +36,12 @@ function cls(id, value) {
   if (shown.get("c:" + id) === value) return;
   shown.set("c:" + id, value);
   $(id).className = value;
+}
+
+function prop(id, name, value) {
+  if (shown.get(`p:${id}:${name}`) === value) return;
+  shown.set(`p:${id}:${name}`, value);
+  $(id)[name] = value;
 }
 
 function ms(t) {
@@ -125,7 +134,9 @@ function stampText(turn) {
   const fromModel = turn.pendingHere || (turn.action && turn.action.pass === 1);
   if (!p1 || p1.header_at === null || !fromModel || last.t_done === null) return "";
   const of = p1.gen_tokens ?? p1.deltas;
-  const start = turn.t.tool_call ?? turn.t.pending_call;
+  // nothing runs before the driver's yes
+  if (turn.pendingHere) return `Call complete at token ${p1.header_at} of ${of}: the call is held for a yes.`;
+  const start = turn.t.tool_call;
   if (typeof start !== "number" || typeof last.t_done !== "number") return `Call complete at token ${p1.header_at} of ${of}.`;
   const before = Math.round(last.t_done - start);
   return `Call complete at token ${p1.header_at} of ${of}: the action starts ${before} ms before the reply is finished.`;
@@ -339,11 +350,114 @@ function renderTiles(st) {
   tile("t-memory", "e-memory", facts.length, "saved");
 }
 
+// A notice shows for a few seconds; a sticky one (the connection closed) stays.
+let toastN = 0;
+let toastTimer = null;
 function renderToast(st) {
+  const n = st.notice ? st.notice.n : 0;
+  if (n === toastN) return;
+  toastN = n;
+  clearTimeout(toastTimer);
   text("toast", st.notice ? st.notice.text : "");
+  if (st.notice && !st.notice.sticky) toastTimer = setTimeout(() => text("toast", ""), TOAST_MS);
 }
 
-/** Draw everything from `st`. `view`: {scenery} (from /api/scenery). */
+// --- the five-lane timeline (timeline.js) ------------------------------------------------------
+
+const TRACK = { asr: "l-asr", rules: "l-rules", model: "l-model", action: "l-act", voice: "l-tts" };
+const BAR_CLASS = {
+  asr: "asr", code: "code", block: "code block", held: "code held", pass1: "model", pass2: "model p2", tts: "tts",
+};
+const LABEL_FLIP = 72; // % of the axis: a lane that ends past it gets its label before its first bar
+const LABEL_ROOM = 30; // % of the axis a label needs before the first bar; with less, it goes inside
+
+function tickStep(axis) {
+  if (axis <= 1000) return 200;
+  if (axis <= 4000) return 500;
+  return axis <= 10000 ? 1000 : 5000;
+}
+
+// Positions go through element.style: the CSP refuses style attributes.
+function renderTimeline(turn) {
+  const T = globalThis.OvaTimeline;
+  const lanes = T.lanes(turn);
+  const axis = T.axisMs(turn);
+  const key = JSON.stringify([axis, lanes]);
+  if (shown.get("timeline") === key) return;
+  shown.set("timeline", key);
+  const pct = (ms) => Math.max(0, Math.min(100, (ms / axis) * 100));
+  for (const l of lanes) {
+    const track = $(TRACK[l.lane]);
+    track.replaceChildren();
+    for (const b of l.bars) {
+      const el = document.createElement("div");
+      el.className = "bar " + (BAR_CLASS[b.kind] || "code");
+      el.style.left = pct(b.from) + "%";
+      el.style.width = Math.max(0.4, pct(b.to) - pct(b.from)) + "%";
+      track.appendChild(el);
+    }
+    if (!l.label) continue;
+    const lab = document.createElement("span");
+    lab.textContent = l.label;
+    if (!l.bars.length) {
+      lab.className = "none";
+    } else {
+      lab.className = "lab num";
+      const start = pct(Math.min(...l.bars.map((b) => b.from)));
+      const end = pct(Math.max(...l.bars.map((b) => b.to)));
+      if (end <= LABEL_FLIP) {
+        lab.style.left = `calc(${end}% + 0.9rem)`; // clear of a bar's minimum width
+      } else if (start >= LABEL_ROOM) {
+        lab.style.right = `calc(${100 - start}% + 0.4rem)`; // before the first bar
+      } else {
+        lab.className = "lab num in"; // no room on either side: inside the bar
+        lab.style.left = `calc(${start}% + 0.4rem)`;
+      }
+    }
+    track.appendChild(lab);
+  }
+  const ax = $("axis");
+  ax.replaceChildren();
+  const step = tickStep(axis);
+  for (let t = 0; t <= axis; t += step) {
+    const tick = document.createElement("span");
+    tick.className = "num";
+    tick.style.left = pct(t) + "%";
+    tick.textContent = String(t);
+    ax.appendChild(tick);
+  }
+}
+
+// --- the scenario strip and the buttons that follow the state ---------------------------------
+
+function running(st) {
+  return !!(st.scenario && (st.scenario.state === "started" || st.scenario.state === "turn"));
+}
+
+function renderControls(st, view) {
+  const run = running(st);
+  for (const b of document.querySelectorAll("#stories [data-id]")) {
+    const on = String(run && st.scenario.id === b.dataset.id);
+    if (b.getAttribute("aria-pressed") !== on) b.setAttribute("aria-pressed", on);
+  }
+  prop("scen-stop", "hidden", !run);
+  if (run) {
+    const { id, index, of } = st.scenario;
+    text("scen-stop", typeof index === "number" && of > 1 ? `Stop ${id} (turn ${index + 1} of ${of})` : `Stop ${id}`);
+  }
+  const trip = st.trip;
+  prop("drive-again", "hidden", !(trip && trip.to === null && !trip.fixed) || run); // the live trip arrived
+  const replaying = !!view.replaying;
+  prop("replay", "disabled", !replaying && !(st.turn.done && st.turn.events.length > 0));
+  if (shown.get("replaying") !== replaying) {
+    shown.set("replaying", replaying);
+    $("replay").setAttribute("aria-pressed", String(replaying));
+    document.body.classList.toggle("replaying", replaying);
+  }
+  text("replay", replaying ? "Stop replay" : "Replay last turn");
+}
+
+/** Draw everything from `st`. `view`: {scenery (from /api/scenery), replaying}. */
 export function render(st, view = {}) {
   const P = globalThis.OvaCockpitState.PENDING;
   const turn = st.turn;
@@ -356,4 +470,6 @@ export function render(st, view = {}) {
   renderRecord(st);
   renderTiles(st);
   renderToast(st);
+  renderTimeline(turn);
+  renderControls(st, view);
 }
