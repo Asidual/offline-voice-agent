@@ -829,3 +829,51 @@ def test_dropped_answer_lanes():
     assert lane["model"]["label"].startswith("pass 1")
     early = lanes_of(run_state([*HELD_TURN, *dropped_turn()[:3]])["turn"])  # before the model starts
     assert early["model"]["label"] == "" and early["action"]["label"] == "dropped by code"
+
+
+# --- live-session fixes, fix round 1: the dropped call named apart from the turn's own action --
+
+
+def lookup_after_drop() -> list[dict]:
+    """A dropped hold, then the turn runs its own look-up (pass 1)."""
+    return [*HELD_TURN, *dropped_turn(),
+            ev("tool_call", 400.0, "t2", name="get_vehicle_status", arguments={"field": "local_time"}, ok=True,
+               result={"time": "21:00"}, **{"pass": 1})]
+
+
+def test_dropped_answer_lane_names_the_turns_own_call():
+    lane = lanes_of(run_state(lookup_after_drop())["turn"])
+    assert lane["action"]["label"] == "held call dropped · get_vehicle_status ran at 400 ms"
+    assert [b["from"] for b in lane["action"]["bars"]] == [2, 400]
+    c22 = {"name": "set_temperature", "arguments": {"celsius": 22}}
+    held_again = [*HELD_TURN, *dropped_turn(model=False), ev("pending_call", 80.0, "t2", **c22)]
+    assert lanes_of(run_state(held_again)["turn"])["action"]["label"] == (
+        "held call dropped · set_temperature held for a yes"
+    )
+
+
+PANELS_JS = STATIC_COCKPIT / "panels.js"
+ACT_TITLE = """
+let data = "";
+process.stdin.on("data", (c) => (data += c));
+process.stdin.on("end", async () => {
+  const M = await import(require("node:url").pathToFileURL(process.argv[1]).href);
+  process.stdout.write(JSON.stringify(M.actTitle(JSON.parse(data))));
+});
+"""
+
+
+def act_title(turn: dict) -> str:
+    """`actTitle(turn)` of panels.js (an ES module; the function touches no DOM)."""
+    out = subprocess.run([NODE, "-e", ACT_TITLE, str(PANELS_JS)], input=json.dumps(turn), capture_output=True,
+                         text=True, encoding="utf-8", check=True)
+    return json.loads(out.stdout)
+
+
+def test_action_title_is_neutral_when_the_dropped_call_is_shown():
+    assert act_title(run_state(lookup_after_drop())["turn"]) == "Action"
+    lookup = run_state([transcript("Time?"), rules(), ev("tool_call", 50.0, name="get_vehicle_status",
+                                                         arguments={"field": "local_time"}, ok=True,
+                                                         result={"time": "21:00"}, **{"pass": 1})])["turn"]
+    assert act_title(lookup) == "Looked up in the car"  # without a drop the title is unchanged
+    assert act_title(run_state([*HELD_TURN, *dropped_turn()])["turn"]) == "Action"

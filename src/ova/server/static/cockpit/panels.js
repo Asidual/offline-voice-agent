@@ -107,6 +107,10 @@ function renderRules(turn) {
 
 // --- right: the decision (the model) and the action (code) -----------------------------------
 
+function sameCall(a, b) {
+  return !!(a && b) && a.name === b.name && JSON.stringify(a.arguments) === JSON.stringify(b.arguments);
+}
+
 function formValue(key, v, current, P) {
   if (v === P) return current === key ? CURSOR : "";
   if (typeof v === "string") {
@@ -178,9 +182,17 @@ function renderDecision(turn, P) {
   cls("p-decide", "panel" + (notCalled ? " on dim" : turn.passes.length || turn.context ? " on" : "") + (writing ? " live" : ""));
 }
 
-function actTitle(turn) {
+// The held call this turn dropped, when the turn then ran or held a call of its own (shown apart
+// from that call); null when the dropped call is the panel's only action, or nothing was dropped.
+function droppedBefore(turn) {
+  const a = turn.action;
+  return turn.dropped && a && !(sameCall(a, turn.dropped) && a.ok === null) ? turn.dropped : null;
+}
+
+export function actTitle(turn) {
   const a = turn.action;
   if (!a) return turn.memorySaved ? "Memory" : "Action";
+  if (turn.dropped) return "Action"; // a dropped call is never a look-up: one neutral title for both
   if (a.name === "get_vehicle_status") {
     const field = a.arguments && a.arguments.field;
     return typeof field === "string" && field.startsWith("trip_") ? "Looked up in the trip" : "Looked up in the car";
@@ -190,18 +202,13 @@ function actTitle(turn) {
 
 const DROPPED_CHIP = '<span class="chip dropped">Dropped by code: no yes heard</span>';
 
-function sameCall(a, b) {
-  return !!(a && b) && a.name === b.name && JSON.stringify(a.arguments) === JSON.stringify(b.arguments);
-}
-
 function renderAction(turn) {
   text("act-title", actTitle(turn));
   const a = turn.action;
   let body = "&nbsp;";
   let state = "panel";
   if (a) {
-    // the held call this turn dropped, when the turn then ran or held a call of its own
-    const before = turn.dropped && !(sameCall(a, turn.dropped) && a.ok === null) ? turn.dropped : null;
+    const before = droppedBefore(turn);
     body = before ? `<div class="note">${esc(before.name)}(${esc(fmtArgs(before.arguments))})</div>${DROPPED_CHIP}` : "";
     body += `<div class="fn">${esc(a.name)}(${esc(fmtArgs(a.arguments))})</div>`;
     if (a.ok === true) body += `<div class="result num">${esc(fmtResult(a.result)) || "Done"}</div>`;

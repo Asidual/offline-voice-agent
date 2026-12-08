@@ -152,7 +152,9 @@
     if (turn.answer === "dropped") { // the held call from the turn before: dropped, then this turn's own
       const t = first(evs, "answer");
       bars.unshift(bar(t, t, "code"));
-      label = label ? `dropped by code, ${label}` : "dropped by code";
+      // this turn's own call is named, so its label is not read as the dropped call's
+      const own = call || evs.find((ev) => ev && ev.type === "pending_call") || turn.action;
+      label = label && own && own.name ? `held call dropped · ${own.name} ${label}` : "dropped by code";
     }
     const saved = first(evs, "memory_saved");
     if (num(saved)) {
