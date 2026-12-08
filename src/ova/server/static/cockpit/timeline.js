@@ -199,6 +199,39 @@
     return Math.ceil(need / AXIS_PAST) * AXIS_PAST;
   }
 
+  const LABEL_FLIP = 72; // % of the axis: a lane that ends past it cannot have its label after it
+  const LABEL_ROOM = 30; // % of the axis a label needs when its width is not known
+
+  /**
+   * Where a lane's one label goes, as a percent of the axis: {mode, at}. `labelRoom`: the label's
+   * width (with its margin) in % of the track (panels.js measures it; 30 when unknown).
+   * "after" the last bar (at its end) while the lane ends before 72 % and the label fits after it;
+   * else "before" the first bar
+   * (at its start) when there is room; else "inside" the widest bar that holds the label (at its
+   * start), or in the widest "gap" between bars (at the gap's start); else at the track's "end"
+   * (at 100, right-aligned on an opaque background). "note" when the lane has no bars.
+   */
+  function labelPlacement(bars, axis, labelRoom = LABEL_ROOM) {
+    if (!bars || !bars.length || !(axis > 0)) return { mode: "note", at: 0 };
+    const pct = (ms) => Math.max(0, Math.min(100, (ms / axis) * 100));
+    const spans = bars.map((b) => [pct(b.from), pct(b.to)]).sort((a, b) => a[0] - b[0]);
+    const start = spans[0][0];
+    const end = Math.max(...spans.map((s) => s[1]));
+    if (end <= Math.min(LABEL_FLIP, 100 - labelRoom)) return { mode: "after", at: end };
+    if (start >= labelRoom) return { mode: "before", at: start };
+    let wide = null;
+    for (const s of spans) if (s[1] - s[0] >= labelRoom && (!wide || s[1] - s[0] > wide[1] - wide[0])) wide = s;
+    if (wide) return { mode: "inside", at: wide[0] };
+    let gap = null;
+    let reach = spans[0][1];
+    for (const s of spans.slice(1)) {
+      if (s[0] - reach >= labelRoom && (!gap || s[0] - reach > gap[1] - gap[0])) gap = [reach, s[0]];
+      reach = Math.max(reach, s[1]);
+    }
+    if (gap) return { mode: "gap", at: gap[0] };
+    return { mode: "end", at: 100 };
+  }
+
   /**
    * When to re-feed each buffered event in a replay slowed down `factor` times: [{at_ms, ev}].
    * An event without `t_ms` keeps the time of the one before it, and no event comes earlier than
@@ -212,7 +245,7 @@
     });
   }
 
-  const api = { LANES, lanes, axisMs, replaySchedule };
+  const api = { LANES, LABEL_FLIP, LABEL_ROOM, lanes, axisMs, labelPlacement, replaySchedule };
   if (typeof module !== "undefined" && module.exports) module.exports = api; // tests (node)
   root.OvaTimeline = api;
 })(typeof window !== "undefined" ? window : globalThis);

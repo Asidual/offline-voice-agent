@@ -364,12 +364,11 @@ function renderToast(st) {
 
 // --- the five-lane timeline (timeline.js) ------------------------------------------------------
 
+const LABEL_PAD_PX = 24; // a label's margin from the bars, in px
 const TRACK = { asr: "l-asr", rules: "l-rules", model: "l-model", action: "l-act", voice: "l-tts" };
 const BAR_CLASS = {
   asr: "asr", code: "code", block: "code block", held: "code held", pass1: "model", pass2: "model p2", tts: "tts",
 };
-const LABEL_FLIP = 72; // % of the axis: a lane that ends past it gets its label before its first bar
-const LABEL_ROOM = 30; // % of the axis a label needs before the first bar; with less, it goes inside
 
 function tickStep(axis) {
   if (axis <= 1000) return 200;
@@ -384,7 +383,8 @@ function renderTimeline(turn) {
   const axis = T.axisMs(turn);
   const key = JSON.stringify([axis, lanes]);
   if (shown.get("timeline") === key) return;
-  shown.set("timeline", key);
+  const trackW = $("l-tts").clientWidth; // 0 while Internals hides the timeline
+  shown.set("timeline", trackW > 0 ? key : null); // hidden: placed again once it shows
   const pct = (ms) => Math.max(0, Math.min(100, (ms / axis) * 100));
   for (const l of lanes) {
     const track = $(TRACK[l.lane]);
@@ -399,22 +399,25 @@ function renderTimeline(turn) {
     if (!l.label) continue;
     const lab = document.createElement("span");
     lab.textContent = l.label;
-    if (!l.bars.length) {
+    lab.className = "lab num";
+    track.appendChild(lab); // measured in its own font before it is placed
+    const room = trackW > 0 ? ((lab.offsetWidth + LABEL_PAD_PX) / trackW) * 100 : T.LABEL_ROOM;
+    const place = T.labelPlacement(l.bars, axis, room);
+    if (place.mode === "note") {
       lab.className = "none";
+    } else if (place.mode === "after") {
+      lab.style.left = `calc(${place.at}% + 0.9rem)`; // clear of a bar's minimum width
+    } else if (place.mode === "before") {
+      lab.style.right = `calc(${100 - place.at}% + 0.4rem)`;
+    } else if (place.mode === "inside") {
+      lab.className = "lab num in"; // dark text inside a bar wide enough to hold it
+      lab.style.left = `calc(${place.at}% + 0.4rem)`;
+    } else if (place.mode === "gap") {
+      lab.style.left = `calc(${place.at}% + 0.9rem)`;
     } else {
-      lab.className = "lab num";
-      const start = pct(Math.min(...l.bars.map((b) => b.from)));
-      const end = pct(Math.max(...l.bars.map((b) => b.to)));
-      if (end <= LABEL_FLIP) {
-        lab.style.left = `calc(${end}% + 0.9rem)`; // clear of a bar's minimum width
-      } else if (start >= LABEL_ROOM) {
-        lab.style.right = `calc(${100 - start}% + 0.4rem)`; // before the first bar
-      } else {
-        lab.className = "lab num in"; // no room on either side: inside the bar
-        lab.style.left = `calc(${start}% + 0.4rem)`;
-      }
+      lab.className = "lab num end"; // no room anywhere: at the track's end, on an opaque chip
+      lab.style.right = "0";
     }
-    track.appendChild(lab);
   }
   const ax = $("axis");
   ax.replaceChildren();

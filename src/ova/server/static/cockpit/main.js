@@ -296,6 +296,8 @@ function stopReplay() {
 function setInternals(on) {
   document.body.classList.toggle("internals", on);
   $("internals").setAttribute("aria-pressed", String(on));
+  dirty = true; // the timeline's labels are measured while it shows
+  requestFrame();
   try {
     localStorage.setItem(INTERNALS_KEY, on ? "1" : "0");
   } catch (err) {

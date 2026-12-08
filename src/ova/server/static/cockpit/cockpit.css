@@ -130,6 +130,7 @@ body:not(.internals) .eng { display: none !important; }
 .bar.code.held { background: transparent; border: 2px dashed var(--amber); min-width: 0.6rem; }
 .lab { position: absolute; top: -2px; font-size: 0.75rem; color: var(--ink); white-space: nowrap; }
 .lab.in { color: var(--deep); font-weight: 600; }
+.lab.end { background: #08111A; padding: 0 0.3rem; border-radius: 3px; z-index: 1; }
 .track .none { position: absolute; left: 0; top: -1px; font-size: 0.75rem; color: var(--mute); }
 .axis { position: relative; height: 0.9rem; font-size: 0.7rem; color: var(--mute); }
 .axis span { position: absolute; transform: translateX(-50%); }

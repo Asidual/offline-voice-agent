@@ -647,3 +647,44 @@ def test_notice_counts_and_sticky_flag():
 def test_empty_turn_has_no_bars_and_no_labels():
     lane = lanes_of(run_state([])["turn"])  # the page before any turn
     assert all(x["bars"] == [] and x["label"] == "" for x in lane.values())
+
+
+# --- Task 9 fix round 1: where a lane's label goes (`labelPlacement`) -------------------------
+
+
+def placement(bars: list[tuple[float, float]], axis: float = 1000, room: float | None = None) -> dict:
+    """`labelPlacement` of timeline.js for bars given as (from, to) in ms; `room`: the label's width in %."""
+    args = [[{"from": a, "to": b, "kind": "tts"} for a, b in bars], axis]
+    if room is not None:
+        args.append(room)
+    return call_js("timeline.js", "return M.labelPlacement(...args);", args)
+
+
+def test_label_after_or_before_the_bars():
+    assert placement([(0, 85)]) == {"mode": "after", "at": 8.5}
+    assert placement([(400, 900)]) == {"mode": "before", "at": 40}  # ends past 72 %, room before it
+    assert placement([]) == {"mode": "note", "at": 0}
+
+
+def test_label_never_inside_a_short_first_bar_of_several():
+    # a fast first sentence: voice lane 25 % -> 90 %, three short bars, no gap wide enough
+    out = placement([(250, 400), (420, 650), (670, 900)])
+    assert out == {"mode": "end", "at": 100}
+
+
+def test_label_inside_the_widest_bar_when_it_holds_the_label():
+    assert placement([(100, 150), (200, 800)]) == {"mode": "inside", "at": 20}  # not the first bar
+
+
+def test_label_in_the_largest_gap_between_bars():
+    # an action lane: a tool at 50 ms and a fact saved at 900 ms
+    out = placement([(50, 52), (900, 902), (60, 70)])
+    assert out["mode"] == "gap" and out["at"] == pytest.approx(7)  # after the tool, not inside it
+
+
+def test_label_room_is_the_measured_label_width():
+    voice = [(250, 400), (420, 650), (670, 900)]
+    assert placement(voice, room=15) == {"mode": "before", "at": 25}  # a short label fits before the bars
+    assert placement(voice, room=26) == {"mode": "end", "at": 100}  # no bar or gap holds it
+    assert placement([(0, 700)], room=40) == {"mode": "inside", "at": 0}  # no room after 70 % for a long label
+    assert placement([(0, 700)], room=20) == {"mode": "after", "at": 70}
