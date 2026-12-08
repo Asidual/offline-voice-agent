@@ -5,6 +5,10 @@ and every control message received), `metrics.csv` (one row per finished turn) a
 Words (heard, typed, spoken, generated) reach the disk only while Record is on: with it off, the events
 log and the forwarded trace carry blanks plus lengths. A write failure is logged once per file and
 never ends the session (as for traces in `Session._write`).
+
+`events.jsonl` gets one line per event, every `llm_delta` included, on the event loop: it stays open
+for the whole session (each line flushed, so the file is readable as it grows) instead of being
+opened for every event. `close()` closes it when the connection ends.
 """
 
 from __future__ import annotations
@@ -16,7 +20,7 @@ import logging
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 import numpy as np
 
@@ -120,6 +124,8 @@ class SessionRecorder:
         self._failed: set[str] = set()  # files whose write failure has been logged
         self._tool_results: dict[str, Any] = {}  # turn_id -> result of its tool_call event
         self._md_started = False
+        self._events: IO[str] | None = None  # events.jsonl, open from the first event to close()
+        self._closed = False
         self.folder = self._make_folder(Path(root))
         if record:
             self._append_transcript("")
@@ -158,6 +164,12 @@ class SessionRecorder:
         """Log a control message received from the client."""
         self._log_event("in", msg)
 
+    def close(self) -> None:
+        """Close `events.jsonl` (the connection ended); safe to call twice. An event logged after
+        this still reaches the file (opened for that line only)."""
+        self._closed = True
+        self._drop_events()
+
     def write(self, trace: TurnTrace) -> None:
         """TraceWriter-compatible: the turn's CSV row and (Record on) transcript block, and the trace
         forwarded to the trace writer, with its words blanked while Record is off."""
@@ -193,11 +205,31 @@ class SessionRecorder:
                 self._tool_results[event["turn_id"]] = event.get("result")
             shown = event if self.record else redact(event)
             line = {"t": self._now().isoformat(timespec="milliseconds"), "dir": direction, "event": shown}
-            with (self.folder / EVENTS).open("a", encoding="utf-8") as f:
-                f.write(json.dumps(line, ensure_ascii=False, default=str) + "\n")
+            text = json.dumps(line, ensure_ascii=False, default=str) + "\n"
+            if self._closed:
+                with (self.folder / EVENTS).open("a", encoding="utf-8") as f:
+                    f.write(text)
+                return
+            if self._events is None:
+                self._events = (self.folder / EVENTS).open("a", encoding="utf-8")
+            self._events.write(text)
+            self._events.flush()
         except Exception:
             if self._first_failure(EVENTS):
                 log.exception("writing %s of session %s failed (not logged again)", EVENTS, self.folder.name)
+            self._drop_events()  # a broken handle is reopened for the next event
+
+    def _drop_events(self) -> None:
+        """Close the open `events.jsonl` handle, if any; a failure counts as one of the file's
+        failures (logged once, never raised)."""
+        events, self._events = self._events, None
+        if events is None:
+            return
+        try:
+            events.close()
+        except OSError:
+            if self._first_failure(EVENTS):
+                log.exception("closing %s of session %s failed (not logged again)", EVENTS, self.folder.name)
 
     def _write_csv(self, row: list) -> None:
         try:

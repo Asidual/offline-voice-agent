@@ -415,3 +415,22 @@ def test_engineering_page_uses_parent_urls():
     for url in ("../api/info", "../api/scenarios", "../api/resources", "../mic-worklet.js", "../player-worklet.js"):
         assert f'"{url}"' in app_js, url
     assert '"api/' not in app_js and '("mic-worklet.js")' not in app_js
+
+
+def test_connection_teardown_closes_the_recorder(tmp_path, monkeypatch):
+    import ova.server.app as app_module
+    from ova.server.recorder import SessionRecorder
+
+    closed: list[Path] = []
+
+    class Spy(SessionRecorder):
+        def close(self) -> None:
+            closed.append(self.folder)
+            super().close()
+
+    monkeypatch.setattr(app_module, "SessionRecorder", Spy)
+    with client(Factory(), **session_app(tmp_path)) as c:
+        with c.websocket_connect(WS) as ws:
+            hello(ws)
+            folder = the_folder(tmp_path)
+        wait_until(lambda: closed == [folder])

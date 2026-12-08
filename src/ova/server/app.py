@@ -29,22 +29,35 @@ server -> client
   - JSON ``{"type":"audio_format","sample_rate":<int>}`` right after hello: the rate of the
     agent's audio (the TTS voice's rate).
   - binary frames: Float32 little-endian mono PCM at that rate (one frame per spoken sentence).
-  - JSON events from the session and the agent turn: ``disclosure``, ``partial``,
-    ``transcript``, ``tool_call``, ``pending_call``, ``say``, ``stop_audio`` (flush playback now),
-    ``metrics`` (latencies, per-turn ``timeline``, ``llm`` numbers, ``tool``, ``turn_class``,
-    ``input``, ``excluded`` = the flag that keeps the turn out of `ova report`, or null),
-    ``vehicle_state`` (after ``metrics``); from the demo connection: ``scenario``
-    (``state`` started / turn / done / stopped) and ``notice`` (a refused request).
-  - cockpit events of a turn (every one carries ``turn_id`` and ``t_ms``, ms since the turn's origin):
-    ``rules`` (the fences' verdict: which rule fired, if any; the ``t_ms`` of a post-check ``rules``
-    event is when that rule fired), ``context`` (what went into the prompt: memory facts, vehicle
-    state), ``llm_delta`` (``text``: a piece of the model's output as it streams), ``llm_done`` (the
-    model's pass ended; its token counts and speeds), ``answer`` (the parsed decision: the call, if
-    any, and the say text), ``sentence`` (``text``: a sentence handed to the TTS) and
-    ``memory_saved`` (``fact``: a fact stored by "remember").
-  - ``tool_call`` and ``pending_call`` also carry ``turn_id``, ``t_ms``, ``pass`` (the LLM pass that
-    produced the call; null when the driver's "yes" ran it, because no model pass did) and, for a
-    ``tool_call``, ``result`` (the function's returned data).
+  - JSON events from the session and the agent turn: ``disclosure`` (``text``), ``partial``
+    (``text``: the words so far while the user speaks), ``transcript`` (``text``: what was heard,
+    or a typed or scripted turn's text), ``say`` (``text``: a sentence whose audio frame follows),
+    ``stop_audio`` (flush playback now), ``metrics`` (``turn_id``, ``metrics`` = latencies,
+    ``backend``, ``input`` text / voice, per-turn ``timeline``, ``llm`` numbers, ``tool``
+    ``{name, ok}`` or null, ``turn_class``, ``excluded`` = the flag that keeps the turn out of
+    `ova report`, or null; only for a turn that reached the agent), ``vehicle_state`` (``state``,
+    ``trip``; right after ``metrics``); from the demo connection: ``scenario`` (``id``, ``state``
+    started / turn / done / stopped, ``of`` = its number of turns, ``index`` on ``turn``) and
+    ``notice`` (``text``: a refused request).
+  - cockpit events of a turn (every one carries ``turn_id`` and ``t_ms``, ms since the turn's origin,
+    null before the origin is marked):
+    - ``rules`` ``{stage, hit}``: the fences' verdict; ``stage`` "pre" (the user's text, before the
+      model) or "post" (a spoken sentence), ``hit`` null or ``{rule, kind}``. The ``t_ms`` of a
+      "post" event is when that rule fired.
+    - ``context`` ``{pass, facts, history_turns}``: what went into the prompt of LLM pass ``pass``
+      (1 or 2): the memory facts (strings) and the number of earlier turns in the history.
+    - ``llm_delta`` ``{pass, i, text}``: piece ``i`` (from 1) of the model's output as it streams.
+    - ``llm_done`` ``{pass, gen_tokens, decode_tps, header_at}``: the pass ended; ``header_at`` is the
+      ``i`` of the delta that completed ``in_scope`` and ``call``, or null.
+    - ``tool_call`` ``{name, arguments, ok, result, pass}``: a function ran; ``result`` is its returned
+      data, or ``{"error": ...}`` when ``ok`` is false; ``pass`` is the LLM pass that produced the
+      call, null when the driver's "yes" ran it (no model pass did).
+    - ``pending_call`` ``{name, arguments}``: a gated call held until the driver's yes.
+    - ``answer`` ``{answer, call}``: the code's reading of the driver's reply to a held call,
+      ``answer`` "yes" or "no" (nothing is sent for any other reply), ``call`` ``{name, arguments}``.
+    - ``sentence`` ``{index, text, stage}``: sentence ``index`` (from 0) of the turn's speech, sent
+      twice: ``stage`` "tts" when it goes to the TTS, then "sent" once its audio reached the client.
+    - ``memory_saved`` ``{fact}``: a fact stored by "remember", after the turn's speech.
   - ``vad`` ``{"speech": <bool>}``: the voice activity detector's state, when it changes.
   - ``trip``: ``{"type":"trip", **Trip.snapshot}`` (from, to, km_done, km_total, clock, eta,
     speed_kmh, time_scale, fixed, position_km, heading), every ``trip_tick_s`` (1 s) from the
@@ -360,8 +373,12 @@ async def _serve_client(
         pass
     finally:
         sink.closed = True
-        # Its own task, so that it completes even if this handler is being cancelled.
-        await asyncio.shield(asyncio.ensure_future(conn.close()))
+        try:
+            # Its own task, so that it completes even if this handler is being cancelled.
+            await asyncio.shield(asyncio.ensure_future(conn.close()))
+        finally:
+            if recorder is not None:
+                recorder.close()  # after the session: its last events are logged first
 
 
 async def _on_text(conn: DemoConnection, text: str, recorder: SessionRecorder | None = None) -> None:

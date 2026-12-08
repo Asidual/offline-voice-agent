@@ -339,3 +339,77 @@ async def test_vehicle_state_words_never_reach_the_log_with_record_off(tmp_path)
     )
     text = (rec.folder / "events.jsonl").read_text(encoding="utf-8")
     assert not any(word in text for word in ("Riva", "Anna", "jazz"))
+
+
+# --- final review: one events.jsonl handle per session ---------------------------------------
+
+
+def _count_event_opens(monkeypatch) -> list[str]:
+    """Spy on `Path.open`: how often events.jsonl was opened for writing."""
+    from pathlib import Path
+
+    opens: list[str] = []
+    real = Path.open
+
+    def spy(self, mode="r", *args, **kwargs):
+        if self.name == "events.jsonl" and "r" not in mode:  # reads (read_text) do not count
+            opens.append(mode)
+        return real(self, mode, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", spy)
+    return opens
+
+
+async def test_events_file_is_opened_once_and_flushed_per_line(tmp_path, monkeypatch):
+    opens = _count_event_opens(monkeypatch)
+    rec = recorder(tmp_path)
+    sink = rec.wrap(RecordingSink())
+    for i in range(5):
+        await sink.send_event({"type": "llm_delta", "pass": 1, "i": i, "text": "x"})
+        # readable before close: every line is flushed as it is written
+        assert len((rec.folder / "events.jsonl").read_text(encoding="utf-8").splitlines()) == i + 1
+    rec.log_control({"type": "playback", "playing": True})
+    assert opens == ["a"]  # one handle for the session, not one per event
+    rec.close()
+    rec.close()  # idempotent
+    assert len((rec.folder / "events.jsonl").read_text(encoding="utf-8").splitlines()) == 6
+
+
+async def test_events_after_close_are_still_logged(tmp_path):
+    rec = recorder(tmp_path)
+    rec.close()
+    await rec.wrap(RecordingSink()).send_event({"type": "vad", "speech": True})
+    rec.close()
+    lines = (rec.folder / "events.jsonl").read_text(encoding="utf-8").splitlines()
+    assert [json.loads(x)["event"] for x in lines] == [{"type": "vad", "speech": True}]
+
+
+async def test_a_failing_events_write_is_contained(tmp_path, monkeypatch, caplog):
+    from pathlib import Path
+
+    class Broken:
+        def write(self, s):
+            raise OSError("disk full")
+
+        def flush(self):
+            pass
+
+        def close(self):
+            pass
+
+    real = Path.open
+    monkeypatch.setattr(Path, "open", lambda self, *a, **k: Broken() if self.name == "events.jsonl" else real(self, *a, **k))
+    writer = ListWriter()
+    rec = recorder(tmp_path, writer=writer)
+    inner = RecordingSink()
+    sink = rec.wrap(inner)
+    with caplog.at_level(logging.ERROR):
+        await sink.send_event({"type": "say", "text": "A"})
+        await sink.send_event({"type": "say", "text": "B"})
+        rec.log_control({"type": "text", "text": "x"})
+        rec.write(make_trace(typed_text="Hi"))
+        rec.close()
+    assert [e["text"] for e in inner.events] == ["A", "B"] and len(writer.traces) == 1
+    errors = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
+    assert sum("events.jsonl" in m for m in errors) == 1  # logged once
+    assert (rec.folder / "metrics.csv").is_file()
