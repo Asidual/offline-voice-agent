@@ -55,6 +55,7 @@
     return {
       turn: newTurn(),
       turnEnded: true, // the next partial / transcript starts a new turn
+      prevTurn: null, // the turn before the current one (shown again if the current one never reaches the agent)
       core: "idle",
       vad: false,
       voiceSinceTurn: false, // speech seen since the last turn ended (a voice turn, not typed)
@@ -212,9 +213,17 @@
     turn.carried = false;
   }
 
+  // This turn's held call has been asked: the core waits for yes or no, even while the model
+  // still writes its (unspoken) say.
+  function heldHere(st) {
+    const t = st.turn;
+    return st.core === "held" && t.gate === "held" && t.pendingHere && t.asked;
+  }
+
   function busyCore(st, want) {
     // thinking never interrupts the voice or a block; a block stays for the rest of the turn
     if (st.core === "blocked" && !st.turnEnded) return;
+    if (heldHere(st)) return;
     if (want === "thinking" && st.core === "speaking") return;
     st.core = want;
   }
@@ -229,8 +238,27 @@
       t.action = Object.assign({}, prev.action);
     }
     t.typed = !st.voiceSinceTurn;
+    st.prevTurn = prev;
     st.turn = t;
     st.turnEnded = false;
+  }
+
+  // A turn opened by speech (its partials) that never reached the agent: no transcript with words,
+  // no rules and no metrics will come (noise, too short, or speech the server dropped while the
+  // agent was talking). It is closed, and the screen goes back to the turn before it, e.g. the
+  // reply that is still playing.
+  function closeUnheardTurn(st) {
+    if (st.turnEnded || st.turn.rules || st.turn.heardFinal) return;
+    st.turnEnded = true;
+    if (st.prevTurn) st.turn = st.prevTurn;
+    st.prevTurn = null;
+  }
+
+  // The top bar's note next to the simulated clock: a live trip runs `time_scale` times faster than
+  // real time (the demo's `trip_time_scale`). "" for a fixed trip, real time or no trip.
+  function timeScaleLabel(trip) {
+    if (!trip || trip.fixed || typeof trip.time_scale !== "number" || trip.time_scale === 1) return "";
+    return `${+trip.time_scale.toFixed(2)}× time`;
   }
 
   function passOf(turn, n) {
@@ -256,7 +284,7 @@
     const kind = ev.type;
     if (kind === "transcript" && !wordy(ev.text)) {
       // noise: no turn and no metrics follow; a turn opened by its partials never reaches the agent
-      if (!st.turnEnded && !st.turn.rules) st.turnEnded = true;
+      closeUnheardTurn(st);
       return st;
     }
     if ((kind === "partial" || kind === "transcript") && st.turnEnded && wordy(ev.text)) startTurn(st);
@@ -279,9 +307,15 @@
           st.core = "listening";
         }
         break;
-      case "listen_timeout": // speech ended and no turn came of it (too short, or nothing heard)
-        if (st.core === "listening" && !st.vad && (st.turnEnded || !turn.rules)) st.core = restingCore(st);
+      case "listen_timeout": { // speech ended and no turn came of it (too short, nothing heard, dropped)
+        if (st.vad) break;
+        closeUnheardTurn(st);
+        if (st.core === "listening" && (st.turnEnded || !st.turn.rules)) {
+          const rest = restingCore(st);
+          st.core = rest === "idle" && st.playing ? "speaking" : rest; // the reply may still be playing
+        }
         break;
+      }
       case "partial":
         turn.heard = ev.text || "";
         turn.heardFinal = false;
@@ -416,7 +450,7 @@
     return st;
   }
 
-  const api = { PENDING, FORM_KEYS, newState, applyEvent, parseForm };
+  const api = { PENDING, FORM_KEYS, newState, applyEvent, parseForm, timeScaleLabel };
   if (typeof module !== "undefined" && module.exports) module.exports = api; // tests (node)
   root.OvaCockpitState = api;
 })(typeof window !== "undefined" ? window : globalThis);

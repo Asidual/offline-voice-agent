@@ -238,11 +238,12 @@ function renderCentre(st) {
   );
 }
 
-// --- top bar: trip line, clock, record ---------------------------------------------------------
+// --- top bar: trip line, clock (with its time scale), record ------------------------------------
 
 function renderTrip(st, scenery) {
   const trip = st.trip;
   text("v-clock", trip && trip.clock ? trip.clock : "");
+  text("v-timescale", globalThis.OvaCockpitState.timeScaleLabel(trip)); // e.g. "8× time"
   const on = !!(trip && trip.to);
   cls("trip", "trip" + (on ? "" : " none"));
   text("trip-from", trip && trip.from ? trip.from : "");

@@ -35,6 +35,8 @@ a { color: var(--mute); }
 #trip-left { color: var(--ink); white-space: nowrap; }
 .top-right { display: flex; gap: 0.5rem; align-items: center; }
 .top-right .clock { font-size: 1.3rem; font-weight: 600; margin-right: 0.3rem; }
+.top-right .timescale { color: var(--mute); font-size: 0.85rem; white-space: nowrap; margin: 0 0.3rem 0 -0.5rem; } /* next to the clock */
+.top-right .timescale:empty { display: none; }
 .btn { background: var(--panel); border: 2px solid var(--line); border-radius: 1.1rem; padding: 0.35rem 0.8rem; cursor: pointer; font-size: 0.85rem; white-space: nowrap; }
 .btn:hover { border-color: var(--mute); }
 .btn[aria-pressed="true"] { border-color: var(--ink); }

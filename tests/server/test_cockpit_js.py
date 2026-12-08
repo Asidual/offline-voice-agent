@@ -688,3 +688,72 @@ def test_label_room_is_the_measured_label_width():
     assert placement(voice, room=26) == {"mode": "end", "at": 100}  # no bar or gap holds it
     assert placement([(0, 700)], room=40) == {"mode": "inside", "at": 0}  # no room after 70 % for a long label
     assert placement([(0, 700)], room=20) == {"mode": "after", "at": 70}
+
+
+# --- final review: late tokens under a held question, phantom turns, the time-scale label ------
+
+
+def test_late_tokens_keep_the_held_core():
+    """The model keeps writing its (unspoken) say after the question was sent: still held."""
+    late = [ev("llm_delta", 500.0 + i, **{"pass": 1}, i=20 + i, text=c) for i, c in enumerate(["Sure", ", setting"])]
+    s = run_state([*HELD_TURN[:-1], *late])
+    assert s["core"] == "held" and s["turn"]["gate"] == "held"
+    s = run_state([*HELD_TURN, *late])  # tokens after the turn's metrics
+    assert s["core"] == "held"
+    # the next turn drops the hold and runs the model: thinking again
+    t2 = "t2"
+    s = run_state([*HELD_TURN, transcript("How far can I drive?"), ev("rules", 1.0, t2, stage="pre", hit=None),
+                   ev("context", 2.0, t2, **{"pass": 1}, facts=[], history_turns=1),
+                   ev("llm_delta", 40.0, t2, **{"pass": 1}, i=1, text='{"in')])
+    assert s["core"] == "thinking"
+
+
+REPLY = [
+    transcript("Range?"), rules(), context(),
+    *deltas('{"in_scope":true,"call":null,"say":"About 410 km.","remember":null}'),
+    sentence(0, "About 410 km.", "tts"), sentence(0, "About 410 km.", "sent"), metrics(),
+    {"type": "playback", "playing": True},
+]
+
+
+def test_phantom_turn_gives_the_screen_back_to_the_reply():
+    """Speech over the reply that never becomes a turn (the server's ignored_during_agent or
+    aborted_segment: no transcript, no metrics) must not leave its partial over the reply."""
+    phantom = [{"type": "vad", "speech": True}, partial("wait what"), {"type": "vad", "speech": False}]
+    s = run_state([*REPLY, *phantom])
+    assert s["turn"]["heard"] == "wait what"  # while it may still become a turn
+    s = run_state([*REPLY, *phantom, {"type": "listen_timeout"}])
+    turn = s["turn"]
+    assert turn["id"] == T and turn["heard"] == "Range?" and turn["done"] is True
+    assert turn["sentences"] == [{"index": 0, "text": "About 410 km.", "stage": "sent"}]
+    assert s["turnEnded"] is True and s["core"] == "speaking"  # the reply still plays
+    s = run_state([*REPLY, *phantom, {"type": "listen_timeout"}, {"type": "playback", "playing": False}])
+    assert s["core"] == "idle"
+    # a noise transcript closes it the same way
+    s = run_state([*REPLY, *phantom, transcript(" ... ")])
+    assert s["turn"]["heard"] == "Range?" and s["turnEnded"] is True
+    # a slow final transcript after the timeout still starts its own turn
+    s = run_state([*REPLY, *phantom, {"type": "listen_timeout"}, transcript("Wait, what about Arco?"),
+                   ev("rules", 1.0, "t2", stage="pre", hit=None)])
+    assert s["turn"]["heard"] == "Wait, what about Arco?" and s["turn"]["id"] == "t2" and s["turn"]["typed"] is False
+
+
+def test_phantom_turn_over_a_held_question_keeps_the_hold():
+    s = run_state([*HELD_TURN, {"type": "vad", "speech": True}, partial("uh huh"), {"type": "vad", "speech": False},
+                   {"type": "listen_timeout"}])
+    assert s["turn"]["id"] == T and s["turn"]["gate"] == "held" and s["core"] == "held"
+    s = run_state([*HELD_TURN, {"type": "vad", "speech": True}, partial("uh huh"), {"type": "vad", "speech": False},
+                   {"type": "listen_timeout"}, *answer_turn("yes")])
+    assert s["turn"]["gate"] == "released" and s["turn"]["carried"] is True
+
+
+def time_scale_label(trip):
+    return call_js("state.js", "return M.timeScaleLabel(args);", trip)
+
+
+def test_time_scale_label_for_a_live_accelerated_trip_only():
+    assert time_scale_label(at(62)) == "8× time"
+    assert time_scale_label(at(62, time_scale=1.5)) == "1.5× time"
+    assert time_scale_label(at(62, time_scale=1)) == ""  # real time
+    assert time_scale_label(at(62, fixed=True)) == ""  # a scenario's fixed trip does not move
+    assert time_scale_label(None) == ""  # no trip yet
