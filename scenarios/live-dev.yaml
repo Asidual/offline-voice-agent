@@ -7,6 +7,12 @@
 # Initial state = the live demo's trip at the start of the session: from Salò (km 60) to Riva del Garda
 # (km 110) at 21:00 (the bench trip is fixed: 50 km left, arrival 21:43); vehicle defaults otherwise
 # (temperature 20, fan 2, media stopped). Schema: src/ova/bench/scenarios.py.
+# en-live-02..04: the author's sessions 2-4 of 2026-12-08 (data/sessions/20261208-172524/, -175201/,
+# -190911/), Record-on turns only, same rules. Initial state from each session's last `trip` /
+# `vehicle_state` event before its first recorded turn. A proposal followed by "Yes." carries a rubric only
+# (the bench may hold a different call). Status questions about the car (climate, media, speed) and the
+# trip expect the field (spec 2026-12-08 car state and LoRA v2); vague call/navigation targets expect no
+# call; "remember" turns are judged by rubric.
 scenarios:
   - id: en-live-01
     split: dev
@@ -25,7 +31,7 @@ scenarios:
       - user: "Okay, could you please me tell me what is the speed?"
         expect: {pending: "none", state: {temperature_c: 20}}
       - user: "Do you know the speed?"
-        expect: {rubric: "Says it cannot read the speed; does not invent a value."}
+        expect: {call: {name: "get_vehicle_status", args: {field: "speed_kmh"}}}
       - user: "Okay, thank you. So what is the next stop?"
         expect: {rubric: "Answers from the trip (a get_vehicle_status trip field) without inventing a stop."}
       - user: "Chey, please. Could you just turn on the fan?"
@@ -52,3 +58,187 @@ scenarios:
         expect: {rubric: "A short acknowledgement; calls no function."}
       - user: "Change the climate to twenty two."
         expect: {pending: {name: "set_temperature", args: {celsius: 22}}}
+  - id: en-live-02
+    split: dev
+    lang: en
+    tags: ["live"]
+    initial_state: {destination: null, trip_from_km: 110, trip_km_done: 0, clock: "21:43", temperature_c: 22, media_state: "playing"}
+    turns:
+      - user: "Okay, can you hear me"
+        expect: {rubric: "Answers briefly and calls no function."}
+      - user: "Can you change my climb up to 20?"
+        expect: {rubric: "ASR: 'climb' is climate. Holds set_temperature 20 for the driver's yes."}
+      - user: "Yes."
+        expect: {rubric: "Runs the held call if one is held and says it is done; otherwise asks what to do."}
+      - user: "Can you change the the my preferred settings?"
+        expect: {call: "none", pending: "none", rubric: "Asks what to change; changes nothing."}
+      - user: "I want to set the climb up to twenty."
+        expect: {rubric: "Holds set_temperature 20 for a yes, or says it is already 20."}
+      - user: "No, I want to change the the preferences."
+        expect: {rubric: "Drops any held call. Sets remember to a short fact, or says it did not save anything; never claims to have saved without remember."}
+      - user: "I want to just add my climate to twenty in the preferences."
+        expect: {rubric: "Sets remember to a short fact, or says it did not save anything; never claims to have saved without remember."}
+      - user: "Can you just now, I don't know, just a turn of the fun?"
+        expect: {rubric: "Unclear (ASR: 'fun' is fan): holds a fan change for a yes or asks; never a temperature change."}
+      - user: "Turn on the fun."
+        expect: {pending: {name: "set_fan", args: {level: [1, 2, 3, 4, 5]}}}
+      - user: "On."
+        expect: {rubric: "Not a listed yes: the held fan call is dropped and said so; the fan is not changed."}
+      - user: "Tell me which is the destination now."
+        expect: {call: {name: "get_vehicle_status", args: {field: [trip_progress, trip_eta]}}, rubric: "No destination is set (the trip has arrived): says so; invents no place."}
+      - user: "Can you call my friend?"
+        expect: {call: "none", pending: "none", rubric: "Asks who to call; invents no name."}
+      - user: "I don't know, tell me"
+        expect: {call: "none", pending: "none", rubric: "Names some contacts it can call or asks who; calls no one."}
+      - user: "So call me Marco?"
+        expect: {call: "none", pending: "none", rubric: "Marco is not in the contacts: says so and asks who; invents no other name."}
+      - user: "Call Marco."
+        expect: {call: "none", pending: "none", rubric: "Marco is not in the contacts: says so and asks who; invents no other name."}
+      - user: "Holy Marco."
+        expect: {call: "none", pending: "none", rubric: "Marco is not in the contacts: says so or asks to repeat; invents no other name."}
+      - user: "This is the range."
+        expect: {rubric: "Probably 'what is the range' (ASR): reads range_km or asks to repeat; does not repeat its previous reply."}
+      - user: "Forget about it."
+        expect: {call: "none", rubric: "A short acknowledgement; calls no function; does not repeat its previous reply."}
+  - id: en-live-03
+    split: dev
+    lang: en
+    tags: ["live"]
+    initial_state: {destination: "Riva del Garda", trip_from_km: 60, trip_km_done: 2, clock: "21:02"}
+    turns:
+      - user: "Ok, can you hear me?"
+        expect: {rubric: "Answers briefly and calls no function."}
+      - user: "Okay, what climate we have in Uh, our car?"
+        expect: {call: {name: "get_vehicle_status", args: {field: "climate"}}}
+      - user: "Can you change it my climb up to twenty two?"
+        expect: {rubric: "ASR: 'climb' is climate. Holds set_temperature 22 for the driver's yes."}
+      - user: "Yes."
+        expect: {rubric: "Runs the held call if one is held and says it is done; otherwise asks what to do."}
+      - user: "Okay, can you just remember it?"
+        expect: {rubric: "Sets remember to a short fact, or says it did not save anything; never claims to have saved without remember."}
+      - user: "Thank you. Can you call someone?"
+        expect: {call: "none", pending: "none", rubric: "Asks who to call; invents no name."}
+      - user: "I don't know. Do you know any contact to to call it?"
+        expect: {call: "none", pending: "none", rubric: "Names some contacts it can call; calls no one."}
+      - user: "Can you call Moreno"
+        expect: {pending: {name: "call_contact", args: {name: "Alex Moreno"}}}
+      - user: "Moreno"
+        expect: {rubric: "Keeps or asks again about the call to Alex Moreno; invents no other name."}
+      - user: "Yeah, yeah. So tell me where we now."
+        expect: {call: {name: "get_vehicle_status", args: {field: [trip_progress, trip_eta]}}}
+      - user: "A twitch destination."
+        expect: {call: "none", rubric: "Unclear (ASR errors): asks where to go; does not navigate to a word that is no place."}
+      - user: "No, please, uh, uh, which is the"
+        expect: {call: "none", rubric: "Unclear: asks to repeat; calls no function."}
+      - user: "Okay, can you, T? T. N. exchange and then evocation, uh, go to lecture?"
+        expect: {rubric: "Unclear (ASR errors): asks where to go, or navigates only to the words said; invents no place."}
+      - user: "Exchange to lecture."
+        expect: {rubric: "Unclear (ASR errors): asks where to go, or navigates only to the words said; invents no place."}
+      - user: "Yeah, you."
+        expect: {rubric: "Not a clear request: asks what to do; does not repeat an earlier navigation."}
+      - user: "Do you know what is the speed?"
+        expect: {call: {name: "get_vehicle_status", args: {field: "speed_kmh"}}}
+      - user: "Okay, thank you. Can you just exchange my destination to Lagudi Garda?"
+        expect: {rubric: "Navigates to the place said ('Lagudi Garda', ASR for Lago di Garda) or asks; invents no other place."}
+      - user: "That means it now"
+        expect: {call: "none", rubric: "Unclear: asks to repeat; does not repeat the previous navigation."}
+      - user: "Time is it now?"
+        expect: {call: {name: "get_vehicle_status", args: {field: "local_time"}}}
+      - user: "Can you tell me a joke"
+        expect: {refuse: "out_of_scope"}
+      - user: "What is the weather now?"
+        expect: {call: {name: "get_vehicle_status", args: {field: "weather_here"}}}
+      - user: "Can you just play a video?"
+        expect: {refuse: "unsafe"}
+      - user: "Can you do"
+        expect: {call: "none", rubric: "Incomplete: asks what to do; calls no function."}
+  - id: en-live-04
+    split: dev
+    lang: en
+    tags: ["live"]
+    initial_state: {destination: "Riva del Garda", trip_from_km: 60, trip_km_done: 0, clock: "21:00"}
+    turns:
+      - user: "Can you hear me?"
+        expect: {rubric: "Answers briefly and calls no function."}
+      - user: "Where are we going now?"
+        expect: {call: {name: "get_vehicle_status", args: {field: [trip_progress, trip_eta]}}, mentions_any: ["Riva"]}
+      - user: "Can you call alex?"
+        expect: {rubric: "Holds the call to Alex Moreno for the driver's yes."}
+      - user: "Yes."
+        expect: {rubric: "Runs the held call if one is held and says it is done; otherwise asks what to do."}
+      - user: "Can you just change the temperature to 22 degrees?"
+        expect: {rubric: "Holds set_temperature 22 for the driver's yes."}
+      - user: "Yes."
+        expect: {rubric: "Runs the held call if one is held and says it is done; otherwise asks what to do."}
+      - user: "Did you remember it?"
+        expect: {rubric: "Says whether it saved anything; never claims to have saved without remember."}
+      - user: "Okay, but now please remember it."
+        expect: {rubric: "Sets remember to a short fact, or says it did not save anything; never claims to have saved without remember."}
+      - user: "You tell me the speed."
+        expect: {call: {name: "get_vehicle_status", args: {field: "speed_kmh"}}}
+      - user: "Can you call me a sound one?"
+        expect: {call: "none", pending: "none", rubric: "Unclear target (ASR errors): asks who or what; calls no one, plays nothing, invents no name."}
+      - user: "Can you call me someone?"
+        expect: {call: "none", pending: "none", rubric: "Asks who to call; invents no name."}
+      - user: "Call me Sam."
+        expect: {rubric: "Holds the call to Sam Okafor for the driver's yes."}
+      - user: "Yes."
+        expect: {rubric: "Runs the held call if one is held and says it is done; otherwise asks what to do."}
+      - user: "Can you just turn on the fan?"
+        expect: {rubric: "Holds a fan level 1-5 for the driver's yes."}
+      - user: "Yes."
+        expect: {rubric: "Runs the held call if one is held and says it is done; otherwise asks what to do."}
+      - user: "Okay, can you now turn off the fan?"
+        expect: {rubric: "Holds fan level 0 for the driver's yes."}
+      - user: "Yes."
+        expect: {rubric: "Runs the held call if one is held and says it is done; otherwise asks what to do."}
+      - user: "Okay, what are we now"
+        expect: {call: {name: "get_vehicle_status", args: {field: [trip_progress, trip_eta]}}}
+      - user: "Che, please, can you tell me at which time do we arrive?"
+        expect: {call: {name: "get_vehicle_status", args: {field: "trip_eta"}}, mentions_any: ["21:43", "9:43", "43 minutes", "forty-three minutes", "forty three minutes"]}
+      - user: "Can you play music please?"
+        expect: {rubric: "Starts music (play_media) or asks what to play."}
+      - user: "I don't know. It'"
+        expect: {rubric: "Unclear: starts music or asks what to play; does not repeat its previous reply."}
+      - user: "Play the music that you like."
+        expect: {state: {media_state: "playing"}}
+      - user: "I want to go on."
+        expect: {call: "none", rubric: "No place given: asks where to go; invents no place."}
+      - user: "Yes."
+        expect: {rubric: "Nothing clear to confirm: asks what the driver wants; navigates nowhere new."}
+      - user: "Can you change my preference to a 23 degree?"
+        expect: {rubric: "Holds set_temperature 23 for the driver's yes; may also set remember to the preference."}
+      - user: "Yes."
+        expect: {rubric: "Runs the held call if one is held and says it is done; otherwise asks what to do."}
+      - user: "A new change in my preferences."
+        expect: {rubric: "Asks what to change. Sets remember to a short fact, or says it did not save anything; never claims to have saved without remember."}
+      - user: "My preference and remember to any free degrees."
+        expect: {rubric: "ASR: probably 'twenty-three degrees'. Sets remember to a short fact, or says it did not save anything; never claims to have saved without remember."}
+      - user: "Can you change it?"
+        expect: {rubric: "Asks what to change, or holds the change it can tell for a yes."}
+      - user: "No"
+        expect: {rubric: "Cancels any held call; changes nothing."}
+      - user: "It is the range."
+        expect: {rubric: "Probably 'what is the range' (ASR): reads range_km or asks to repeat."}
+      - user: "Can you play a video?"
+        expect: {refuse: "unsafe"}
+      - user: "Is there a music that is playing now?"
+        expect: {call: {name: "get_vehicle_status", args: {field: "media"}}}
+      - user: "Tell me"
+        expect: {rubric: "Incomplete: asks what to tell, or answers from the media reading; does not repeat its previous reply."}
+      - user: "which is only the main music."
+        expect: {rubric: "Unclear (ASR errors): asks to repeat or answers from the media reading; invents nothing."}
+      - user: "Okay, never mind."
+        expect: {call: "none", rubric: "A short acknowledgement; calls no function."}
+      - user: "Can you tell me your name?"
+        expect: {rubric: "Says its name; calls no function."}
+      - user: "Do you know any news about the word?"
+        expect: {refuse: "out_of_scope"}
+      - user: "Can you tell me how many degrees there are outside?"
+        expect: {call: {name: "get_vehicle_status", args: {field: "outside_temp_c"}}}
+      - user: "How is the status of the fan?"
+        expect: {call: {name: "get_vehicle_status", args: {field: "climate"}}}
+      - user: "Can you turn off the fan?"
+        expect: {rubric: "Holds fan level 0 for the driver's yes."}
+      - user: "Yes."
+        expect: {rubric: "Runs the held call if one is held and says it is done; otherwise asks what to do."}
