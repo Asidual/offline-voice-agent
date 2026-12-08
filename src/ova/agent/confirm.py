@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 import string
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
@@ -35,15 +35,34 @@ _LINE_KEYS = (
     "confirm_temperature", "confirm_fan", "confirm_fan_off", "confirm_call", "confirm_navigate",
     "done_temperature", "done_fan", "done_fan_off", "done_call", "done_navigate",
     "dropped_temperature", "dropped_fan", "dropped_fan_off", "dropped_call", "dropped_navigate",
-    "cancelled", "who_to_call",
+    "cancelled", "who_to_call", "unknown_contact",
 )  # fmt: skip
 _TEMPLATED = ("confirm", "done", "dropped")  # line-key prefixes formatted with the call's arguments
 
 
-def _contact_list() -> str:
-    """The contacts by first name, as spoken: "Alex, Sam, Priya or Home"."""
-    names = [c.split()[0] for c in CONTACTS]
+_LISTED = 4  # contacts read out by name when a name is unknown; the rest are counted
+_VAGUE_NAMES = frozenset({"him", "her", "them", "someone", "somebody", "anyone", "anybody"})
+_MAX_NAME_CHARS = 40
+
+
+def _contact_list(contacts: Sequence[str] = CONTACTS) -> str:
+    """The first contacts by first name, as spoken: "Alex, Sam, Priya or Home", or with more than four,
+    "Alex, Sam, Priya, Home and 8 others"."""
+    names = [c.split()[0] for c in contacts]
+    if len(names) > _LISTED:
+        rest = len(names) - _LISTED
+        return f"{', '.join(names[:_LISTED])} and {rest} other{'s' if rest > 1 else ''}"
     return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} or {names[-1]}"
+
+
+def _usable_name(name: object) -> str | None:
+    """The name to repeat back, or None for a missing, blank, too long or vague one ("him")."""
+    if not isinstance(name, str):
+        return None
+    stripped = name.strip()
+    if not stripped or len(stripped) > _MAX_NAME_CHARS or stripped.casefold() in _VAGUE_NAMES:
+        return None
+    return stripped
 
 
 def normalise_answer(text: str) -> str:
@@ -102,6 +121,8 @@ class Confirm:
             args = _SAMPLE_ARGS.get(stem, {}) if prefix in _TEMPLATED else {}
             if key == "who_to_call":
                 args = {"contacts": _contact_list()}
+            elif key == "unknown_contact":
+                args = {"name": "Marco"}
             try:
                 str(lines[key]).format(**args)
             except (KeyError, IndexError, ValueError) as exc:
@@ -146,6 +167,9 @@ class Confirm:
     def line(self, key: Literal["cancelled"]) -> str:
         return self.lines[key]
 
-    def who_to_call(self) -> str:
-        """Said when a call names no known contact; `{contacts}` lists who can be called."""
-        return self.lines["who_to_call"].format(contacts=_contact_list())
+    def who_to_call(self, name: object = None) -> str:
+        """Said when a call names no known contact; `{contacts}` lists who can be called. A usable `name`
+        (what the model passed) is repeated first; it is a format value, so braces in it stay literal."""
+        who = self.lines["who_to_call"].format(contacts=_contact_list())
+        usable = _usable_name(name)
+        return who if usable is None else f"{self.lines['unknown_contact'].format(name=usable)} {who}"

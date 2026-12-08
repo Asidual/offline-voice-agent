@@ -68,3 +68,4 @@ confirm:
     cancelled: "OK, I'll leave it."
     # said when a call names no known contact; {contacts} = the contacts by first name
     who_to_call: "Who should I call? I can call {contacts}."
+    unknown_contact: "I don't have {name} in your contacts."  # said before who_to_call when the model named someone

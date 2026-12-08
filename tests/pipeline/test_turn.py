@@ -15,7 +15,7 @@ from ova.config import Persona
 from ova.pipeline.turn import run_agent_turn
 from ova.trace import TurnTrace, derive_metrics, turn_timeline
 
-WHO_TO_CALL = "Who should I call? I can call Alex, Sam, Priya or Home."
+WHO_TO_CALL = "Who should I call? I can call Alex, Sam, Priya, Home and 8 others."
 
 
 def other_tasks() -> set[asyncio.Task]:
@@ -362,7 +362,7 @@ async def test_unknown_contact_names_the_contacts_and_traces_the_rejected_call()
     deps = make_deps([J(call=("call_contact", {"name": "Marco"}), say="Calling Marco.")])
     t = tr()
     r = await run_agent_turn(deps, "Call Marco.", RecordingSink(), t)
-    assert r.spoken == [WHO_TO_CALL] and deps.pending is None
+    assert r.spoken == ["I don't have Marco in your contacts. " + WHO_TO_CALL] and deps.pending is None
     assert t.values["rejected_call"] == {"name": "call_contact", "arguments": {"name": "Marco"}}
     assert t.values["tool_error"] == "unknown_contact"
 

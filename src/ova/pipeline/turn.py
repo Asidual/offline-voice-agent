@@ -468,7 +468,8 @@ class _Turn:
             t.set("tool_error", error)
             t.set("rejected_call", {"name": call.name, "arguments": call.arguments})
             self.asked_who = error == "unknown_contact"
-            line = d.confirm.who_to_call() if self.asked_who else d.fences.line("tool_error")
+            asked = call.arguments.get("name") if isinstance(call.arguments, dict) else None
+            line = d.confirm.who_to_call(asked) if self.asked_who else d.fences.line("tool_error")
             self._mute(line)
             return
         pending = ToolCall(call.name, arguments)

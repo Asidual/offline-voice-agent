@@ -2,7 +2,7 @@ import pytest
 import yaml
 from fakes import FENCES_PATH
 
-from ova.agent.confirm import Confirm, normalise_answer
+from ova.agent.confirm import Confirm, _contact_list, normalise_answer
 from ova.agent.grammar import ToolCall
 
 
@@ -40,7 +40,7 @@ def test_question_and_done_lines(confirm):
     assert confirm.done(ToolCall("set_fan", {"level": 0})) == "Done, the fan is off."
     assert confirm.done(ToolCall("call_contact", {"name": "Priya Natarajan"})) == "Calling Priya Natarajan."
     assert confirm.line("cancelled") == "OK, I'll leave it."
-    assert confirm.who_to_call() == "Who should I call? I can call Alex, Sam, Priya or Home."
+    assert confirm.who_to_call() == f"Who should I call? I can call {LIST}."
 
 
 def test_repo_fences_file_loads(confirm):
@@ -157,3 +157,36 @@ def test_extra_gated_rejects_function_without_lines():
 def test_from_yaml_rejects_missing_navigate_line(tmp_path):
     with pytest.raises(ValueError, match="dropped_navigate"):
         Confirm.from_yaml(_write(tmp_path, lambda c: c["lines"].pop("dropped_navigate")))
+
+LIST = "Alex, Sam, Priya, Home and 8 others"
+
+
+def test_who_to_call_without_a_name_lists_the_first_four_and_a_count(confirm):
+    assert confirm.who_to_call() == f"Who should I call? I can call {LIST}."
+
+
+def test_who_to_call_names_what_was_asked(confirm):
+    assert confirm.who_to_call("Marco") == (
+        f"I don't have Marco in your contacts. Who should I call? I can call {LIST}."
+    )
+
+
+@pytest.mark.parametrize("name", [None, "", "   ", "him", "Her", "them", "someone", "x" * 41, 7])
+def test_who_to_call_leaves_out_unusable_names(confirm, name):
+    assert confirm.who_to_call(name) == f"Who should I call? I can call {LIST}."
+
+
+def test_who_to_call_speaks_braces_literally(confirm):
+    assert confirm.who_to_call("{contacts}").startswith("I don't have {contacts} in your contacts.")
+
+
+def test_contact_list_shapes():
+    assert _contact_list(["Alex Moreno", "Sam Okafor", "Priya Natarajan", "Home"]) == "Alex, Sam, Priya or Home"
+    assert _contact_list(["A B", "C D", "E F", "Home", "Office"]) == "A, C, E, Home and 1 other"
+
+
+def test_from_yaml_rejects_unknown_unknown_contact_placeholder(tmp_path):
+    def bad(c):
+        c["lines"]["unknown_contact"] = "I don't have {who} in your contacts."
+    with pytest.raises(ValueError, match="unknown_contact"):
+        Confirm.from_yaml(_write(tmp_path, bad))
