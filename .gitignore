@@ -10,3 +10,6 @@ results/raw/
 .pytest_cache/
 .ruff_cache/
 *.egg-info/
+
+# the author's private interview notes (Italian): kept on disk, never committed
+docs/interview-prep.md

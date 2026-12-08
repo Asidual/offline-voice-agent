@@ -116,7 +116,7 @@ every line from "Latency report" down exactly (line endings aside). The discarde
 ## Machine, software, files
 
 - **One machine, one session, one day:** the dev machine, all four runs on 2026-12-02 between
-  15:18 and 15:37 CET, from commit `ed177fa` (clean tree, `run.json` `git.dirty: false`).
+  15:18 and 15:37 CET, from commit `4ffc8d6` (clean tree, `run.json` `git.dirty: false`).
 - CPU: AMD RYZEN AI MAX PRO 390 w/ Radeon 8050S, 12 cores / 24 threads. GPU: AMD Radeon(TM) 8050S
   Graphics (integrated), Windows driver version 32.0.22018.1004 (driver date 2025-11-03; this is
   `Win32_VideoController.DriverVersion`, not the AMD Adrenalin package version). RAM: 47.8 GB

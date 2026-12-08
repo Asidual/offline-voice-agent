@@ -16,11 +16,11 @@ to fine-tune and experiment if that is what quality needs.
 
 | What | Commits | Who decided |
 |---|---|---|
-| Interview demo: live view (`/`) and saved-runs page (`/results/`) | `1f6ff7c` … `d3bb875` | author approved spec and plan; built inline |
-| Final review of the demo: 2 important findings fixed with tests | `9363b0f` | builder (review gate) |
-| The review's 7 minor findings fixed (see below) | `c1d1831` | author: "Correggiamo gli errori" |
+| Interview demo: live view (`/`) and saved-runs page (`/results/`) | `7181449` … `74e1b6f` | author approved spec and plan; built inline |
+| Final review of the demo: 2 important findings fixed with tests | `1a8c91c` | builder (review gate) |
+| The review's 7 minor findings fixed (see below) | `443b583` | author: "Correggiamo gli errori" |
 
-The seven minors fixed in `c1d1831`: the results page also takes the test split from the scenario file, not only
+The seven minors fixed in `443b583`: the results page also takes the test split from the scenario file, not only
 from each trace; an oddly shaped `run.json` is shown as not scored instead of an error; fast clicks on the results
 page show the latest selection only; a scenario (or typed turn) is refused while the user is mid-utterance; if the
 browser cannot start audio the page runs text-only instead of stopping; timeline bars stay inside the chart; two
