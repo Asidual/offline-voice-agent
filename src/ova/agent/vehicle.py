@@ -65,7 +65,12 @@ FUNCTIONS: list[FunctionSpec] = [
                  [Param("field", "enum", enum=STATUS_FIELDS, help=STATUS_HELP)], needs_result=True),
 ]
 
-CONTACTS = ["Alex Moreno", "Sam Okafor", "Priya Natarajan", "Home"]
+# The phone book. The first four are read out when a name is unknown. Never add a first name or surname
+# the frozen scenarios or ASR scripts expect to be unknown (Jordan, Robin, Ellis, ...; tests/agent/test_vehicle.py).
+CONTACTS = [
+    "Alex Moreno", "Sam Okafor", "Priya Natarajan", "Home", "Office", "Emma Clarke",
+    "Daniel Brooks", "Lucy Bennett", "Oliver Grant", "Hannah Price", "Nina Foster", "Luca Bianchi",
+]
 
 
 @dataclass
@@ -163,9 +168,14 @@ def _set_volume(state: VehicleState, a: dict) -> ToolResult:
 
 
 def _resolve_contact(name: str) -> str | None:
-    """The contact a spoken name means (full name, first name or surname, any case), or None.
+    """The contact a spoken name means (full name, first name or surname, any case; a leading "the" or
+    "my" is ignored, so "the office" is Office), or None.
     A first name or surname shared by several contacts means none of them."""
     wanted = name.strip().casefold()
+    for article in ("the ", "my "):
+        if wanted.startswith(article) and wanted[len(article):].strip():
+            wanted = wanted[len(article):].strip()
+            break
     found = [c for c in CONTACTS if wanted in (c.casefold(), c.split()[0].casefold(), c.split()[-1].casefold())]
     return found[0] if len(found) == 1 else None
 

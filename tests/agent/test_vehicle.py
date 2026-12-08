@@ -1,4 +1,4 @@
-from ova.agent.vehicle import FUNCTIONS, STATUS_FIELDS, VehicleState, execute
+from ova.agent.vehicle import CONTACTS, FUNCTIONS, STATUS_FIELDS, VehicleState, execute
 
 
 def test_set_temperature_in_range_updates_state():
@@ -127,3 +127,37 @@ def test_status_description_tells_range_from_trip():
     for field in STATUS_FIELDS:
         assert f'"{field}" = ' in line
     assert "the range" in line.split('"range_km" = ')[1].split(";")[0]
+
+# Names the frozen scenarios and ASR scripts call and expect to be unknown, plus "Marco" (live demo).
+EXCLUDED = {"jordan", "pike", "robin", "ellis", "doctor", "marisa", "quint", "dmitri", "hale",
+            "tobias", "wren", "ines", "calloway", "marco"}
+
+
+def test_contact_book_has_twelve_entries_and_keeps_the_first_four():
+    assert len(CONTACTS) == 12
+    assert CONTACTS[:4] == ["Alex Moreno", "Sam Okafor", "Priya Natarajan", "Home"]
+
+
+def test_contact_book_leaves_out_the_names_frozen_scenarios_expect_unknown():
+    words = {w.casefold() for c in CONTACTS for w in c.split()}
+    assert not words & EXCLUDED
+
+
+def test_contact_book_first_names_and_surnames_are_unique():
+    tokens = [w.casefold() for c in CONTACTS for w in {c.split()[0], c.split()[-1]}]
+    assert len(tokens) == len(set(tokens))
+
+
+def test_call_contact_new_entries_by_first_name_surname_and_full_name():
+    s = VehicleState()
+    assert execute(s, "call_contact", {"name": "Emma"}).data == {"active_call": "Emma Clarke"}
+    assert execute(s, "call_contact", {"name": "bianchi"}).data == {"active_call": "Luca Bianchi"}
+    assert execute(s, "call_contact", {"name": "Hannah Price"}).data == {"active_call": "Hannah Price"}
+
+
+def test_call_contact_ignores_a_leading_the_or_my():
+    s = VehicleState()
+    assert execute(s, "call_contact", {"name": "the office"}).data == {"active_call": "Office"}
+    assert execute(s, "call_contact", {"name": "My Home"}).data == {"active_call": "Home"}
+    assert execute(s, "call_contact", {"name": "the"}).error == "unknown_contact"
+    assert execute(s, "call_contact", {"name": "my"}).error == "unknown_contact"
