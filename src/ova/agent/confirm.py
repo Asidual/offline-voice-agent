@@ -43,6 +43,7 @@ _TEMPLATED = ("confirm", "done", "dropped")  # line-key prefixes formatted with 
 _LISTED = 4  # contacts read out by name when a name is unknown; the rest are counted
 _VAGUE_NAMES = frozenset({"him", "her", "them", "someone", "somebody", "anyone", "anybody"})
 _MAX_NAME_CHARS = 40
+_END_PUNCTUATION = ".,;:!?\"'’‘“”()"
 
 
 def _contact_list(contacts: Sequence[str] = CONTACTS) -> str:
@@ -56,12 +57,15 @@ def _contact_list(contacts: Sequence[str] = CONTACTS) -> str:
 
 
 def _usable_name(name: object) -> str | None:
-    """The name to repeat back, or None for a missing, blank, too long or vague one ("him")."""
+    """The name to repeat back, or None for a missing, blank, too long or vague one ("him").
+    Punctuation at the ends is dropped ("Marco." -> "Marco") and a leading "my" becomes "your"."""
     if not isinstance(name, str):
         return None
-    stripped = name.strip()
+    stripped = name.strip().strip(_END_PUNCTUATION).strip()
     if not stripped or len(stripped) > _MAX_NAME_CHARS or stripped.casefold() in _VAGUE_NAMES:
         return None
+    if stripped.casefold().startswith("my "):
+        stripped = "your " + stripped[3:].lstrip()
     return stripped
 
 

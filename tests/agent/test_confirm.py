@@ -190,3 +190,18 @@ def test_from_yaml_rejects_unknown_unknown_contact_placeholder(tmp_path):
         c["lines"]["unknown_contact"] = "I don't have {who} in your contacts."
     with pytest.raises(ValueError, match="unknown_contact"):
         Confirm.from_yaml(_write(tmp_path, bad))
+
+
+def test_who_to_call_turns_my_into_your(confirm):
+    # Review: "my friend" was repeated back as "I don't have my friend in your contacts."
+    assert confirm.who_to_call("my friend").startswith("I don't have your friend in your contacts.")
+    assert confirm.who_to_call("My wife").startswith("I don't have your wife in your contacts.")
+
+
+@pytest.mark.parametrize(("name", "said"), [("Marco.", "Marco"), ("'Marco'", "Marco"), ("Marco!", "Marco")])
+def test_who_to_call_drops_punctuation_at_the_ends(confirm, name, said):
+    assert confirm.who_to_call(name).startswith(f"I don't have {said} in your contacts.")
+
+
+def test_who_to_call_vague_word_with_punctuation_gets_the_list_only(confirm):
+    assert confirm.who_to_call("Him.") == f"Who should I call? I can call {LIST}."
