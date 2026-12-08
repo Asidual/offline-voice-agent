@@ -190,9 +190,25 @@
 
   // --- events -------------------------------------------------------------------------------
 
-  // The core once a turn is over and the audio has stopped.
+  // The core once a turn is over and the audio has stopped (the user may already be talking again).
   function restingCore(st) {
+    if (st.vad) return "listening";
     return st.turn.gate === "held" && st.turn.asked ? "held" : "idle";
+  }
+
+  // As the server: a transcript without letters or digits is noise, never an agent turn.
+  const WORDY = /[\p{L}\p{N}]/u;
+  function wordy(text) {
+    return WORDY.test(text || "");
+  }
+
+  // The server keeps a held call for one turn only: a reply that is neither yes nor no (the model
+  // runs) or a blocked request drops it.
+  function dropCarried(turn) {
+    if (!turn.carried || turn.answer !== null) return;
+    turn.gate = null;
+    turn.action = null;
+    turn.carried = false;
   }
 
   function busyCore(st, want) {
@@ -237,7 +253,12 @@
     if (!ev || typeof ev.type !== "string") return st;
     st.version++;
     const kind = ev.type;
-    if ((kind === "partial" || kind === "transcript") && st.turnEnded) startTurn(st);
+    if (kind === "transcript" && !wordy(ev.text)) {
+      // noise: no turn and no metrics follow; a turn opened by its partials never reaches the agent
+      if (!st.turnEnded && !st.turn.rules) st.turnEnded = true;
+      return st;
+    }
+    if ((kind === "partial" || kind === "transcript") && st.turnEnded && wordy(ev.text)) startTurn(st);
     const turn = st.turn;
     if (!SESSION_EVENTS.has(kind)) turn.events.push(ev);
     if (ev.turn_id && turn.id === null && !turn.done) turn.id = ev.turn_id;
@@ -258,7 +279,7 @@
         }
         break;
       case "listen_timeout": // speech ended and no turn came of it (too short, or nothing heard)
-        if (st.core === "listening" && !st.vad && st.turnEnded) st.core = restingCore(st);
+        if (st.core === "listening" && !st.vad && (st.turnEnded || !turn.rules)) st.core = restingCore(st);
         break;
       case "partial":
         turn.heard = ev.text || "";
@@ -271,7 +292,10 @@
         break;
       case "rules":
         if (!turn.rules || !turn.rules.hit || ev.hit) turn.rules = { stage: ev.stage, hit: ev.hit || null };
-        if (ev.hit) st.core = "blocked";
+        if (ev.hit) {
+          dropCarried(turn);
+          st.core = "blocked";
+        }
         break;
       case "context":
         turn.context = {
@@ -280,6 +304,7 @@
           history_turns: ev.history_turns,
         };
         st.facts = (ev.facts || []).slice();
+        dropCarried(turn);
         busyCore(st, "thinking");
         break;
       case "llm_delta": {

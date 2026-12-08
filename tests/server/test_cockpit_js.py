@@ -251,3 +251,48 @@ def test_session_wide_events():
 def test_stop_audio_marks_the_turn_interrupted():
     s = run_state([transcript("Tell me everything"), rules(), sentence(0, "Well.", "tts"), {"type": "stop_audio"}])
     assert s["turn"]["interrupted"] is True
+
+
+# --- fix round 1: dropped holds, barge-in, noise ---------------------------------------------
+
+
+def test_carried_hold_is_dropped_when_the_model_runs():
+    """Neither yes nor no: the server drops the held call and the model answers the new request."""
+    t2 = "t2"
+    s = run_state([*HELD_TURN, transcript("How far can I drive?"), ev("rules", 1.0, t2, stage="pre", hit=None),
+                   ev("context", 2.0, t2, **{"pass": 1}, facts=[], history_turns=1)])
+    assert s["turn"]["gate"] is None and s["turn"]["action"] is None and s["turn"]["carried"] is False
+    s = run_state([*HELD_TURN, transcript("How far can I drive?"), ev("rules", 1.0, t2, stage="pre", hit=None),
+                   ev("context", 2.0, t2, **{"pass": 1}, facts=[], history_turns=1),
+                   ev("tool_call", 50.0, t2, name="get_vehicle_status", arguments={"field": "range_km"}, ok=True,
+                      result={"range_km": 410}, **{"pass": 1})])
+    assert s["turn"]["gate"] is None and s["turn"]["action"]["name"] == "get_vehicle_status"
+
+
+def test_carried_hold_is_dropped_on_a_block():
+    hit = {"rule": "video_while_driving", "kind": "unsafe"}
+    s = run_state([*HELD_TURN, transcript("Play a movie"), ev("rules", 1.0, "t2", stage="pre", hit=hit)])
+    assert s["turn"]["gate"] is None and s["turn"]["action"] is None and s["turn"]["carried"] is False
+    assert s["core"] == "blocked"
+
+
+def test_barge_in_keeps_listening_while_the_user_talks():
+    events = [transcript("Tell me everything"), rules(), context(), sentence(0, "Well.", "tts"),
+              {"type": "playback", "playing": True}, {"type": "vad", "speech": True}, {"type": "stop_audio"},
+              {"type": "playback", "playing": False}, metrics()]
+    s = run_state(events)
+    assert s["vad"] is True and s["core"] == "listening"
+    s = run_state([*events[:6], {"type": "stop_audio"}, metrics(), {"type": "playback", "playing": False}])
+    assert s["core"] == "listening"
+
+
+def test_noise_transcript_does_not_start_a_turn():
+    s = run_state([transcript("Hi"), rules(), metrics(), {"type": "vad", "speech": True},
+                   {"type": "vad", "speech": False}, transcript(" ... "), {"type": "listen_timeout"}])
+    assert s["turn"]["heard"] == "Hi" and s["core"] == "idle"
+
+
+def test_listen_timeout_rests_a_turn_that_never_reached_the_agent():
+    s = run_state([transcript("Hi"), rules(), metrics(), {"type": "vad", "speech": True}, partial("hm"),
+                   {"type": "vad", "speech": False}, transcript(""), {"type": "listen_timeout"}])
+    assert s["core"] == "idle"
