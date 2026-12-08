@@ -1,0 +1,59 @@
+# Columns of each session's metrics.csv (data/sessions/<time>/metrics.csv), one row per finished turn.
+# The author may remove, add or reorder them: this is the full catalogue, in the default order, and the
+# names must come from it (src/ova/server/session_metrics.py). An unknown name stops `ova serve` at start.
+# Text columns (user_text, reply_text, call_args, tool_result, remember) are empty while Record is off.
+# tl_<event>: ms from the turn's origin (VAD end of turn, else the injected text) to that pipeline event.
+columns:
+  # Identity and labels
+  - turn_id
+  - time
+  - input
+  - turn_class
+  - excluded
+  # Decision
+  - rules_hit
+  - refusal
+  - in_scope
+  - call_name
+  - call_args
+  - tool_ok
+  - tool_result
+  - gated
+  - answer
+  - remember
+  # Words
+  - user_text
+  - reply_text
+  # Model numbers
+  - llm_passes
+  - prompt_tokens
+  - gen_tokens
+  - decode_tps
+  - pass2_gen_tokens
+  - pass2_decode_tps
+  # Latencies (derive_metrics)
+  - eot_delay_ms
+  - asr_final_ms
+  - asr_first_partial_ms
+  - llm_ttft_ms
+  - say_first_char_ms
+  - tool_ms
+  - splitter_wait_ms
+  - tts_first_audio_ms
+  - ttfa_ms
+  - v2v_ms
+  - orchestration_ms
+  # Timeline points
+  - tl_vad_end_of_turn
+  - tl_text_injected
+  - tl_asr_final
+  - tl_llm_request
+  - tl_llm_first_token
+  - tl_tool_start
+  - tl_tool_done
+  - tl_llm_request_pass2
+  - tl_llm_first_say_char
+  - tl_first_sentence_ready
+  - tl_tts_start
+  - tl_tts_first_audio
+  - tl_first_audio_out
