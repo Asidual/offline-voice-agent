@@ -44,7 +44,7 @@ tts_user:
 memory:
   enabled: true
   db_path: ../data/memory.sqlite
-  history_budget_tokens: 1024
+  history_budget_tokens: 256
   facts_budget_tokens: 256
 
 splitter:

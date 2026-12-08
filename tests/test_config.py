@@ -10,7 +10,7 @@ from ova.config import load_config, load_persona
 def test_default_config_loads_and_resolves_paths():
     cfg = load_config(Path("configs/default.yaml"))
     assert cfg.vad.end_of_turn_silence_ms == 500 and cfg.session.barge_in_min_speech_ms == 300
-    assert cfg.memory.history_budget_tokens == 1024 and cfg.llm.first_token_budget_ms == 1500
+    assert cfg.memory.history_budget_tokens == 256 and cfg.llm.first_token_budget_ms == 1500
     assert cfg.persona_path.is_absolute()
 
 
