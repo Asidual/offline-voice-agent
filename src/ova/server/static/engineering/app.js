@@ -28,6 +28,8 @@ let player = null;
 let partialLine = null; // the greyed line showing the current partial transcript
 let turnCount = 0;
 let scenarioRunning = false;
+const storyIds = new Set(); // demo stories: they run in the live session, not a fresh one
+const STORY_GROUP = "demo stories (live session)";
 const turns = []; // {n, input, cls, metrics, timeline, llm}
 let lastVehicle = null;
 
@@ -110,7 +112,7 @@ function renderSystem(sys) {
 async function pollResources() {
   if (document.hidden || !el("system").open) return;
   try {
-    const r = await (await fetch("api/resources")).json();
+    const r = await (await fetch("../api/resources")).json();
     const one = (b) => (b ? `CPU ${b.cpu_percent.toFixed(1)} % · RSS ${Math.round(b.rss_mb)} MB` : "not running");
     el("resources").textContent =
       `Agent process: ${one(r.agent)} — llama-server: ${one(r.llm)} — GPU: ${r.gpu}. ` +
@@ -122,7 +124,7 @@ async function pollResources() {
 
 async function loadInfo() {
   try {
-    const info = await (await fetch("api/info")).json();
+    const info = await (await fetch("../api/info")).json();
     eotSilenceMs = info.end_of_turn_silence_ms;
     setBackend(info.backend_label);
     renderSystem(info.system);
@@ -139,18 +141,22 @@ async function loadInfo() {
 async function loadScenarios() {
   let items = [];
   try {
-    items = await (await fetch("api/scenarios")).json();
+    items = await (await fetch("../api/scenarios")).json();
   } catch (err) {
     console.warn("cannot load /api/scenarios", err);
   }
   const groups = new Map();
+  storyIds.clear();
   for (const s of items) {
-    const tag = (s.tags && s.tags[0]) || "other";
+    if (s.story) storyIds.add(s.id);
+    const tag = s.story ? STORY_GROUP : (s.tags && s.tags[0]) || "other";
     if (!groups.has(tag)) groups.set(tag, []);
     groups.get(tag).push(s);
   }
   scenarioSelect.replaceChildren();
-  for (const [tag, list] of [...groups.entries()].sort()) {
+  // Stories first (as /api/scenarios lists them), then the scenarios by tag.
+  const order = ([a], [b]) => (a === STORY_GROUP ? -1 : b === STORY_GROUP ? 1 : a.localeCompare(b));
+  for (const [tag, list] of [...groups.entries()].sort(order)) {
     const og = document.createElement("optgroup");
     og.label = tag;
     for (const s of list) {
@@ -171,16 +177,29 @@ async function loadScenarios() {
 }
 
 function onScenario(ev) {
+  const story = storyIds.has(ev.id);
   if (ev.state === "started") {
     scenarioRunning = true;
-    scenarioStatus.textContent = `${ev.id}: starting (fixed trip)`;
-    addLine("system", "", `Scenario ${ev.id} started: fresh session, the benchmark's fixed trip.`);
+    scenarioStatus.textContent = `${ev.id}: starting (${story ? "live session" : "fixed trip"})`;
+    addLine(
+      "system",
+      "",
+      story
+        ? `Story ${ev.id} started: in the live session, from the drive's current state.`
+        : `Scenario ${ev.id} started: fresh session, the benchmark's fixed trip; the live session waits.`,
+    );
   } else if (ev.state === "turn") {
     scenarioStatus.textContent = `${ev.id}: turn ${ev.index + 1} of ${ev.of}`;
   } else {
     scenarioRunning = false;
     scenarioStatus.textContent = `${ev.id}: ${ev.state}`;
-    addLine("system", "", `Scenario ${ev.id} ${ev.state}. Back to free conversation (live trip).`);
+    addLine(
+      "system",
+      "",
+      story
+        ? `Story ${ev.id} ${ev.state}. Free conversation goes on in the same session.`
+        : `Scenario ${ev.id} ${ev.state}. Back to the live session as it was (live trip).`,
+    );
   }
   updateControls();
 }
@@ -398,6 +417,11 @@ function showMetrics(ev) {
 
 // --- server messages --------------------------------------------------------------------
 
+// Events for the cockpit at / (the turn's inner steps, the live trip, Record): not shown here.
+const COCKPIT_EVENTS = new Set([
+  "vad", "rules", "context", "llm_delta", "llm_done", "answer", "sentence", "memory_saved", "trip", "record",
+]);
+
 function onEvent(ev) {
   switch (ev.type) {
     case "audio_format":
@@ -438,7 +462,7 @@ function onEvent(ev) {
       addLine("system", "", ev.text);
       break;
     default:
-      console.warn("unknown event", ev);
+      if (!COCKPIT_EVENTS.has(ev.type)) console.warn("unknown event", ev);
   }
 }
 
@@ -450,8 +474,8 @@ async function start() {
   let audioProblem = null; // set: no audio at all, the agent's replies are shown as text only
   try {
     ctx = new AudioContext();
-    await ctx.audioWorklet.addModule("mic-worklet.js");
-    await ctx.audioWorklet.addModule("player-worklet.js");
+    await ctx.audioWorklet.addModule("../mic-worklet.js");
+    await ctx.audioWorklet.addModule("../player-worklet.js");
   } catch (err) {
     audioProblem = err.message || String(err);
     if (ctx) {
@@ -504,7 +528,11 @@ async function start() {
       if (connected()) ws.send(e.data.buffer);
     };
   }
-  if (player) player.port.onmessage = (e) => send({ type: "playback", playing: e.data.playing });
+  if (player) {
+    player.port.onmessage = (e) => {
+      if (typeof e.data.playing === "boolean") send({ type: "playback", playing: e.data.playing });
+    };
+  }
 }
 
 async function stop() {

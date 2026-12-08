@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Offline voice agent</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Offline voice agent</h1>
+    <nav><a href="../">Cockpit</a> · <a href="../results/">Benchmark results</a></nav>
+    <span class="badge" id="badge">AI-generated voice</span>
+  </header>
+
+  <section class="controls">
+    <button id="start">Start</button>
+    <button id="stop" disabled>Stop</button>
+    <span id="status">Idle. Press Start and allow the microphone (or deny it to type only).</span>
+    <span class="backend">Backend: <strong id="backend">-</strong></span>
+  </section>
+
+  <details id="system" open>
+    <summary>System: models, hardware, settings</summary>
+    <div id="system-body" class="system-grid"><p class="note">Loading…</p></div>
+    <p id="resources" class="note">Resources: -</p>
+  </details>
+
+  <section>
+    <h2>Conversation</h2>
+    <ol id="transcript"></ol>
+    <form id="text-form" class="row">
+      <input id="text-input" type="text" maxlength="500" autocomplete="off"
+             placeholder="Type to the agent instead of speaking (Enter sends)" disabled>
+      <button id="text-send" type="submit" disabled>Send</button>
+    </form>
+    <div class="row">
+      <label for="scenario-select">Scenario</label>
+      <select id="scenario-select"></select>
+      <button id="scenario-run" type="button" disabled>Run</button>
+      <button id="scenario-stop" type="button" disabled>Stop after this turn</button>
+      <span id="scenario-status" class="note"></span>
+    </div>
+    <p class="note">Scenarios are the benchmark's dev-split conversations, typed in turn by turn in a fresh
+      session with the benchmark's fixed trip; afterwards the live session resumes as it was. Demo stories
+      (listed first) are typed into the live session itself, from the drive's current state.</p>
+  </section>
+
+  <section>
+    <h2>Vehicle and trip</h2>
+    <div id="vehicle" class="vehicle"><p class="note">After the first turn.</p></div>
+  </section>
+
+  <section>
+    <h2>Where the time goes, per turn</h2>
+    <div id="timeline-legend" class="legend"></div>
+    <div id="timeline"></div>
+    <p class="note">From the end of the user's turn (VAD end of turn, or the typed text) to the first
+      agent audio (TTFA). Every segment is measured within that turn; hover for its milliseconds.</p>
+    <details>
+      <summary>Table view</summary>
+      <table id="latency">
+        <thead>
+          <tr>
+            <th>Turn</th>
+            <th>Input</th>
+            <th>ASR</th>
+            <th>LLM first token</th>
+            <th>TTS first audio</th>
+            <th>TTFA</th>
+            <th id="v2v-head">&asymp; voice-to-voice</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </details>
+  </section>
+
+  <section>
+    <h2>Session summary</h2>
+    <div class="row">
+      <label for="filter-input">Input</label>
+      <select id="filter-input">
+        <option value="all">voice and text</option>
+        <option value="voice">voice</option>
+        <option value="text">text</option>
+      </select>
+      <label for="filter-class">Turns</label>
+      <select id="filter-class">
+        <option value="all">all</option>
+        <option value="model_text">model text</option>
+        <option value="scripted">scripted lines</option>
+      </select>
+    </div>
+    <table id="summary">
+      <thead><tr><th>Metric</th><th>p50</th><th>p95</th><th>n</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <p class="note">Times in ms, decode in tokens/s; percentiles and the turns that count as in <code>ova report</code> (numpy, linear; interrupted or failed turns are left out).
+      &asymp; voice-to-voice = TTFA + the VAD's end-of-turn silence, voice turns only.</p>
+  </section>
+
+  <section>
+    <h2>Glossary</h2>
+    <dl class="glossary">
+      <dt>TTFA</dt>
+      <dd>Time to first audio: from the end of the user's turn (VAD end of turn, or the typed text) to the first agent audio sent. What the user feels as "how fast it answers", minus the end-of-turn wait.</dd>
+      <dt>&asymp; Voice-to-voice</dt>
+      <dd>TTFA plus the silence the VAD waits for before deciding the turn is over (end_of_turn_silence_ms). The benchmark measures it exactly from the true end of speech.</dd>
+      <dt>ASR final</dt>
+      <dd>End of turn to the final transcript (Moonshine decodes the whole utterance).</dd>
+      <dt>LLM first token (TTFT)</dt>
+      <dd>Request sent to llama-server to the first generated token: mostly prompt prefill.</dd>
+      <dt>Prefill tok/s, decode tok/s</dt>
+      <dd>Prompt tokens processed per second; generated tokens per second. Prefill is compute-bound, decode is memory-bandwidth-bound.</dd>
+      <dt>Splitter wait</dt>
+      <dd>First character of the spoken text to the first complete sentence handed to TTS.</dd>
+      <dt>TTS first audio</dt>
+      <dd>Sentence in to first audio out of Piper.</dd>
+      <dt>Glue / orchestration</dt>
+      <dd>Time in our own code between stages (prompt building, memory, hand-offs), not in a model.</dd>
+      <dt>p50 / p95</dt>
+      <dd>Median and 95th percentile over the turns shown; p95 is the "bad but normal" case.</dd>
+      <dt>Model text vs scripted</dt>
+      <dd>Scripted lines (refusals, confirmations, filler) skip the LLM, so they are faster; mixing them in flatters the medians.</dd>
+      <dt>Call accuracy</dt>
+      <dd>The share of turns where the model called the expected function with the expected arguments (deterministic, scenario expectations).</dd>
+      <dt>End-to-end action accuracy</dt>
+      <dd>For actions that need a yes: the action ran after the proposal and the yes.</dd>
+      <dt>Refusal precision / recall</dt>
+      <dd>Of the refusals given, how many were expected; of the expected refusals, how many were given.</dd>
+    </dl>
+  </section>
+
+  <div id="tooltip" class="tooltip" hidden></div>
+  <script src="stats.js"></script>
+  <script src="charts.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -145,8 +145,9 @@ def test_no_external_urls_in_static_client():
         static = Path(__file__).resolve().parents[2] / "src" / "ova" / "server" / "static"
         files = sorted(f.relative_to(static).as_posix() for f in static.rglob("*")
                        if f.suffix in (".html", ".js", ".css"))
-        assert {"index.html", "app.js", "style.css"} <= set(files)
-        for path in ["/", *(f"/{f}" for f in files)]:
+        assert {"index.html", "cockpit/main.js", "cockpit/state.js", "cockpit/panels.js", "cockpit/cockpit.css",
+                "engineering/index.html", "engineering/app.js", "engineering/style.css"} <= set(files)
+        for path in ["/", "/engineering/", "/results/", *(f"/{f}" for f in files)]:
             r = c.get(path)
             assert r.status_code == 200, path
             assert "http://" not in r.text and "https://" not in r.text, path
@@ -249,7 +250,7 @@ def test_stats_percentile_matches_numpy():
     node = shutil.which("node")
     if node is None:
         pytest.skip("node is not installed")
-    stats = Path(__file__).resolve().parents[2] / "src" / "ova" / "server" / "static" / "stats.js"
+    stats = Path(__file__).resolve().parents[2] / "src" / "ova" / "server" / "static" / "engineering" / "stats.js"
     sets = [[500, 700], [1, 2, 3, 4, 10], [42], [7, 1, 3]]
     script = (f"const s = require({json.dumps(str(stats))});"
               f"console.log(JSON.stringify({json.dumps(sets)}.map(x => [s.percentile(x, 50), s.percentile(x, 95)])));")
@@ -384,3 +385,32 @@ def test_new_routes_keep_csp_and_host_checks():
         r = c.get("/api/scenery")
         assert "default-src 'self'" in r.headers["content-security-policy"]
         assert c.get("/api/scenery", headers={"host": "evil.example"}).status_code == 400
+
+
+# --- cockpit Task 7: the cockpit at /, the engineering page at /engineering/ -------------------
+
+
+def test_routes():
+    with client(Factory()) as c:
+        cockpit = c.get("/")
+        assert cockpit.status_code == 200 and 'id="cockpit"' in cockpit.text
+        assert "AI-generated voice" in cockpit.text and 'src="cockpit/main.js"' in cockpit.text
+        eng = c.get("/engineering/")
+        assert eng.status_code == 200 and "<title>Offline voice agent</title>" in eng.text
+        assert 'href="../"' in eng.text and 'href="../results/"' in eng.text
+        moved = c.get("/engineering", follow_redirects=False)
+        assert moved.status_code in (301, 302, 307, 308) and moved.headers["location"].endswith("/engineering/")
+        results = c.get("/results/").text
+        assert 'href="../engineering/style.css"' in results and 'src="../engineering/charts.js"' in results
+        for path in ("/engineering/stats.js", "/engineering/charts.js", "/mic-worklet.js", "/player-worklet.js"):
+            assert c.get(path).status_code == 200, path
+        assert "default-src 'self'" in c.get("/engineering/").headers["content-security-policy"]
+        assert c.get("/engineering/", headers={"host": "evil.example"}).status_code == 400
+
+
+def test_engineering_page_uses_parent_urls():
+    """The moved page's fetches and worklets resolve from /engineering/ to the server's root."""
+    app_js = (REPO / "src" / "ova" / "server" / "static" / "engineering" / "app.js").read_text(encoding="utf-8")
+    for url in ("../api/info", "../api/scenarios", "../api/resources", "../mic-worklet.js", "../player-worklet.js"):
+        assert f'"{url}"' in app_js, url
+    assert '"api/' not in app_js and '("mic-worklet.js")' not in app_js

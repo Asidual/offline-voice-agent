@@ -1,139 +1,98 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Offline voice agent</title>
-  <link rel="stylesheet" href="style.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Asid: offline voice agent cockpit</title>
+<link rel="stylesheet" href="cockpit/cockpit.css">
 </head>
-<body>
-  <header>
-    <h1>Offline voice agent</h1>
-    <nav><a href="results/">Benchmark results</a></nav>
-    <span class="badge" id="badge">AI-generated voice</span>
-  </header>
+<body id="cockpit" class="internals">
 
-  <section class="controls">
-    <button id="start">Start</button>
-    <button id="stop" disabled>Stop</button>
-    <span id="status">Idle. Press Start and allow the microphone (or deny it to type only).</span>
-    <span class="backend">Backend: <strong id="backend">-</strong></span>
-  </section>
+<section class="scene" aria-label="Windshield view">
+  <canvas id="road" aria-hidden="true"></canvas>
+  <div class="tunnel-badge" id="tunnel-badge">In a tunnel: no signal here. Asid runs on this laptop, so nothing changes.</div>
+  <div class="overlay">
+    <header class="topbar">
+      <div class="who"><b>Asid</b><span>runs on this laptop, no network · AI-generated voice</span></div>
+      <div class="trip none" id="trip">
+        <span id="trip-from"></span>
+        <div class="trip-line" aria-hidden="true">
+          <div id="trip-done"></div>
+          <div id="trip-stops"></div>
+          <div id="trip-car"></div>
+        </div>
+        <span id="trip-left" class="num">No destination</span>
+      </div>
+      <div class="top-right">
+        <span class="clock num" id="v-clock"></span>
+        <button class="btn" id="mic" aria-pressed="false" disabled>Talk to Asid</button>
+        <button class="btn" id="sound" aria-pressed="true">Sound on</button>
+        <button class="btn" id="record" aria-pressed="false">Record off</button>
+        <button class="btn" id="internals" aria-pressed="true">Internals</button>
+      </div>
+    </header>
 
-  <details id="system" open>
-    <summary>System: models, hardware, settings</summary>
-    <div id="system-body" class="system-grid"><p class="note">Loading…</p></div>
-    <p id="resources" class="note">Resources: -</p>
-  </details>
+    <div class="col left" aria-label="Input">
+      <section class="panel" id="p-heard"><h2><span id="heard-title">What I heard</span> <span class="owner asr" id="heard-owner">Speech recognition</span><span class="ms eng num" id="ms-heard"></span></h2><div class="body" id="heard">&nbsp;</div></section>
+      <section class="panel" id="p-rules"><h2><span id="rules-title">Safety rules</span> <span class="owner code">Code</span><span class="ms eng num" id="ms-rules"></span></h2><div class="body small" id="rules">&nbsp;</div></section>
+    </div>
 
-  <section>
-    <h2>Conversation</h2>
-    <ol id="transcript"></ol>
-    <form id="text-form" class="row">
-      <input id="text-input" type="text" maxlength="500" autocomplete="off"
-             placeholder="Type to the agent instead of speaking (Enter sends)" disabled>
-      <button id="text-send" type="submit" disabled>Send</button>
+    <div class="center">
+      <canvas id="core" aria-hidden="true"></canvas>
+      <div class="state" id="state" data-s="idle" aria-live="polite">Ready</div>
+      <div class="caption" id="caption" aria-live="polite"></div>
+      <div class="sentences eng" id="sentences"></div>
+    </div>
+
+    <div class="col right" aria-label="Output">
+      <section class="panel" id="p-decide"><h2>Decision <span class="owner model">Model 1.7B</span><span class="ms eng num" id="ms-decide"></span></h2>
+        <div class="body" id="decide">&nbsp;</div>
+        <div class="note" id="using"></div>
+        <div class="pass1 eng" id="pass1"></div>
+        <div class="form eng" id="form">
+          <span class="k">in_scope</span><span class="v" id="f-in_scope"></span>
+          <span class="k">call</span><span class="v call row-call" id="f-call"></span>
+          <span class="k">say</span><span class="v" id="f-say"></span>
+          <span class="k">remember</span><span class="v" id="f-remember"></span>
+        </div>
+        <div class="legend eng">The keys and their order are fixed by the grammar; the values are what the model chose.</div>
+        <div class="stamp eng" id="stamp"></div>
+      </section>
+      <section class="panel" id="p-act"><h2><span id="act-title">Action</span> <span class="owner code">Code</span><span class="ms eng num" id="ms-act"></span></h2><div class="body" id="act">&nbsp;</div></section>
+    </div>
+  </div>
+</section>
+
+<footer class="dash">
+  <div class="timeline eng" id="timeline" aria-label="This turn, in real milliseconds from the end of your speech">
+    <span class="ln">Speech recognition</span><div class="track" id="l-asr"></div>
+    <span class="ln">Safety rules</span><div class="track" id="l-rules"></div>
+    <span class="ln">Model</span><div class="track" id="l-model"></div>
+    <span class="ln">Action</span><div class="track" id="l-act"></div>
+    <span class="ln">Voice</span><div class="track" id="l-tts"></div>
+    <span class="ln">ms after you stop</span><div class="axis" id="axis"></div>
+  </div>
+  <div class="tiles">
+    <div class="tile" id="t-climate"><div class="t">Climate <em id="e-climate"></em></div><div class="v num" id="v-temp">–</div></div>
+    <div class="tile" id="t-speed"><div class="t">Speed</div><div class="v num" id="v-speed">–</div></div>
+    <div class="tile" id="t-nav"><div class="t"><span id="nav-title">Trip</span> <em id="e-nav"></em></div><div class="v num"><span id="v-nav">–</span> <small id="v-eta"></small></div></div>
+    <div class="tile" id="t-range"><div class="t">Range <em id="e-range"></em></div><div class="v num" id="v-range">–</div></div>
+    <div class="tile" id="t-memory"><div class="t">Remembered <em id="e-memory"></em></div><div class="v" id="v-memory"><small>Nothing yet</small></div></div>
+  </div>
+  <div class="scen">
+    <div class="row" id="stories" aria-label="Demo stories"></div>
+    <div class="row" id="controls"><span id="more"></span><button class="btn" id="replay" type="button" disabled>Replay last turn</button><button class="btn" id="drive-again" type="button" hidden>Drive again</button></div>
+    <form class="typed" id="text-form" autocomplete="off">
+      <input id="text-input" type="text" maxlength="500" placeholder="Type to Asid" aria-label="Type to Asid" disabled>
+      <button class="btn" id="text-send" type="submit" disabled>Send</button>
     </form>
-    <div class="row">
-      <label for="scenario-select">Scenario</label>
-      <select id="scenario-select"></select>
-      <button id="scenario-run" type="button" disabled>Run</button>
-      <button id="scenario-stop" type="button" disabled>Stop after this turn</button>
-      <span id="scenario-status" class="note"></span>
-    </div>
-    <p class="note">Scenarios are the benchmark's dev-split conversations, typed in turn by turn with the
-      benchmark's fixed trip; free conversation uses the live trip (the system clock).</p>
-  </section>
+    <div class="links"><a href="engineering/">Engineering view</a> · <a href="results/">Benchmark results</a></div>
+  </div>
+</footer>
 
-  <section>
-    <h2>Vehicle and trip</h2>
-    <div id="vehicle" class="vehicle"><p class="note">After the first turn.</p></div>
-  </section>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <section>
-    <h2>Where the time goes, per turn</h2>
-    <div id="timeline-legend" class="legend"></div>
-    <div id="timeline"></div>
-    <p class="note">From the end of the user's turn (VAD end of turn, or the typed text) to the first
-      agent audio (TTFA). Every segment is measured within that turn; hover for its milliseconds.</p>
-    <details>
-      <summary>Table view</summary>
-      <table id="latency">
-        <thead>
-          <tr>
-            <th>Turn</th>
-            <th>Input</th>
-            <th>ASR</th>
-            <th>LLM first token</th>
-            <th>TTS first audio</th>
-            <th>TTFA</th>
-            <th id="v2v-head">&asymp; voice-to-voice</th>
-          </tr>
-        </thead>
-        <tbody></tbody>
-      </table>
-    </details>
-  </section>
-
-  <section>
-    <h2>Session summary</h2>
-    <div class="row">
-      <label for="filter-input">Input</label>
-      <select id="filter-input">
-        <option value="all">voice and text</option>
-        <option value="voice">voice</option>
-        <option value="text">text</option>
-      </select>
-      <label for="filter-class">Turns</label>
-      <select id="filter-class">
-        <option value="all">all</option>
-        <option value="model_text">model text</option>
-        <option value="scripted">scripted lines</option>
-      </select>
-    </div>
-    <table id="summary">
-      <thead><tr><th>Metric</th><th>p50</th><th>p95</th><th>n</th></tr></thead>
-      <tbody></tbody>
-    </table>
-    <p class="note">Times in ms, decode in tokens/s; percentiles and the turns that count as in <code>ova report</code> (numpy, linear; interrupted or failed turns are left out).
-      &asymp; voice-to-voice = TTFA + the VAD's end-of-turn silence, voice turns only.</p>
-  </section>
-
-  <section>
-    <h2>Glossary</h2>
-    <dl class="glossary">
-      <dt>TTFA</dt>
-      <dd>Time to first audio: from the end of the user's turn (VAD end of turn, or the typed text) to the first agent audio sent. What the user feels as "how fast it answers", minus the end-of-turn wait.</dd>
-      <dt>&asymp; Voice-to-voice</dt>
-      <dd>TTFA plus the silence the VAD waits for before deciding the turn is over (end_of_turn_silence_ms). The benchmark measures it exactly from the true end of speech.</dd>
-      <dt>ASR final</dt>
-      <dd>End of turn to the final transcript (Moonshine decodes the whole utterance).</dd>
-      <dt>LLM first token (TTFT)</dt>
-      <dd>Request sent to llama-server to the first generated token: mostly prompt prefill.</dd>
-      <dt>Prefill tok/s, decode tok/s</dt>
-      <dd>Prompt tokens processed per second; generated tokens per second. Prefill is compute-bound, decode is memory-bandwidth-bound.</dd>
-      <dt>Splitter wait</dt>
-      <dd>First character of the spoken text to the first complete sentence handed to TTS.</dd>
-      <dt>TTS first audio</dt>
-      <dd>Sentence in to first audio out of Piper.</dd>
-      <dt>Glue / orchestration</dt>
-      <dd>Time in our own code between stages (prompt building, memory, hand-offs), not in a model.</dd>
-      <dt>p50 / p95</dt>
-      <dd>Median and 95th percentile over the turns shown; p95 is the "bad but normal" case.</dd>
-      <dt>Model text vs scripted</dt>
-      <dd>Scripted lines (refusals, confirmations, filler) skip the LLM, so they are faster; mixing them in flatters the medians.</dd>
-      <dt>Call accuracy</dt>
-      <dd>The share of turns where the model called the expected function with the expected arguments (deterministic, scenario expectations).</dd>
-      <dt>End-to-end action accuracy</dt>
-      <dd>For actions that need a yes: the action ran after the proposal and the yes.</dd>
-      <dt>Refusal precision / recall</dt>
-      <dd>Of the refusals given, how many were expected; of the expected refusals, how many were given.</dd>
-    </dl>
-  </section>
-
-  <div id="tooltip" class="tooltip" hidden></div>
-  <script src="stats.js"></script>
-  <script src="charts.js"></script>
-  <script src="app.js"></script>
+<script src="cockpit/state.js"></script>
+<script type="module" src="cockpit/main.js"></script>
 </body>
 </html>

@@ -4,7 +4,8 @@ It documents how M1's web demo was verified without a human at the microphone:
 
 1. starts `ova serve` as a subprocess (real llama-server + Qwen3, Silero VAD, Moonshine, Piper)
    and waits until it answers;
-2. fetches the page and its static files: `/` must contain `AI-generated voice` and no file
+2. fetches the pages and their static files (the cockpit at `/`, the engineering view at
+   `/engineering/`): `/` must contain `AI-generated voice` and no file
    may reference an http(s) URL outside 127.0.0.1 / localhost;
 3. connects to `/ws` as the browser would (hello at 48 kHz, 20 ms Float32 blocks streamed at
    real-time pace, silence between utterances) and emulates the browser's player (it reports
@@ -78,7 +79,12 @@ ONSET_WINDOW_MS = 10
 ONSET_DBFS = -40.0
 ONSET_MIN_WINDOWS = 3
 URL_RE = re.compile(r"""https?://[^\s"'<>)`]+""")
-STATIC_PATHS = ("/", "/app.js", "/mic-worklet.js", "/player-worklet.js", "/style.css")
+STATIC_PATHS = (
+    "/", "/cockpit/main.js", "/cockpit/state.js", "/cockpit/panels.js", "/cockpit/cockpit.css",
+    "/mic-worklet.js", "/player-worklet.js",
+    "/engineering/", "/engineering/app.js", "/engineering/style.css", "/engineering/stats.js",
+    "/engineering/charts.js",
+)
 
 UTT_A = "Set the temperature to 22 degrees."
 UTT_A_YES = "Yes."
