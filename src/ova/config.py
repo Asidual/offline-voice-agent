@@ -100,6 +100,9 @@ class AppConfig(_Cfg):
     trip_time_scale: float = Field(default=1.0, gt=0)
     trip_start_place: str | None = None
     trip_start_clock: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    # Live demo only: every `navigate_to` is held for the driver's yes, like climate and calls.
+    # Benchmarks refuse it: the scorer reads the gated functions from the fences file.
+    confirm_navigation: bool = False
 
 
 class Persona(_Cfg):

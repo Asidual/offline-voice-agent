@@ -4,8 +4,9 @@ from unittest.mock import ANY
 
 import httpx
 import pytest
-from fakes import J, RecordingSink, make_deps, tr
+from fakes import FENCES_PATH, J, RecordingSink, make_deps, tr
 
+from ova.agent.confirm import Confirm
 from ova.agent.grammar import ToolCall
 from ova.agent.memory import MemoryContext
 from ova.agent.prompt import build_messages
@@ -811,3 +812,68 @@ async def test_dropped_call_is_in_the_trace():
     t = tr_text()
     await run_agent_turn(deps, "Hmm.", RecordingSink(), t)
     assert t.values["dropped_call"] == {"name": "set_temperature", "arguments": {"celsius": 21}}
+
+
+# --- navigation held for a yes in the live demo (spec 2026-12-08) -----------------------------
+
+NAV_Q = "I'll navigate to Twitch. Shall I go ahead?"
+TWITCH = ("navigate_to", {"destination": "Twitch"})
+NAV_KEPT = "I haven't changed the destination."
+
+
+def nav_deps(outputs: list[str]):
+    return make_deps(outputs, confirm=Confirm.from_yaml(FENCES_PATH, extra_gated=("navigate_to",)))
+
+
+async def hold_twitch(outputs: list[str] | None = None):
+    deps = nav_deps([J(call=TWITCH, say="Navigating to Twitch."), *(outputs or [])])
+    r = await run_agent_turn(deps, "A twitch destination.", RecordingSink(), tr())
+    return deps, r
+
+
+async def test_navigation_is_held_when_gated():
+    deps, r = await hold_twitch()
+    assert r.spoken == [NAV_Q] and deps.pending == ToolCall(*TWITCH)
+    assert deps.vehicle.destination == VehicleState().destination
+
+
+async def test_navigation_runs_at_once_when_not_gated():
+    deps = make_deps([J(call=TWITCH, say="Navigating to Twitch.")])
+    await run_agent_turn(deps, "A twitch destination.", RecordingSink(), tr())
+    assert deps.vehicle.destination == "Twitch" and deps.pending is None
+
+
+async def test_yes_runs_held_navigation_from_current_position():
+    deps, _ = await hold_twitch()
+    r = await run_agent_turn(deps, "Yes.", RecordingSink(), tr())
+    assert r.spoken == ["Navigating to Twitch."] and deps.pending is None
+    assert deps.vehicle.destination == "Twitch" and deps.vehicle.trip_km_done == 0
+    assert len(deps.llm.calls) == 1
+
+
+async def test_filler_yes_runs_held_navigation():
+    deps, _ = await hold_twitch()
+    await run_agent_turn(deps, "Yeah, you.", RecordingSink(), tr())
+    assert deps.vehicle.destination == "Twitch"
+
+
+async def test_unrelated_reply_drops_held_navigation():
+    deps, _ = await hold_twitch([J(say="Okay.")])
+    t = tr()
+    r = await run_agent_turn(deps, "That means it now", RecordingSink(), t)
+    assert r.spoken == ["Okay.", NAV_KEPT] and t.values["confirmation"] == "dropped"
+    assert deps.vehicle.destination == VehicleState().destination and deps.pending is None
+
+
+async def test_correction_holds_the_new_destination():
+    deps, _ = await hold_twitch([J(call=("navigate_to", {"destination": "Salò"}), say="Navigating to Salò.")])
+    r = await run_agent_turn(deps, "No, to Salò.", RecordingSink(), tr())
+    assert deps.pending == ToolCall("navigate_to", {"destination": "Salò"})
+    assert r.spoken == ["I'll navigate to Salò. Shall I go ahead?"] and NAV_KEPT not in r.spoken
+
+
+async def test_no_cancels_held_navigation():
+    deps, _ = await hold_twitch()
+    r = await run_agent_turn(deps, "No.", RecordingSink(), tr())
+    assert r.spoken == ["OK, I'll leave it."] and deps.pending is None
+    assert deps.vehicle.destination == VehicleState().destination

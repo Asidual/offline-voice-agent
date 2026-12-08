@@ -29,6 +29,11 @@ from ova.pipeline.turn import AgentDeps
 DepsFactory = Callable[[], tuple[AgentDeps, VoiceActivity, Transcriber]]
 
 
+def load_confirm(cfg: AppConfig) -> Confirm:
+    """The confirmation rules of `cfg`: the fences file's, plus `navigate_to` with `confirm_navigation`."""
+    return Confirm.from_yaml(cfg.fences_path, ("navigate_to",) if cfg.confirm_navigation else ())
+
+
 class Runtime:
     def __init__(self, cfg: AppConfig) -> None:
         """Load the ASR and TTS models and connect to the (already running) llama-server."""
@@ -37,7 +42,7 @@ class Runtime:
         self.asr = MoonshineASR(cfg.asr)
         self.tts = PiperTTS(cfg.tts)
         self.fences = Fences.from_yaml(cfg.fences_path)
-        self.confirm = Confirm.from_yaml(cfg.fences_path)
+        self.confirm = load_confirm(cfg)
         self.persona = load_persona(cfg.persona_path)
         self.grammar = build_gbnf(FUNCTIONS)
         self.trip_cfg = load_trip(cfg.trip_path)

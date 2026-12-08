@@ -362,6 +362,8 @@ async def run_bench(
     cfg = load_config(cfg_path)
     if cfg.trip_live:
         raise ValueError("benchmark configs need trip_live: false")
+    if cfg.confirm_navigation:
+        raise ValueError("benchmark configs need confirm_navigation: false")
     scenarios = filter_scenarios(load_scenarios(scenarios_path), split, tags)
     if not scenarios:
         raise ValueError(f"{scenarios_path}: no scenario matches split={split!r} tags={tags!r}")

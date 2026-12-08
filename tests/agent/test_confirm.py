@@ -126,3 +126,34 @@ def test_from_yaml_rejects_bad_placeholder_in_dropped_line(tmp_path):
 ])  # fmt: skip
 def test_is_dropped_line(confirm, sentence, copy):
     assert confirm.is_dropped_line(sentence) is copy
+
+
+# --- navigation held for a yes in the live demo (spec 2026-12-08) -----------------------------
+
+NAV = ToolCall("navigate_to", {"destination": "Riva del Garda"})
+
+
+def test_navigate_lines(confirm):
+    assert confirm.question(NAV) == "I'll navigate to Riva del Garda. Shall I go ahead?"
+    assert confirm.done(NAV) == "Navigating to Riva del Garda."
+    assert confirm.dropped(NAV) == "I haven't changed the destination."
+    assert confirm.is_dropped_line("I haven't changed the destination.")
+
+
+def test_repo_fences_file_does_not_gate_navigation(confirm):
+    assert "navigate_to" not in confirm.gated
+
+
+def test_extra_gated_adds_navigation():
+    c = Confirm.from_yaml(FENCES_PATH, extra_gated=("navigate_to",))
+    assert c.gated == {"set_temperature", "set_fan", "call_contact", "navigate_to"}
+
+
+def test_extra_gated_rejects_function_without_lines():
+    with pytest.raises(ValueError, match="set_volume"):
+        Confirm.from_yaml(FENCES_PATH, extra_gated=("set_volume",))
+
+
+def test_from_yaml_rejects_missing_navigate_line(tmp_path):
+    with pytest.raises(ValueError, match="dropped_navigate"):
+        Confirm.from_yaml(_write(tmp_path, lambda c: c["lines"].pop("dropped_navigate")))

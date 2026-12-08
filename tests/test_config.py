@@ -68,6 +68,12 @@ def test_demo_trip_defaults():
         assert (cfg.trip_time_scale, cfg.trip_start_place, cfg.trip_start_clock) == (4, "Salò", "21:00")
 
 
+def test_navigation_confirmation_only_in_the_demo_configs():
+    for name in ("default", "demo-base"):
+        assert load_config(Path(f"configs/{name}.yaml")).confirm_navigation is True
+    assert load_config(Path("configs/finetune/ft-v1.yaml")).confirm_navigation is False
+
+
 def test_trip_time_scale_must_be_positive(tmp_path):
     assert _with(tmp_path, trip_time_scale=2.5).trip_time_scale == 2.5
     with pytest.raises(ValidationError):

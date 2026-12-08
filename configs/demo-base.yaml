@@ -66,3 +66,5 @@ trip_live: true  # the demo's trip advances with the system clock
 trip_time_scale: 4
 trip_start_place: Salò
 trip_start_clock: "21:00"
+# Live demo only (benchmarks refuse it): every navigation waits for the driver's yes.
+confirm_navigation: true

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 import string
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
@@ -24,16 +25,17 @@ Answer = Literal["yes", "no", "other"]
 # Words dropped from both ends of an answer before matching ("Yes please." -> "yes").
 _FILLERS = frozenset({"please", "thanks", "thank", "you", "um", "uh", "er", "oh", "grazie"})
 # Per gated function: the line-key stem of its question, done and dropped lines.
-_STEMS = {"set_temperature": "temperature", "set_fan": "fan", "call_contact": "call"}
+_STEMS = {"set_temperature": "temperature", "set_fan": "fan", "call_contact": "call", "navigate_to": "navigate"}
 # Arguments each templated line is formatted with (question, done and dropped lines), for validation.
 _SAMPLE_ARGS: dict[str, dict] = {
     "temperature": {"celsius": 22}, "fan": {"level": 3}, "fan_off": {"level": 0},
-    "call": {"name": "Sam Okafor"},
+    "call": {"name": "Sam Okafor"}, "navigate": {"destination": "Riva del Garda"},
 }  # fmt: skip
 _LINE_KEYS = (
-    "confirm_temperature", "confirm_fan", "confirm_fan_off", "confirm_call",
-    "done_temperature", "done_fan", "done_fan_off", "done_call",
-    "dropped_temperature", "dropped_fan", "dropped_fan_off", "dropped_call", "cancelled", "who_to_call",
+    "confirm_temperature", "confirm_fan", "confirm_fan_off", "confirm_call", "confirm_navigate",
+    "done_temperature", "done_fan", "done_fan_off", "done_call", "done_navigate",
+    "dropped_temperature", "dropped_fan", "dropped_fan_off", "dropped_call", "dropped_navigate",
+    "cancelled", "who_to_call",
 )  # fmt: skip
 _TEMPLATED = ("confirm", "done", "dropped")  # line-key prefixes formatted with the call's arguments
 
@@ -73,9 +75,11 @@ class Confirm:
         object.__setattr__(self, "_dropped_res", tuple(patterns))
 
     @classmethod
-    def from_yaml(cls, path: Path) -> Confirm:
+    def from_yaml(cls, path: Path, extra_gated: Iterable[str] = ()) -> Confirm:
+        """The `confirm:` section of `path`; `extra_gated` adds functions to `confirm.gated` (the live
+        demo's `confirm_navigation` adds `navigate_to`), checked like the file's own."""
         raw = (yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}).get("confirm") or {}
-        gated = frozenset(raw.get("gated") or [])
+        gated = frozenset(raw.get("gated") or []) | frozenset(extra_gated)
         known = {f.name for f in FUNCTIONS}
         for name in sorted(gated):
             if name not in known:

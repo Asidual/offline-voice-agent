@@ -56,11 +56,15 @@ confirm:
     done_fan: "Done, fan at level {level}."
     done_fan_off: "Done, the fan is off."
     done_call: "Calling {name}."
+    # navigate_to is held only when the config sets confirm_navigation (the live demo), never here
+    confirm_navigate: "I'll navigate to {destination}. Shall I go ahead?"
+    done_navigate: "Navigating to {destination}."
     # said after the turn's own reply when a held call is dropped (neither yes nor no, or a rule hit)
     dropped_temperature: "I haven't changed the temperature."
     dropped_fan: "I haven't changed the fan."
     dropped_fan_off: "I haven't turned the fan off."
     dropped_call: "I haven't called {name}."
+    dropped_navigate: "I haven't changed the destination."
     cancelled: "OK, I'll leave it."
     # said when a call names no known contact; {contacts} = the contacts by first name
     who_to_call: "Who should I call? I can call {contacts}."

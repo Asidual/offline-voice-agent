@@ -471,6 +471,22 @@ async def test_bench_refuses_a_live_trip_config(tmp_path):
         await run_bench(cfg, SMOKE, "text", 1, tmp_path / "out", deps_factory=text_factory)
 
 
+async def test_bench_refuses_confirm_navigation(tmp_path):
+    cfg = tmp_path / "nav.yaml"
+    text = CFG.read_text(encoding="utf-8") + "\nconfirm_navigation: true\n"
+    cfg.write_text(text.replace("../", str(CFG.parent.parent).replace("\\", "/") + "/"), encoding="utf-8")
+    with pytest.raises(ValueError, match="confirm_navigation: false"):
+        await run_bench(cfg, SMOKE, "text", 1, tmp_path / "out", deps_factory=text_factory)
+
+
+def test_load_confirm_gates_navigation_only_when_asked():
+    from ova.config import load_config
+    from ova.runtime import load_confirm
+
+    assert "navigate_to" in load_confirm(load_config(Path("configs/default.yaml"))).gated
+    assert "navigate_to" not in load_confirm(load_config(Path("configs/finetune/ft-v1.yaml"))).gated
+
+
 async def test_run_json_records_input_hashes(tmp_path):
     """Interview demo, Task 1: a run can be re-scored only against the files it ran with."""
     from ova.bench.runinfo import rel, sha256_file
