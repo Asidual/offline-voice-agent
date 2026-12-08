@@ -9,7 +9,8 @@ utterance that is a listed yes (or no) counts, so "no, 21" or "yes, and louder" 
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+import string
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
@@ -54,6 +55,16 @@ class Confirm:
     yes: frozenset[str]
     no: frozenset[str]
     lines: dict[str, str]
+    # The dropped lines as patterns over `normalise_answer` text; a placeholder matches any words.
+    _dropped_res: tuple[re.Pattern[str], ...] = field(init=False, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        patterns = []
+        for key in _LINE_KEYS:
+            if key.startswith("dropped_"):
+                parts = [normalise_answer(lit) for lit, *_ in string.Formatter().parse(self.lines[key])]
+                patterns.append(re.compile(r"\s*(.+?)\s*".join(re.escape(p) for p in parts).strip()))
+        object.__setattr__(self, "_dropped_res", tuple(patterns))
 
     @classmethod
     def from_yaml(cls, path: Path) -> Confirm:
@@ -113,6 +124,12 @@ class Confirm:
     def dropped(self, call: ToolCall) -> str:
         """Said after the reply of a turn that dropped `call` (neither yes nor no, or a rule hit)."""
         return self._line("dropped", call)
+
+    def is_dropped_line(self, sentence: str) -> bool:
+        """Whether `sentence` is any dropped line once normalised ("I haven't called anyone." is
+        `dropped_call`): the model copies it from the history on turns where nothing was held."""
+        t = normalise_answer(sentence)
+        return bool(t) and any(p.fullmatch(t) for p in self._dropped_res)
 
     def line(self, key: Literal["cancelled", "who_to_call"]) -> str:
         return self.lines[key]

@@ -269,9 +269,10 @@ class SessionRecorder:
                     out.values[key] = _blank(out.values[key])
             if "tool_args" in out.values:
                 out.values["tool_args"] = _blank(out.values["tool_args"])
-            pending = out.values.get("pending_call")
-            if isinstance(pending, dict) and "arguments" in pending:
-                out.values["pending_call"] = {**pending, "arguments": _blank(pending["arguments"])}
+            for key in ("pending_call", "dropped_call"):
+                held = out.values.get(key)
+                if isinstance(held, dict) and "arguments" in held:
+                    out.values[key] = {**held, "arguments": _blank(held["arguments"])}
         return out
 
     def _block(self, data: dict, result: Any) -> str:
@@ -295,8 +296,14 @@ class SessionRecorder:
             f"- Rules: blocked by `{rule}` ({refusal})" if rule else "- Rules: passed",
             f"- Decision: {decision}",
             f"- Action: {self._action(values, result)}",
-            f'- Asid said: "{values.get("spoken_text", "")}"',
         ]
+        dropped = values.get("dropped_call")
+        if values.get("confirmation") == "dropped" and isinstance(dropped, dict):
+            shown = ", ".join(
+                f"{k}={json.dumps(v, ensure_ascii=False)}" for k, v in (dropped.get("arguments") or {}).items()
+            )
+            lines.append(f"- Held call dropped (no yes heard): {dropped.get('name')}({shown})")
+        lines.append(f'- Asid said: "{values.get("spoken_text", "")}"')
         flags = []
         if values.get("barged_in") or values.get("barge_in_playback"):
             flags.append("interrupted")

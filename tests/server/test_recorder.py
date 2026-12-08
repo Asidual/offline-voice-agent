@@ -438,3 +438,39 @@ async def test_dropped_answer_and_its_line_are_blanked_when_not_recording(tmp_pa
     (fwd,) = writer.traces
     assert fwd.values["spoken_text"] == "" and fwd.values["dropped_line"] is True
     assert fwd.values["confirmation"] == "dropped"
+
+
+def test_transcript_block_for_dropped_hold(tmp_path):
+    rec = recorder(tmp_path, record=True)
+    t = make_trace(
+        typed_text="What is the speed?", confirmation="dropped", dropped_line=True,
+        dropped_call={"name": "set_temperature", "arguments": {"celsius": 21}},
+        spoken_text="Sorry, I can't read the speed. I haven't changed the temperature.",
+    )
+    rec.write(t)
+    t = make_trace(
+        typed_text="Call Sam instead.", confirmation="dropped", dropped_line=False,
+        dropped_call={"name": "call_contact", "arguments": {"name": "Priya Natarajan"}},
+        pending_call={"name": "call_contact", "arguments": {"name": "Sam Okafor"}},
+        spoken_text="Shall I call Sam Okafor?",
+    )
+    rec.write(t)
+    blocks = (rec.folder / "transcript.md").read_text(encoding="utf-8").split("## ")
+    assert (
+        "- Decision: in scope; no call\n"
+        "- Action: none\n"
+        "- Held call dropped (no yes heard): set_temperature(celsius=21)\n"
+        '- Asid said: "Sorry, I can\'t read the speed. I haven\'t changed the temperature."\n'
+    ) in blocks[1]
+    assert (
+        "- Action: held for a yes\n"
+        '- Held call dropped (no yes heard): call_contact(name="Priya Natarajan")\n'
+    ) in blocks[2]
+
+
+def test_forwarded_trace_blanks_the_dropped_call_words(tmp_path):
+    writer = ListWriter()
+    rec = recorder(tmp_path, writer=writer)
+    rec.write(make_trace(confirmation="dropped",
+                         dropped_call={"name": "call_contact", "arguments": {"name": "Sam Okafor"}}))
+    assert writer.traces[0].values["dropped_call"] == {"name": "call_contact", "arguments": {"name": ""}}

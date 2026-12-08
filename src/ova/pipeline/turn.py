@@ -12,8 +12,10 @@ call and a no drops it, both with a scripted line and no LLM call; anything else
 normal turn (a correction is proposed again). A dropped call is never silent (spec 2026-12-08): an
 `answer` "dropped" event goes out before the model runs, and once the turn's own reply has been
 spoken the agent says `confirm.dropped(call)` - unless the turn was interrupted or held a new call
-(its question stays the last thing said). The line is not timed: first-audio and first-sentence
-marks belong to the reply.
+(its question stays the last thing said, also "Who should I call?"). The line is not timed:
+first-audio and first-sentence marks belong to the reply. On a turn that dropped nothing, a model
+sentence that is a dropped line (copied from the history) is neither spoken nor stored, so the copy
+cannot feed itself; the trace marks it `suppressed_dropped_copy`.
 """
 
 from __future__ import annotations
@@ -235,6 +237,7 @@ class _Turn:
         self.ctx: MemoryContext | None = None  # the memory context of this turn's prompts
         self.stored_fact: str | None = None  # the fact `_store` saved, for the memory_saved event
         self.dropped: ToolCall | None = None  # the held call this turn dropped (neither yes nor no)
+        self.asked_who = False  # "Who should I call?" was said: the question stays last
 
     def _event(self, kind: str, **fields: object) -> dict:
         """A cockpit event: `type`, `turn_id` and `t_ms` (ms since the turn's origin, None before
@@ -278,8 +281,8 @@ class _Turn:
 
     async def _say_dropped(self) -> None:
         """After the turn's own reply has been spoken: say that the dropped call did not run.
-        Not when this turn held a new call: its question must stay the last thing said."""
-        if self.dropped is None or self.proposed is not None:
+        Not when this turn asked a question (a new held call, or who to call): it stays last."""
+        if self.dropped is None or self.proposed is not None or self.asked_who:
             return
         line = self.d.confirm.dropped(self.dropped)
         await self.speaker.drain()  # a barge-in here cancels the turn before the line is queued
@@ -294,6 +297,7 @@ class _Turn:
         self.dropped = pending
         self.trace.set("confirmation", "dropped")
         self.trace.set("dropped_line", False)  # True once the line's audio is out
+        self.trace.set("dropped_call", {"name": pending.name, "arguments": pending.arguments})
         await self._emit("answer", answer="dropped", call={"name": pending.name, "arguments": pending.arguments})
 
     async def _converse(self) -> None:
@@ -462,7 +466,8 @@ class _Turn:
         arguments, error = prepare_call(call.name, call.arguments)
         if error is not None:
             t.set("tool_error", error)
-            line = d.confirm.line("who_to_call") if error == "unknown_contact" else d.fences.line("tool_error")
+            self.asked_who = error == "unknown_contact"
+            line = d.confirm.line("who_to_call") if self.asked_who else d.fences.line("tool_error")
             self._mute(line)
             return
         pending = ToolCall(call.name, arguments)
@@ -491,6 +496,9 @@ class _Turn:
         if hit is not None:
             self.speaker.queue_event(self._event("rules", stage="post", hit=_hit(hit)))
             self._fence(hit)
+            return
+        if self.dropped is None and self.d.confirm.is_dropped_line(sentence):
+            self.trace.set("suppressed_dropped_copy", True)  # nothing was held: a copied line
             return
         self.speaker.say(sentence)
 

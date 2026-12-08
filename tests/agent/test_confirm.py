@@ -105,3 +105,17 @@ def test_from_yaml_rejects_bad_placeholder_in_dropped_line(tmp_path):
         c["lines"]["dropped_call"] = "I haven't called {contact}."
     with pytest.raises(ValueError, match="dropped_call"):
         Confirm.from_yaml(_write(tmp_path, bad))
+
+
+# --- final review (I2): the model's copy of a dropped line is recognised ---------------------
+
+
+@pytest.mark.parametrize("sentence, copy", [
+    ("I haven't changed the fan.", True), ("I havent changed the FAN!", True),
+    ("I haven't changed the temperature.", True), ("I haven't turned the fan off.", True),
+    ("I haven't called Sam Okafor.", True), ("I haven't called anyone.", True),
+    ("I haven't called.", False), ("I don't have access to the fan.", False),
+    ("I haven't changed the fan speed yet, shall I?", False), ("", False),
+])  # fmt: skip
+def test_is_dropped_line(confirm, sentence, copy):
+    assert confirm.is_dropped_line(sentence) is copy

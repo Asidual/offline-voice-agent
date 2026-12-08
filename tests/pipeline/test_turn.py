@@ -745,3 +745,57 @@ async def test_yes_and_no_have_no_dropped_line():
         r = await run_agent_turn(deps, word, RecordingSink(), t)
         assert r.spoken == [line] and "dropped_line" not in t.values
 
+
+
+# --- final review: copies of the dropped line; the who-to-call question stays last ------------
+
+NO_FAN = "I haven't changed the fan."
+
+
+async def test_copied_dropped_line_is_not_spoken_or_stored_without_a_hold():
+    deps = make_deps([J(say=f"I don't have access to the fan. {NO_FAN}")])
+    t = tr_text()
+    r = await run_agent_turn(deps, "Is the fan on?", RecordingSink(), t)
+    assert r.spoken == ["I don't have access to the fan."] and NO_FAN not in deps.tts.texts
+    assert t.values["suppressed_dropped_copy"] is True and "dropped_line" not in t.values
+    assert deps.memory.context().history[-1]["content"] == J(say="I don't have access to the fan.")
+
+
+async def test_reply_that_is_only_the_dropped_line_speaks_nothing():
+    deps = make_deps([J(say="I haven't called Sam Okafor.")])
+    sink = RecordingSink(); t = tr_text()
+    r = await run_agent_turn(deps, "Hmm.", sink, t)
+    assert r.spoken == [] and deps.tts.texts == [] and t.values["suppressed_dropped_copy"] is True
+    assert t.values["spoken_text"] == ""
+    assert deps.memory.context().history[-1]["content"] == J(say="")
+
+
+async def test_real_drop_still_speaks_the_code_line():
+    deps = held21([J(say="Sorry, I can't read the speed.")])
+    t = tr_text()
+    r = await run_agent_turn(deps, "Okay, what is the speed?", RecordingSink(), t)
+    assert r.spoken == ["Sorry, I can't read the speed.", NOT_CHANGED]
+    assert t.values["dropped_line"] is True and "suppressed_dropped_copy" not in t.values
+
+
+async def test_plain_turn_has_no_suppression_mark():
+    deps = make_deps([J(say="The fan is on level 2.")])
+    t = tr_text()
+    await run_agent_turn(deps, "Is the fan on?", RecordingSink(), t)
+    assert "suppressed_dropped_copy" not in t.values
+
+
+async def test_who_to_call_question_stays_last_after_a_drop():
+    deps = held21([J(call=("call_contact", {"name": "him"}), say="Calling him.")])
+    t = tr_text()
+    r = await run_agent_turn(deps, "Call him instead.", RecordingSink(), t)
+    assert r.spoken == ["Who should I call?"] and NOT_CHANGED not in deps.tts.texts
+    assert t.values["confirmation"] == "dropped" and t.values["dropped_line"] is False
+    assert deps.pending is None
+
+
+async def test_dropped_call_is_in_the_trace():
+    deps = held21([J(say="Okay.")])
+    t = tr_text()
+    await run_agent_turn(deps, "Hmm.", RecordingSink(), t)
+    assert t.values["dropped_call"] == {"name": "set_temperature", "arguments": {"celsius": 21}}
