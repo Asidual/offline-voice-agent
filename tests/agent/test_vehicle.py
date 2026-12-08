@@ -20,6 +20,19 @@ def test_call_contact_first_name_and_unknown():
     assert r.error == "unknown_contact" and s.active_call == "Priya Natarajan"
 
 
+def test_call_contact_by_surname():
+    # Third live session (2026-12-08): "Can you call Moreno" failed.
+    s = VehicleState()
+    assert execute(s, "call_contact", {"name": "Moreno"}).data == {"active_call": "Alex Moreno"}
+    assert execute(s, "call_contact", {"name": "okafor"}).data == {"active_call": "Sam Okafor"}
+
+
+def test_call_contact_other_full_name_with_a_known_surname_is_unknown():
+    # Session two: "call my friend" became an invented "Marco Moreno": not Alex Moreno.
+    s = VehicleState()
+    assert execute(s, "call_contact", {"name": "Marco Moreno"}).error == "unknown_contact"
+
+
 def test_read_status_and_unknown_function():
     s = VehicleState()
     assert execute(s, "get_vehicle_status", {"field": "fuel_percent"}).data == {"fuel_percent": 62}

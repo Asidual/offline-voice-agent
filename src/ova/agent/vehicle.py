@@ -163,12 +163,11 @@ def _set_volume(state: VehicleState, a: dict) -> ToolResult:
 
 
 def _resolve_contact(name: str) -> str | None:
-    """The contact a spoken name means (full name or first name, any case), or None."""
+    """The contact a spoken name means (full name, first name or surname, any case), or None.
+    A first name or surname shared by several contacts means none of them."""
     wanted = name.strip().casefold()
-    for contact in CONTACTS:
-        if wanted in (contact.casefold(), contact.split()[0].casefold()):
-            return contact
-    return None
+    found = [c for c in CONTACTS if wanted in (c.casefold(), c.split()[0].casefold(), c.split()[-1].casefold())]
+    return found[0] if len(found) == 1 else None
 
 
 def _call_contact(state: VehicleState, a: dict) -> ToolResult:
