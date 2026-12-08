@@ -634,3 +634,20 @@ async def test_tool_call_t_ms_agrees_with_timeline():
     tc = next(e for e in sink.events if e["type"] == "tool_call")
     tl = turn_timeline(t.to_dict())
     assert -0.1 <= tc["t_ms"] - tl["tool_done"] < 50  # t_ms is rounded to 0.1 ms
+
+
+async def test_sentence_tts_event_is_sent_before_tts_start_is_marked():
+    """The send must not count in the tts_start -> tts_first_audio span."""
+    class SnapshotSink(RecordingSink):
+        def __init__(self, trace):
+            super().__init__(); self.trace = trace; self.marked_at_send: list[set[str]] = []
+
+        async def send_event(self, event):
+            if event["type"] == "sentence" and event["stage"] == "tts":
+                self.marked_at_send.append(set(self.trace.events))
+            await super().send_event(event)
+
+    t = tr_text(); sink = SnapshotSink(t)
+    await run_agent_turn(make_deps([J(say="Sure, it is a nice evening for a drive.")]), "Hello", sink, t)
+    assert len(sink.marked_at_send) == 1
+    assert "tts_start" not in sink.marked_at_send[0] and "tts_start" in t.events

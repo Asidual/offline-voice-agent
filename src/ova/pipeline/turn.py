@@ -142,8 +142,9 @@ class _Speaker:
                     await self._sink.send_event(text)
                     continue
                 index = self._n_sent
-                self._trace.mark("tts_start")
+                # sent before the mark: the send is orchestration glue, not part of the TTS span
                 await self._sink.send_event(self._event("sentence", index=index, text=text, stage="tts"))
+                self._trace.mark("tts_start")
                 samples = await asyncio.to_thread(self._tts.synthesize, text)
                 self._trace.mark("tts_first_audio")
                 await self._sink.send_event({"type": "say", "text": text})
