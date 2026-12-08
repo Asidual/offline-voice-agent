@@ -54,6 +54,11 @@ def _blank(data: Any) -> Any:
     return data
 
 
+def _blank_keys(data: dict, keys: tuple[str, ...]) -> dict:
+    """A copy of `data` with the string values under `keys` blanked (None and other values kept)."""
+    return {k: "" if k in keys and isinstance(v, str) else v for k, v in data.items()}
+
+
 def redact(event: dict) -> dict:
     """A copy of `event` without words: text blanked (its length kept as `<field>_chars`), string
     arguments and results blanked; names, numbers and everything else kept."""
@@ -69,6 +74,13 @@ def redact(event: dict) -> dict:
         out["arguments"] = _blank(event["arguments"])
     if kind == "tool_call" and "result" in event:
         out["result"] = _blank(event["result"])
+    if kind == "vehicle_state":
+        if isinstance(event.get("state"), dict):  # free strings the user said: places, tracks, contacts
+            out["state"] = _blank_keys(event["state"], ("destination", "media_query", "active_call"))
+        if isinstance(event.get("trip"), dict):
+            out["trip"] = _blank_keys(event["trip"], ("destination", "to"))
+    if kind == "trip":  # `from` is always a route place or null; `to` can be what the user said
+        out = _blank_keys(out, ("to",))
     if kind == "answer" and isinstance(event.get("call"), dict):
         call = dict(event["call"])
         if "arguments" in call:

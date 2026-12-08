@@ -304,3 +304,38 @@ def test_a_failing_trace_writer_does_not_stop_the_csv(tmp_path):
     rec = recorder(tmp_path, writer=Boom())
     rec.write(make_trace(typed_text="Hi"))
     assert (rec.folder / "metrics.csv").read_text(encoding="utf-8").splitlines()[0] == "turn_id,user_text,v2v_ms"
+
+
+def test_redact_vehicle_state_blanks_destination_media_and_contact():
+    state = {"temperature_c": 21, "media_query": "Daft Punk", "media_state": "playing", "destination": "Riva",
+             "active_call": "Anna", "clock": "14:30", "trip_km_done": 12}
+    event = {"type": "vehicle_state", "state": state,
+             "trip": {"destination": "Riva", "eta": "15:10", "km_total": 40}}
+    snapshot = copy.deepcopy(event)
+    out = redact(event)
+    assert event == snapshot  # the input is not changed
+    assert out["state"] == {**state, "media_query": "", "destination": "", "active_call": ""}
+    assert out["trip"] == {"destination": "", "eta": "15:10", "km_total": 40}
+
+
+def test_redact_vehicle_state_keeps_nulls():
+    event = {"type": "vehicle_state", "state": {"media_query": None, "destination": None, "active_call": None,
+                                                 "media_state": "stopped"}, "trip": None}
+    assert redact(event) == event
+
+
+def test_redact_trip_blanks_the_destination_but_keeps_from_and_null():
+    event = {"type": "trip", "from": "Milan", "to": "the central station", "km_done": 3, "eta": "15:10"}
+    assert redact(event) == {**event, "to": ""}
+    idle = {"type": "trip", "from": None, "to": None, "km_done": 0}
+    assert redact(idle) == idle
+
+
+async def test_vehicle_state_words_never_reach_the_log_with_record_off(tmp_path):
+    rec = recorder(tmp_path)
+    await rec.wrap(RecordingSink()).send_event(
+        {"type": "vehicle_state", "state": {"destination": "Riva", "active_call": "Anna", "media_query": "jazz"},
+         "trip": {"destination": "Riva"}}
+    )
+    text = (rec.folder / "events.jsonl").read_text(encoding="utf-8")
+    assert not any(word in text for word in ("Riva", "Anna", "jazz"))
