@@ -27,6 +27,7 @@ from pathlib import Path
 
 import numpy as np
 
+from ova.agent.confirm import Confirm
 from ova.agent.trip import Trip
 from ova.agent.vehicle import VehicleState
 from ova.bench.scenarios import Scenario, load_scenarios
@@ -118,6 +119,8 @@ class DemoConnection:
             for key, value in scenario.initial_state.items():
                 setattr(deps.vehicle, key, value)
             deps.trip = Trip(deps.trip.cfg, live=False)
+            # and the benchmark's confirmation rules: the demo's `confirm_navigation` is not in them
+            deps.confirm = Confirm.from_yaml(self._cfg.fences_path)
         session = Session(deps, vad, asr, self._cfg, self._sink, self._writer, mode="live")
         session.set_client_playing(self._playing)
         return session, deps

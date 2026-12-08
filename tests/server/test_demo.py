@@ -7,8 +7,18 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from fakes import TRIP_PATH, FakeASR, FakeVAD, J, RecordingSink, make_deps, without_cockpit
+from fakes import (
+    FENCES_PATH,
+    TRIP_PATH,
+    FakeASR,
+    FakeVAD,
+    J,
+    RecordingSink,
+    make_deps,
+    without_cockpit,
+)
 
+from ova.agent.confirm import Confirm
 from ova.agent.trip import SimClock, Trip, load_trip
 from ova.bench.scenarios import Expect, Scenario, Turn, load_scenarios
 from ova.config import load_config
@@ -135,6 +145,24 @@ async def test_scenario_uses_fixed_trip_and_initial_state():
     assert first["trip"]["km_left"] == 62
     assert len(f.built) == 2 and c._deps is f.built[0][0]  # the live session is back
     assert c._deps.trip.live is True
+    await c.close()
+
+
+async def test_scenario_uses_the_benchmark_confirmation_rules():
+    # The demo holds navigation (confirm_navigation); a suite scenario replays the benchmark's rules.
+    f = Factory([OK] * 4)
+
+    def demo_factory():
+        deps, vad, asr = f()
+        deps.confirm = Confirm.from_yaml(FENCES_PATH, extra_gated=("navigate_to",))
+        return deps, vad, asr
+
+    c, sink = conn(demo_factory, [scenario(2)])
+    await c.start()
+    await c.on_scenario("s")
+    await until(lambda: ("done", None) in scenario_events(sink))
+    assert "navigate_to" not in f.built[1][0].confirm.gated
+    assert "navigate_to" in c._deps.confirm.gated  # the live session is back, with its rules
     await c.close()
 
 
