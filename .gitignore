@@ -13,3 +13,8 @@ results/raw/
 
 # the author's private interview notes (Italian): kept on disk, never committed
 docs/interview-prep.md
+
+# screen recordings and video edits (raw recordings can show private browser tabs): never committed
+*.mp4
+*.mkv
+*.mov
