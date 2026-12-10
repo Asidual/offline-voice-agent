@@ -22,7 +22,7 @@ Python must be 3.12: AMD's PyTorch-on-Windows (ROCm) builds, needed later for th
 
 ## Steps
 
-1. `git clone https://github.com/Asidual/offline-voice-agent.git` (private; needs access).
+1. `git clone https://github.com/Asidual/offline-voice-agent.git`.
 2. `uv sync`
 3. Fetch assets listed in `docs/ASSETS.md` (verifies sha256): for the demo and the benchmark, `uv run python scripts/fetch_models.py --only <name>` for `llama-cpp-vulkan-win`, `qwen3-1.7b-q4_k_m`, `silero-vad`, `moonshine-base-en`, `piper-agent-voice` (about 1.5 GB), plus `piper-user-voices` and `demand-tcar-16k` for the benchmark's synthetic and noisy user turns. Without `--only` the script fetches every entry, fine-tune assets included (tens of GB).
 4. `uv run pytest -q`, then `uv run pytest --run-models -q`. Node.js (`node` on the PATH) is needed only by the tests that run the browser code: `tests/server/test_cockpit_js.py` (the cockpit's state, scene, bands and timeline) and `test_stats_percentile_matches_numpy` in `tests/server/test_ws.py` (`engineering/stats.js`); without it they are skipped, and nothing at runtime uses it.
@@ -89,6 +89,21 @@ Training and data generation only; the runtime never needs any of this. Plan: `d
 5. Training: `bin/venv-train/Scripts/python.exe -I scripts/train_lora.py --data data/finetune/v1/dataset --out models/llm/ft/v1` (LoRA, then merge, `convert_hf_to_gguf.py` and `llama-quantize` to `models/llm/ft/v1/model-q4_k_m.gguf`). Do not run it while the writer or the judge is loaded. It saves `<out>/checkpoint.pt` every 25 steps (`--checkpoint-every`: LoRA weights, optimizer, scheduler, RNG and batch order) and resumes from it when run again with the same data and arguments (it refuses a checkpoint from other data or arguments; `--fresh` starts over); `--no-export` stops after the adapter and `report.json` (smoke runs).
 6. Comparison configs: `configs/finetune/base-selfconv.yaml` (base model through the same export chain) and `configs/finetune/ft-v1.yaml`, copies of `configs/bench/strix-igpu.yaml` (fixed trip and clock, as every benchmark needs) with only `config_id`, `backend_label` and `llm.model_path` changed; used with `ova bench --split dev`.
 7. LoRA v2 (spec `docs/superpowers/specs/2026-12-08-car-state-and-lora-v2-design.md`), data with the benchmark's history budget: `uv run python -m ova.finetune generate --config configs/bench/strix-igpu.yaml --n 1400 --seed 21 --weights new=3 --out data/finetune/v2` (`--weights new=3`: the five v2 features of `src/ova/finetune/plan.py` three times as often; `name=k,name=k` also works), then `... judge --config configs/bench/strix-igpu.yaml --out data/finetune/v2`, then `... replay --from data/finetune/v1 --out data/finetune/v2 --config configs/bench/strix-igpu.yaml` (v1's kept dialogues, replayed with the current prompt as `v1-<id>` with their verdicts; a dialogue whose pass two or checks changed is dropped; CPU tokenizer on 8091, no GPU), then `... build --out data/finetune/v2`, the chat-template check (step 4) and training as in step 5 with `data/finetune/v2/dataset` and `models/llm/ft/v2`. The same round in one resumable runner: `powershell -ExecutionPolicy Bypass -File scripts/finetune_run.ps1 -Phase data` (generate, a retry pass for dialogues that failed on an error, judge and its retry, replay, build), then the chat-template check by hand, then `... -Phase train` (training with `--imatrix 200`, as v1). After a crash or power loss run the same command again: dialogues and verdicts are appended one fsync'd line at a time and a cut or failed line is removed and redone on resume, training resumes from its checkpoint, finished steps leave a marker in `data/finetune/<run>/.done/` and are skipped. Logs: `data/finetune/<run>-<step>.log`, timeline `data/finetune/<run>-pipeline.log`. Generation, judging and training keep Windows from sleeping on idle while they run (closing the lid still suspends).
+
+### Recording the demo video (milestone 7)
+
+The spec asks for a 2-minute video with live latency on screen (G5). Recording is not part of the project's runtime, and the recording tool is not a project asset: install **OBS Studio** (free, GPL-2.0, works offline) from https://obsproject.com/. To edit, use Clipchamp (bundled with Windows 11) for cuts and titles, or DaVinci Resolve (free) for more control.
+
+1. Start the demo with Record on: `uv run ova serve --config configs/demo-v2.yaml --record` (or `configs/default.yaml`), so that the session folder in `data/sessions/` keeps the numbers shown in the video.
+2. The latency overlay is already on screen: `/engineering/` shows each turn's stage timeline and the cockpit shows the turn's timing. Capture the browser window; no added graphics are needed.
+3. OBS settings:
+   - **Sources:** a *Window Capture* of the browser; *Audio Input Capture* (microphone) and *Desktop Audio* (the agent's voice).
+   - **Audio tracks:** in *Settings → Output*, choose *Output Mode: Advanced*, then under *Recording* enable tracks 1 and 2. In *Edit → Advanced Audio Properties*, send the microphone to track 1 and Desktop Audio to track 2, so the two can be balanced while editing.
+   - **Format:** record to MKV, which survives a crash, then convert it with *File → Remux Recordings* to MP4 for editing. Use 1920×1080 at 30 fps.
+4. Wear headphones: agent audio from the speakers reaches the microphone and can trigger a barge-in.
+5. Show that the demo is offline: switch on airplane mode on screen at the start.
+6. Keep each turn at real speed: the video is about latency. Cut only between turns, and say so in the video.
+7. If the agent speaks with the author's cloned voice, the video says so plainly (spec, consent and disclosure).
 
 All steps work as of milestone 1. Steps 2 and 4 without `--run-models` (`uv sync`, `uv run pytest -q`) need no models; step 3 fetches what the `--run-models` tests, the web demo (`ova serve`, `scripts/e2e_ws_check.py`) and the benchmark harness (`ova synth-user-turns`, `ova bench`) need; `ova report` needs only recorded traces. `docs/STATUS.md` lists every command that works.
 
