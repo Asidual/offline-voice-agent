@@ -13,6 +13,7 @@ match), merge of the adapter, `convert_hf_to_gguf.py` -> f16 GGUF -> `llama-quan
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -162,6 +163,50 @@ def export_gguf(merged: Path, gguf_out: Path, calib: list[str] | None = None) ->
     f16.unlink()
 
 
+CHECKPOINT = "checkpoint.pt"
+FINGERPRINT_ARGS = ("data", "epochs", "lr", "rank", "alpha", "dropout", "batch_tokens", "dtype", "seed", "max_steps")
+
+
+def fingerprint(args) -> dict:
+    """What a checkpoint must match to be resumed: the dataset files' sha256 and the training arguments."""
+    files = {n: hashlib.sha256((args.data / n).read_bytes()).hexdigest() for n in ("train.jsonl", "val.jsonl")}
+    return {"files": files, "args": {k: str(getattr(args, k)) for k in FINGERPRINT_ARGS}}
+
+
+def save_checkpoint(path: Path, model, state: dict) -> None:
+    """Trainable (LoRA) weights + optimizer/scheduler/scaler + RNG + loop state, written atomically."""
+    state = dict(state)
+    state["lora"] = {n: p.detach().cpu() for n, p in model.named_parameters() if p.requires_grad}
+    state["rng"] = {"torch": torch.get_rng_state(), "cuda": torch.cuda.get_rng_state()}
+    tmp = path.with_name(path.name + ".tmp")
+    torch.save(state, tmp)
+    with open(tmp, "r+b") as f:  # Windows fsync needs a handle open for writing
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+
+
+def read_checkpoint(path: Path, fp: dict) -> dict:
+    """Read on the CPU and check before the GPU is touched (see `__main__`: exits after GPU use can hang)."""
+    state = torch.load(path, map_location="cpu", weights_only=False)
+    if state["fingerprint"] != fp:
+        raise SystemExit(f"{path} was saved for other data or arguments; move it away (or pass --fresh) to restart")
+    return state
+
+
+def restore_checkpoint(state: dict, model) -> None:
+    params = dict(model.named_parameters())
+    missing = [n for n in state["lora"] if n not in params] + [
+        n for n, p in params.items() if p.requires_grad and n not in state["lora"]
+    ]
+    if missing:
+        raise SystemExit(f"checkpoint: LoRA weights do not match the model ({missing[:3]} ...)")
+    with torch.no_grad():
+        for n, t in state["lora"].items():
+            params[n].copy_(t.to(params[n].device))
+    torch.set_rng_state(state["rng"]["torch"])
+    torch.cuda.set_rng_state(state["rng"]["cuda"])
+
+
 def calibration(tok, rows: list[dict], n: int) -> list[str]:
     return [prompt_text(tok, r["messages"]) + r["target"] for r in rows[:n]]
 
@@ -185,6 +230,10 @@ def main() -> int:
     ap.add_argument("--imatrix", type=int, default=0, help="quantise with an importance matrix from N training rows")
     ap.add_argument("--export-only", action="store_true",
                     help="skip training: export the base model to --gguf through the fine-tune's own save path")  # fmt: skip
+    ap.add_argument("--checkpoint-every", type=int, default=25,
+                    help="steps between checkpoints (<out>/checkpoint.pt); a rerun resumes from it")  # fmt: skip
+    ap.add_argument("--fresh", action="store_true", help="ignore an existing checkpoint and start again")
+    ap.add_argument("--no-export", action="store_true", help="stop after the adapter and report (smoke runs)")
     args = ap.parse_args()
     keep_awake()
     if args.export_only:
@@ -200,6 +249,8 @@ def main() -> int:
         print(f"exported {args.gguf}")
         return 0
 
+    ckpt, fp = args.out / CHECKPOINT, fingerprint(args)
+    resume = read_checkpoint(ckpt, fp) if ckpt.exists() and not args.fresh else None
     if not torch.cuda.is_available():
         print("no GPU visible to torch")
         return 1
@@ -249,6 +300,18 @@ def main() -> int:
     log, step, tokens, t0 = [], 0, 0, time.perf_counter()
     losses: list[float] = []
     queue: list[list[int]] = []
+    if resume is not None:
+        state, resume = resume, None
+        restore_checkpoint(state, model)
+        opt.load_state_dict(state["opt"])
+        sched.load_state_dict(state["sched"])
+        scaler.load_state_dict(state["scaler"])
+        rng.setstate(state["py_rng"])
+        log, step, tokens, losses, queue = state["log"], state["step"], state["tokens"], state["losses"], state["queue"]
+        t0 = time.perf_counter() - state["elapsed_s"]
+        report["resumed_at_steps"] = [*state.get("resumed_at_steps", []), step]
+        print(f"resumed from {ckpt} at step {step}/{total}", flush=True)
+
     while step < total:
         if not queue:
             queue = batches(train, args.batch_tokens, rng)
@@ -282,12 +345,22 @@ def main() -> int:
         if step % 10 == 0 or "val_loss" in entry:
             eta = elapsed / step * (total - step)
             print(json.dumps(entry), f"eta {eta / 60:.0f} min", flush=True)
+        if step % args.checkpoint_every == 0 or step == total:
+            save_checkpoint(ckpt, model, {
+                "fingerprint": fp, "step": step, "tokens": tokens, "losses": losses[-4:], "log": log, "queue": queue,
+                "elapsed_s": time.perf_counter() - t0, "opt": opt.state_dict(), "sched": sched.state_dict(),
+                "scaler": scaler.state_dict(), "py_rng": rng.getstate(),
+                "resumed_at_steps": report.get("resumed_at_steps", []),
+            })  # fmt: skip
+            print(f"checkpoint step {step}", flush=True)
     report.update(train_s=round(time.perf_counter() - t0), peak_mem_gb=round(torch.cuda.max_memory_allocated() / 1e9, 2),
                   log=log)  # fmt: skip
     model.save_pretrained(args.out / "adapter")
     report["val_decode"] = val_decode(model, tok, val_rows, dev, dtype, args.decode_limit)
     print(json.dumps({k: v for k, v in report["val_decode"].items() if k != "misses"}), flush=True)
     (args.out / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+    if args.no_export:
+        return 0
 
     del model, opt
     torch.cuda.empty_cache()
@@ -302,4 +375,15 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    # A process that raises after using the GPU can hang on exit (ROCm on Windows, seen 2026-12-09); a runner
+    # waiting on it (scripts/finetune_run.ps1) would wait forever, so every failure ends the process outright.
+    try:
+        code = main()
+    except BaseException as exc:  # noqa: BLE001
+        import traceback
+
+        traceback.print_exc()
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os._exit(exc.code if isinstance(exc, SystemExit) and isinstance(exc.code, int) else 1)
+    sys.exit(code)

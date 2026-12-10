@@ -15,6 +15,7 @@ from pathlib import Path
 from ova.agent.prompt import _OUTPUT_RULES, _function_line
 from ova.agent.vehicle import FUNCTIONS
 from ova.config import AppConfig, load_persona
+from ova.finetune.jsonl import append_jsonl, load_and_repair
 from ova.finetune.writer import RESULT_KEYS
 
 log = logging.getLogger(__name__)
@@ -127,18 +128,23 @@ def verdict_ok(raw: str, ids: list[str]) -> tuple[bool, list[str]]:
     return not problems, problems
 
 
+def judge_call_failed(verdict: dict) -> bool:
+    """A verdict written after the judge call raised ({"error": ...} as raw): not a real verdict."""
+    try:
+        raw = json.loads(verdict.get("raw") or "")
+    except json.JSONDecodeError:
+        return False
+    return isinstance(raw, dict) and "error" in raw and "verdicts" not in raw
+
+
 async def judge_all(
     records: list[dict], cfg: AppConfig, client, out: Path, concurrency: int, recheck: bool = False
 ) -> dict[str, int]:
     """Judge every usable record not yet in `out` (resumable): one line {id, keep, problems, raw} each.
     recheck: judge again, once, only the records whose verdict is not keep (after a judge prompt fix); the new
     line is appended with "recheck": true and, being last, is the one `build` uses."""
-    last: dict[str, dict] = {}
-    if out.exists():
-        for line in out.read_text(encoding="utf-8").splitlines():
-            if line.strip():
-                v = json.loads(line)
-                last[v["id"]] = v
+    # A cut line or a verdict from a failed judge call (server down) is removed and judged again.
+    last = {v["id"]: v for v in load_and_repair(out, keep=lambda v: not judge_call_failed(v))[0]}
     if recheck:
         todo = [r for r in records if not r["problems"] and r["id"] in last
                 and not last[r["id"]]["keep"] and not last[r["id"]].get("recheck")]  # fmt: skip
@@ -155,11 +161,10 @@ async def judge_all(
             except Exception as exc:  # noqa: BLE001 - one failed call never stops the run
                 raw = json.dumps({"error": repr(exc)})
         keep, problems = verdict_ok(raw, ids)
-        with out.open("a", encoding="utf-8") as f:
-            line = {"id": record["id"], "keep": keep, "problems": problems, "raw": raw}
-            if recheck:
-                line["recheck"] = True
-            f.write(json.dumps(line, ensure_ascii=False) + "\n")
+        line = {"id": record["id"], "keep": keep, "problems": problems, "raw": raw}
+        if recheck:
+            line["recheck"] = True
+        append_jsonl(out, line)
         counts["judged"] += 1
         counts["kept"] += keep
         if counts["judged"] % 25 == 0:

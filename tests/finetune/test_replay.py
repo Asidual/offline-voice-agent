@@ -95,3 +95,16 @@ async def test_replay_skips_rejected_and_already_replayed_ids(tmp_path):
     assert [r["id"] for r in _read(tmp_path / "dialogues.jsonl")] == ["v1-d00002"]
     assert [v["id"] for v in _read(tmp_path / "verdicts.jsonl")] == ["v1-d00002"]
     assert first["replayed"] == 1 and second == {"replayed": 0, "dropped": 0, "skipped": 1}
+
+
+async def test_replay_redoes_a_carried_dialogue_whose_verdict_was_never_written(tmp_path):
+    kept = await _v1_record("d00002")
+    verdicts = [{"id": "d00002", "keep": True, "problems": []}]
+    await replay_records([kept], verdicts, CFG, _count, tmp_path)
+    (tmp_path / "verdicts.jsonl").write_text("", encoding="utf-8")  # crash between the two appends
+    with (tmp_path / "dialogues.jsonl").open("a", encoding="utf-8") as f:
+        f.write(json.dumps({"id": "d00009", "problems": []}) + "\n")  # the new run's own dialogue stays
+    again = await replay_records([kept], verdicts, CFG, _count, tmp_path)
+    assert again["replayed"] == 1
+    assert [r["id"] for r in _read(tmp_path / "dialogues.jsonl")] == ["d00009", "v1-d00002"]
+    assert [v["id"] for v in _read(tmp_path / "verdicts.jsonl")] == ["v1-d00002"]

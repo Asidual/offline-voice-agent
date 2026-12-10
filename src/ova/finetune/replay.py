@@ -11,13 +11,13 @@ replies it judged are unchanged).
 
 from __future__ import annotations
 
-import json
 from collections.abc import Callable
 from dataclasses import asdict
 from pathlib import Path
 
 from ova.agent.vehicle import VehicleState
 from ova.config import AppConfig
+from ova.finetune.jsonl import append_jsonl, load_and_repair
 from ova.finetune.render import DialogueTurn, Reply, render_dialogue
 from ova.finetune.world import TRIPS_DIR, World, agent_deps
 
@@ -81,12 +81,6 @@ async def replay_one(record: dict, cfg: AppConfig, count_tokens: Callable[[str],
     }
 
 
-def _read_ids(path: Path) -> set[str]:
-    if not path.exists():
-        return set()
-    return {json.loads(line)["id"] for line in path.read_text(encoding="utf-8").splitlines() if line.strip()}
-
-
 async def replay_records(
     records: list[dict], verdicts: list[dict], cfg: AppConfig, count_tokens: Callable[[str], int], out_dir: Path
 ) -> dict[str, int]:
@@ -96,20 +90,22 @@ async def replay_records(
     kept = [r for r in records if not r.get("problems") and last.get(r["id"], {}).get("keep")]
     out_dir.mkdir(parents=True, exist_ok=True)
     dialogues, verdict_file = out_dir / "dialogues.jsonl", out_dir / "verdicts.jsonl"
-    done = _read_ids(dialogues)
+    # Repair after a crash: cut lines go, and a usable carried dialogue whose verdict was never written is
+    # removed so that it is replayed again (the new run's own dialogues are untouched).
+    verdict_ids = {v["id"] for v in load_and_repair(verdict_file)[0]}
+    done = {r["id"] for r in load_and_repair(
+        dialogues, keep=lambda r: "carried_from" not in r or bool(r["problems"]) or r["id"] in verdict_ids
+    )[0]}  # fmt: skip
     counts = {"replayed": 0, "dropped": 0, "skipped": 0}
     for record in kept:
         if PREFIX + record["id"] in done:
             counts["skipped"] += 1
             continue
         new = await replay_one(record, cfg, count_tokens)
-        with dialogues.open("a", encoding="utf-8") as f:
-            f.write(json.dumps(new, ensure_ascii=False) + "\n")
+        append_jsonl(dialogues, new)
         if new["problems"]:
             counts["dropped"] += 1
             continue
-        verdict = {"id": new["id"], "keep": True, "problems": [], "carried_from": new["carried_from"]}
-        with verdict_file.open("a", encoding="utf-8") as f:
-            f.write(json.dumps(verdict, ensure_ascii=False) + "\n")
+        append_jsonl(verdict_file, {"id": new["id"], "keep": True, "problems": [], "carried_from": new["carried_from"]})
         counts["replayed"] += 1
     return counts

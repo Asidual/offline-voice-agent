@@ -72,7 +72,8 @@ uv run ova score "results/raw/<run>/*/traces.jsonl" --scenarios <file> [--out <m
 uv run python scripts/split_first_line.py "<glob of traces.jsonl>"         # stage latencies, model-text vs scripted-line turns
 uv run python scripts/dev_misses.py "results/raw/<run>/*/traces.jsonl"      # failed dev-split turns: expected vs got (never prints test)
 uv run python -m ova.finetune generate|judge|build --out data/finetune/<run> [--n N --seed S]   # fine-tune data (docs/SETUP.md)
-bin/venv-train/Scripts/python.exe -I scripts/train_lora.py --data data/finetune/<run>/dataset --out models/llm/ft/<run>   # LoRA + GGUF export
+bin/venv-train/Scripts/python.exe -I scripts/train_lora.py --data data/finetune/<run>/dataset --out models/llm/ft/<run>   # LoRA + GGUF export (checkpoint every 25 steps; rerun resumes)
+powershell -ExecutionPolicy Bypass -File scripts/finetune_run.ps1 -Phase data|train [-Run v2]   # whole fine-tune round, resumable after a crash (docs/SETUP.md)
 ```
 
 All of these work since milestone 1 (`docs/STATUS.md` lists them with what they need). The demo answers only requests with a local Host header (127.0.0.1/localhost) and accepts `/ws` only from its own origin or from clients that send no Origin (scripts); see `docs/SETUP.md`.

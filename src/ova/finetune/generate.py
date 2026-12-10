@@ -12,6 +12,7 @@ from pathlib import Path
 
 from ova.config import AppConfig, LLMCfg
 from ova.engines.llm import LlamaServer
+from ova.finetune.jsonl import append_jsonl, load_and_repair
 from ova.finetune.plan import Cell
 from ova.finetune.render import numbers_problem, render_dialogue
 from ova.finetune.world import agent_deps, random_world
@@ -99,6 +100,11 @@ async def write_one(
     return record
 
 
+def failed_on_error(record: dict) -> bool:
+    """A dialogue whose writing raised (written with an "error: ..." problem): not a real result."""
+    return any(str(p).startswith("error: ") for p in record.get("problems", []))
+
+
 async def generate(
     cells: list[Cell],
     cfg: AppConfig,
@@ -109,9 +115,8 @@ async def generate(
 ) -> dict[str, int]:
     """Write every cell not yet in `out` (resumable); returns counts."""
     out.parent.mkdir(parents=True, exist_ok=True)
-    done = set()
-    if out.exists():
-        done = {json.loads(line)["id"] for line in out.read_text(encoding="utf-8").splitlines() if line.strip()}
+    # A cut line or a dialogue that failed on an error (writer or tokenizer down) is removed and written again.
+    done = {r["id"] for r in load_and_repair(out, keep=lambda r: not failed_on_error(r))[0]}
     todo = [c for c in cells if f"d{c.index:05d}" not in done]
     sem = asyncio.Semaphore(concurrency)
     counts = {"written": 0, "usable": 0, "problems": 0}
@@ -123,8 +128,7 @@ async def generate(
             except Exception as exc:  # one bad dialogue never stops the run
                 log.exception("dialogue %s failed", cell.index)
                 record = {"id": f"d{cell.index:05d}", "cell": asdict(cell), "problems": [f"error: {exc!r}"]}
-        with out.open("a", encoding="utf-8") as f:
-            f.write(json.dumps(record, ensure_ascii=False) + "\n")
+        append_jsonl(out, record)
         counts["written"] += 1
         counts["problems" if record["problems"] else "usable"] += 1
         if counts["written"] % 10 == 0:

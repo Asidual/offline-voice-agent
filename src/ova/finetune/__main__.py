@@ -135,8 +135,19 @@ def generate_cmd(args: argparse.Namespace) -> int:
     return 0
 
 
+def keep_awake() -> None:
+    """Ask Windows not to sleep on idle while this process runs (reverted when it exits; no setting changes).
+    A standby froze an earlier run for hours. Closing the lid still suspends the machine."""
+    if sys.platform == "win32":
+        import ctypes
+
+        es_continuous, es_system_required = 0x80000000, 0x00000001
+        ctypes.windll.kernel32.SetThreadExecutionState(es_continuous | es_system_required)
+
+
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    keep_awake()
     parser = argparse.ArgumentParser(prog="python -m ova.finetune")
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("generate", help="write and replay training dialogues")
