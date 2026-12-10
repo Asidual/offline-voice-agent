@@ -12,7 +12,7 @@ An offline, on-device voice agent: VAD + streaming ASR → small (1–2B) GGUF L
 
 ## Hard rules
 
-- **Repository visibility is the author's call**: the author chose on 2026-12-10 to make it public and changes the visibility themselves. Never change visibility. Never commit private material (the interview notes `docs/interview-prep.md` stay git-ignored).
+- **The repository is public** (since 2026-12-10, the author's decision). Visibility is the author's call: never change it. Never commit private material (the interview notes `docs/interview-prep.md` stay git-ignored).
 - **Commit only after the author's OK; never push without an explicit OK.**
 - **No employer material.** No code, data, prompts, model names, metrics or product details from the author's employer. Every model (including auxiliary ones) must be on the author-confirmed list in the spec, section 4; anything new needs the author's yes/no first.
 - **Voices:** only the author's own consented voice or voices whose licence allows it.

@@ -4,8 +4,19 @@ An in-car voice assistant that runs entirely on one laptop: no cloud, no network
 connections go to `127.0.0.1`). You speak, it listens, decides, acts on a simulated car and answers in a
 synthetic voice, and every stage of that loop is measured.
 
-<!-- Demo video: add the link or the embedded clip here. -->
-> **Demo video:** coming soon.
+> **A prototype, to show what is possible.** This is a demonstration of what a voice agent can already do offline
+> with small models, not a finished product. Everything runs on one laptop, with no network, and the language model
+> has only 1.7 billion parameters (4-bit), so it can make mistakes: mishear a word, answer without checking the car,
+> refuse a harmless request. There is plenty of room to improve it further; the [known limits](#known-limits) list
+> what is measured so far.
+
+## Demo
+
+<!-- DEMO-VIDEO: on github.com, edit this file and drag the mp4 onto the next line; GitHub turns it into a player. -->
+
+A 1:32 live session on the author's laptop: voice in, the fine-tuned model (LoRA v1), cut only between turns, every
+turn in real time. The screen capture missed the agent's audio, so its voice is re-synthesised from the session log
+with the same voice, text and timing (`scripts/rebuild_agent_voice.py`); the video says so.
 
 ## What it does
 
