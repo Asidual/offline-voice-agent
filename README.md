@@ -1,3 +1,5 @@
+
+https://github.com/user-attachments/assets/ce402303-0839-4eae-a1b9-86aec3f5e775
 # offline-voice-agent
 
 An in-car voice assistant that runs entirely on one laptop: no cloud, no network at runtime (the only
@@ -12,7 +14,9 @@ synthetic voice, and every stage of that loop is measured.
 
 ## Demo
 
-<!-- DEMO-VIDEO: on github.com, edit this file and drag the mp4 onto the next line; GitHub turns it into a player. -->
+https://github.com/user-attachments/assets/9f293874-35d0-4008-bcc2-93cab40dc7ad
+
+
 
 A 1:32 live session on the author's laptop: voice in, the fine-tuned model (LoRA v1), cut only between turns, every
 turn in real time. The screen capture missed the agent's audio, so its voice is re-synthesised from the session log
