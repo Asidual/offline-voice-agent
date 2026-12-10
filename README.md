@@ -15,7 +15,7 @@ synthetic voice, and every stage of that loop is measured.
   a grammar into one JSON object: in scope or not, which function to call, what to say, what to remember. The
   spoken part streams out while the model is still writing.
 - **Acts on a simulated car:** climate, fan, media, volume, phone calls, navigation and status questions on a live
-  trip along Lake Garda (position, arrival time, weather, local time).
+  trip along Lake Garda (position, arrival time, weather, local time, speed, the climate settings, what is playing).
 - **Asks before it acts:** climate changes, calls and, in the demo, navigation are held until you say yes. The yes
   is recognised by code, not by the model, so a confirmation costs about 100 ms and never re-runs the model.
 - **Keeps to its job:** rules checked before and after the model refuse unsafe or off-topic requests with fixed
@@ -81,6 +81,12 @@ section 5):
 The test scenarios were frozen before any model choice and are checked by hash (`ova freeze --check`). Prompt and
 training changes were judged only on the separate dev split.
 
+**LoRA v2** (2026-12-10: data that teaches reading the car's state and the trip instead of guessing, honest
+"remember" replies, no invented call targets) was judged only on dev, so that the test numbers above stay a single
+clean measurement. Against v1, text in, 3 repeats: the dev split is unchanged (195/198 right calls for both) and on
+scenarios taken from the author's live sessions v2 makes 106 right calls of 123 against 90, with first-audio latency
+within 10 %. It is registered as `configs/demo-v2.yaml`; the default demo still runs v1.
+
 ## Models
 
 All run locally; none is stored in this repository. Each keeps its own licence (sources, versions and sha256 in
@@ -126,7 +132,11 @@ written to disk; session timings go to `data/sessions/` (git-ignored).
 - The English ASR mishears accented speech and Italian place names; a misheard destination is why navigation now
   asks first.
 - The small model can copy its own earlier replies from the history; a block-evicted history and a code filter
-  reduce it, the next fine-tune targets it.
+  reduce it.
+- Trip questions ("Where are we going now?") are sometimes answered without reading the trip, at times with a
+  destination remembered from the training data; LoRA v2 reduces it (15 to 9 such turns on the live-session
+  scenarios) but does not remove it.
+- A greeting ("Hi, how are you?") is refused as out of scope.
 - Near-miss requests (in scope but resembling forbidden ones) are still refused too often.
 - Recordings of real speakers for the ASR test sets (milestone 2) are still to be made.
 
